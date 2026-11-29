@@ -5,9 +5,11 @@ from rest_framework import serializers
 
 from .models import Empresa
 from .permisos_empresa import (
-    ROLES_CLIENTE, empresa_gerente, es_administrador_santi,
+    ROLES, ROLES_CLIENTE, SUPER_ADMIN, empresa_gerente, es_administrador_santi,
     gerente_puede_editar, roles_asignables,
 )
+from .clave_inicial import CLAVE_INICIAL
+from .models import ClaveInicial
 from .vinculos_empresa import (
     datos_vinculo, guardar_vinculo, normalizar_rut, validar_identidad_empresa, validar_vinculo,
 )
@@ -51,7 +53,7 @@ def capacidades_usuario(solicitante, objetivo):
 
     grupos = {grupo.name for grupo in objetivo.groups.all()}
     editar = solicitante.is_superuser or (
-        not objetivo.is_superuser and 'Administrador' not in grupos
+        not objetivo.is_superuser and SUPER_ADMIN not in grupos
     )
     cuenta_protegida = objetivo.pk == solicitante.pk or objetivo.is_superuser
     return {
@@ -101,18 +103,18 @@ class UsuarioSerializer(serializers.ModelSerializer):
 
 
 class CrearUsuarioSerializer(DatosEmpresaSerializer):
+    # Opcional: si el administrador no la indica, la cuenta parte con la clave inicial
+    # CLAVE_INICIAL y el usuario debe cambiarla en su primer ingreso.
     password = serializers.CharField(
         write_only=True,
+        required=False,
         min_length=8,
         style={'input_type': 'password'}
     )
 
     rol = serializers.ChoiceField(
         choices=[
-            'Administrador',
-            'Profesional',
-            'Usuario',
-            *ROLES_CLIENTE,
+            *ROLES,
         ],
         write_only=True
     )
@@ -172,14 +174,16 @@ class CrearUsuarioSerializer(DatosEmpresaSerializer):
         empresa = validated_data.pop('empresa_id', None)
         rut = validated_data.pop('rut', None)
         rol = validated_data.pop('rol')
-        password = validated_data.pop('password')
+        password = validated_data.pop('password', None)
 
-        grupo = Group.objects.get(name=rol)
+        grupo, _ = Group.objects.get_or_create(name=rol)
 
         usuario = User.objects.create_user(
-            password=password,
+            password=password or CLAVE_INICIAL,
             **validated_data
         )
+        if not password:
+            ClaveInicial.objects.create(usuario=usuario)
 
         usuario.groups.add(grupo)
         guardar_vinculo(usuario, empresa, rut)
@@ -190,10 +194,7 @@ class CrearUsuarioSerializer(DatosEmpresaSerializer):
 class EditarUsuarioSerializer(DatosEmpresaSerializer):
     rol = serializers.ChoiceField(
         choices=[
-            'Administrador',
-            'Profesional',
-            'Usuario',
-            *ROLES_CLIENTE,
+            *ROLES,
         ],
         write_only=True,
         required=False
@@ -269,14 +270,11 @@ class EditarUsuarioSerializer(DatosEmpresaSerializer):
         )
 
         if rol is not None:
-            grupo = Group.objects.get(name=rol)
+            grupo, _ = Group.objects.get_or_create(name=rol)
 
             grupos_anteriores = instance.groups.filter(
                 name__in=[
-                    'Administrador',
-                    'Profesional',
-                    'Usuario',
-                    *ROLES_CLIENTE,
+                    *ROLES,
                 ]
             )
 

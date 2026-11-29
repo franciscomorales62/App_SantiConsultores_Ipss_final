@@ -17,7 +17,7 @@ class MatrizRF02Tests(APITestCase):
     def setUp(self):
         self.a = Empresa.objects.create(razon_social='Ficticia A', rut='12345678-5', contacto='A')
         self.b = Empresa.objects.create(razon_social='Ficticia B', rut='11111111-1', contacto='B')
-        self.profesional = self.cuenta('prof_matriz', 'Profesional')
+        self.profesional = self.cuenta('prof_matriz', 'Super administrador')
         self.ajeno = self.cuenta('ajeno_matriz', 'Trabajador', self.b)
         self.perfil = f'{self.usuarios}{self.profesional.pk}/perfil-profesional/'
 
@@ -42,7 +42,7 @@ class MatrizRF02Tests(APITestCase):
                 self.assertEqual(self.client.get(ruta).status_code, 401)
 
     def test_administrador_ve_y_consulta_los_modulos_disponibles(self):
-        self.iniciar(self.cuenta('admin_matriz', 'Administrador'))
+        self.iniciar(self.cuenta('admin_matriz', 'Super administrador'))
         respuesta = self.client.get(self.sesiones)
         self.assertEqual(respuesta.status_code, 200, respuesta.data)
         self.assertEqual(respuesta.data['secciones'], ['Inicio', 'Usuarios', 'Profesionales', 'Empresas', 'Documentos'])
@@ -51,7 +51,7 @@ class MatrizRF02Tests(APITestCase):
             self.assertEqual(respuesta.status_code, 200, respuesta.data)
 
     def test_gerente_solo_ve_y_administra_usuarios_de_su_empresa(self):
-        self.iniciar(self.cuenta('gerente_matriz', 'Gerente PYME', self.a))
+        self.iniciar(self.cuenta('gerente_matriz', 'Administrador del cliente', self.a))
         respuesta = self.client.get(self.sesiones)
         self.assertEqual(respuesta.data['secciones'], ['Inicio', 'Usuarios', 'Documentos'])
         self.assertEqual(self.client.get(self.usuarios).status_code, 200)

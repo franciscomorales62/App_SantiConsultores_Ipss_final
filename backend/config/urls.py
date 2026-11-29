@@ -104,3 +104,7 @@ urlpatterns += [
         name='documento-descarga',
     ),
 ]
+
+from usuarios.clave_inicial import CambiarClaveView as CambiarClaveInicialView
+
+urlpatterns += [ruta_empresa('api/auth/cambiar-clave/', CambiarClaveInicialView.as_view(), name='cambiar-clave')]

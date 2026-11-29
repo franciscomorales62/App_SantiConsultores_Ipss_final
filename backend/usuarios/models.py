@@ -186,3 +186,9 @@ class Documento(models.Model):
 
     class Meta:
         ordering = ('-fecha_documento', 'id')
+
+
+class ClaveInicial(models.Model):
+    """Marca una cuenta que aún usa la clave inicial y debe cambiarla al ingresar."""
+    usuario = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='clave_inicial')
+    creada = models.DateTimeField(auto_now_add=True)

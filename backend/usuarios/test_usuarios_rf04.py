@@ -11,8 +11,8 @@ class UsuariosRF04Tests(APITestCase):
     def setUp(self):
         User = get_user_model()
         self.admin = User.objects.create_user(username='admin_vinculos')
-        self.admin.groups.add(Group.objects.get_or_create(name='Administrador')[0])
-        Group.objects.get_or_create(name='Usuario')
+        self.admin.groups.add(Group.objects.get_or_create(name='Super administrador')[0])
+        Group.objects.get_or_create(name='Trabajador')
         self.empresa = Empresa.objects.create(razon_social='Ficticia A', rut='12345678-5', contacto='A')
         self.otra = Empresa.objects.create(razon_social='Ficticia B', rut='11111111-1', contacto='B')
         self.client.force_authenticate(self.admin)
@@ -20,7 +20,7 @@ class UsuariosRF04Tests(APITestCase):
     def crear(self, nombre, empresa, rut='12.345.678-5'):
         return self.client.post(self.ruta, {
             'username': nombre, 'email': f'{nombre}@example.test', 'password': 'Clave-vinculo-812!',
-            'first_name': 'Usuario', 'last_name': 'Ficticio', 'rol': 'Usuario',
+            'first_name': 'Trabajador', 'last_name': 'Ficticio', 'rol': 'Trabajador',
             'empresa_id': empresa.pk, 'rut': rut,
         }, format='json')
 

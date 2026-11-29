@@ -31,22 +31,22 @@ class InicioPorRolRF01Tests(APITestCase):
         return self.client.get(self.ruta, HTTP_AUTHORIZATION='Bearer ' + token)
 
     def test_administrador_recibe_inicio_administrativo(self):
-        cuenta = self.crear('admin_inicio', 'Administrador')
+        cuenta = self.crear('admin_inicio', 'Super administrador')
         respuesta = self.solicitar_con_jwt(cuenta)
         self.assertEqual(respuesta.status_code, 200, respuesta.data)
         self.assertEqual(respuesta.data, {
-            'rol': 'Administrador Santi Consultores', 'inicio': 'Inicio',
-            'admin_santi': True, 'puede_gestionar_usuarios': True,
+            'rol': 'Super administrador', 'inicio': 'Inicio',
+            'admin_santi': True, 'puede_gestionar_usuarios': True, 'debe_cambiar_clave': False,
             'secciones': ['Inicio', 'Usuarios', 'Profesionales', 'Empresas', 'Documentos'],
         })
 
     def test_gerente_abre_usuarios(self):
-        cuenta = self.crear('gerente_inicio', 'Gerente PYME', vincular=True)
+        cuenta = self.crear('gerente_inicio', 'Administrador del cliente', vincular=True)
         respuesta = self.solicitar_con_jwt(cuenta)
         self.assertEqual(respuesta.status_code, 200, respuesta.data)
         self.assertEqual(respuesta.data, {
-            'rol': 'Gerente PYME', 'inicio': 'Usuarios',
-            'admin_santi': False, 'puede_gestionar_usuarios': True,
+            'rol': 'Administrador del cliente', 'inicio': 'Usuarios',
+            'admin_santi': False, 'puede_gestionar_usuarios': True, 'debe_cambiar_clave': False,
             'secciones': ['Inicio', 'Usuarios', 'Documentos'],
         })
 
@@ -59,13 +59,13 @@ class InicioPorRolRF01Tests(APITestCase):
                 self.assertEqual(respuesta.status_code, 200, respuesta.data)
                 self.assertEqual(respuesta.data, {
                     'rol': rol, 'inicio': 'Inicio',
-                    'admin_santi': False, 'puede_gestionar_usuarios': False,
+                    'admin_santi': False, 'puede_gestionar_usuarios': False, 'debe_cambiar_clave': False,
                     'secciones': ['Inicio'],
                 })
 
     def test_sesion_requiere_jwt_y_empresa_activa(self):
         self.assertEqual(self.client.get(self.ruta).status_code, 401)
-        cuenta = self.crear('cliente_inactivo_inicio', 'Gerente PYME', vincular=True)
+        cuenta = self.crear('cliente_inactivo_inicio', 'Administrador del cliente', vincular=True)
         respuesta = self.client.post('/api/auth/login/', {
             'username': cuenta.username, 'password': self.clave,
         }, format='json')

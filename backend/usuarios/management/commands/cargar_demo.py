@@ -24,14 +24,14 @@ EMPRESAS = (
 
 # (usuario, nombre, apellido, correo, rol, indice_empresa, rut_persona)
 CUENTAS = (
-    ('admin_santi', 'Administración', 'Santi', 'admin@santi-demo.test', 'Administrador', None, None),
-    ('gerente_a', 'Gabriela', 'Gerente', 'gerente@montajes-demo.test', 'Gerente PYME', 0, '15111222-6'),
-    ('rrhh_a', 'Rodrigo', 'Recursos', 'rrhh@montajes-demo.test', 'Encargado RRHH', 0, '16222333-K'),
+    ('admin_santi', 'Administración', 'Santi', 'admin@santi-demo.test', 'Super administrador', None, None),
+    ('gerente_a', 'Gabriela', 'Gerente', 'gerente@montajes-demo.test', 'Administrador del cliente', 0, '15111222-6'),
+    ('revisor_a', 'Rocío', 'Revisora', 'revisor@montajes-demo.test', 'Revisor', 0, '16222333-K'),
     ('prevencion_a', 'Paula', 'Prevención', 'prevencion@montajes-demo.test', 'Prevencionista', 0, '17333444-3'),
-    ('supervisor_a', 'Sergio', 'Supervisor', 'supervisor@montajes-demo.test', 'Supervisor de faena', 0,
+    ('supervisor_a', 'Sergio', 'Supervisor', 'supervisor@montajes-demo.test', 'Supervisor', 0,
      '18444555-7'),
     ('trabajador_a', 'Tomás', 'Trabajador', 'trabajador@montajes-demo.test', 'Trabajador', 0, '19555666-0'),
-    ('gerente_b', 'Bárbara', 'Gerente', 'gerente@norte-demo.test', 'Gerente PYME', 1, '14666777-5'),
+    ('gerente_b', 'Bárbara', 'Gerente', 'gerente@norte-demo.test', 'Administrador del cliente', 1, '14666777-5'),
 )
 
 CARPETAS = {

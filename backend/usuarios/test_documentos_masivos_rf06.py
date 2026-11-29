@@ -79,7 +79,7 @@ class DocumentosMasivosRF06Tests(APITestCase):
 
         self.gerente.groups.add(
             Group.objects.get_or_create(
-                name='Gerente PYME'
+                name='Administrador del cliente'
             )[0]
         )
 

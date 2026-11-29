@@ -18,7 +18,7 @@ class DocumentosRF05Tests(APITestCase):
             departamento=self.b.departamentos.get(codigo='RRHH'), nombre='Contratos',
         )
         self.gerente = get_user_model().objects.create_user(username='gerente_documentos')
-        self.gerente.groups.add(Group.objects.get_or_create(name='Gerente PYME')[0])
+        self.gerente.groups.add(Group.objects.get_or_create(name='Administrador del cliente')[0])
         VinculoEmpresa.objects.create(usuario=self.gerente, empresa=self.a, rut='22222222-2')
         self.client.force_authenticate(self.gerente)
 

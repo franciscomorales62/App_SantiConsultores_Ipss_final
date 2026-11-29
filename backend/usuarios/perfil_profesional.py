@@ -8,6 +8,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from .models import PerfilProfesional
+from .permisos_empresa import SUPER_ADMIN
 from .serializers import capacidades_usuario
 from .views import EsAdministradorSantiApp
 
@@ -22,7 +23,7 @@ class PerfilProfesionalView(APIView):
     permission_classes = (IsAuthenticated, EsAdministradorSantiApp)
 
     def buscar_profesional(self, pk, bloquear=False):
-        usuarios = get_user_model().objects.filter(groups__name='Profesional')
+        usuarios = get_user_model().objects.filter(groups__name=SUPER_ADMIN)
         if bloquear:
             usuarios = usuarios.select_for_update()
         return get_object_or_404(usuarios, pk=pk)

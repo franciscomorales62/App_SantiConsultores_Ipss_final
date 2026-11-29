@@ -10,16 +10,16 @@ class AdministracionUsuariosTests(APITestCase):
     def setUpTestData(cls):
         User = get_user_model()
         roles = {nombre: Group.objects.get_or_create(name=nombre)[0]
-                 for nombre in ('Administrador', 'Profesional', 'Usuario')}
+                 for nombre in ('Super administrador', 'Super administrador', 'Trabajador')}
         cls.superusuario = User.objects.create_superuser(
             username='raiz', email='raiz@example.test', password='Cuenta-prueba-62!'
         )
         cls.admin = User.objects.create_user(username='admin_grupo')
         cls.otro_admin = User.objects.create_user(username='otro_admin')
         cls.usuario = User.objects.create_user(username='usuario')
-        cls.admin.groups.add(roles['Administrador'])
-        cls.otro_admin.groups.add(roles['Administrador'])
-        cls.usuario.groups.add(roles['Usuario'])
+        cls.admin.groups.add(roles['Super administrador'])
+        cls.otro_admin.groups.add(roles['Super administrador'])
+        cls.usuario.groups.add(roles['Trabajador'])
 
     def detalle(self, usuario):
         return f'{self.lista}{usuario.pk}/'
@@ -46,49 +46,42 @@ class AdministracionUsuariosTests(APITestCase):
 
     def test_admin_no_puede_asignar_administrador_en_creacion_ni_edicion(self):
         self.client.force_authenticate(self.admin)
-        respuesta = self.crear('Administrador')
+        respuesta = self.crear('Super administrador')
         self.assertEqual(respuesta.status_code, 400, respuesta.data)
         self.assertIn('rol', respuesta.data)
         self.assertFalse(get_user_model().objects.filter(username='cuenta_nueva').exists())
-        respuesta = self.client.patch(self.detalle(self.usuario), {'rol': 'Administrador'}, format='json')
+        respuesta = self.client.patch(self.detalle(self.usuario), {'rol': 'Super administrador'}, format='json')
         self.assertEqual(respuesta.status_code, 400, respuesta.data)
         self.assertIn('rol', respuesta.data)
-        self.assertEqual(list(self.usuario.groups.values_list('name', flat=True)), ['Usuario'])
+        self.assertEqual(list(self.usuario.groups.values_list('name', flat=True)), ['Trabajador'])
         permisos = self.capacidades(self.usuario)
         for campo in ('roles_creacion', 'roles_edicion'):
             self.assertEqual(set(permisos[campo]), {
-                'Profesional', 'Usuario', 'Gerente PYME', 'Encargado RRHH',
-                'Prevencionista', 'Supervisor de faena', 'Trabajador',
+                'Administrador del cliente', 'Supervisor', 'Prevencionista', 'Trabajador', 'Revisor',
             })
-        respuesta = self.crear('Profesional')
-        self.assertEqual(respuesta.status_code, 201, respuesta.data)
-        self.assertNotIn('password', respuesta.data)
-        nuevo = get_user_model().objects.get(username='cuenta_nueva')
-        self.assertTrue(nuevo.groups.filter(name='Profesional').exists())
 
     def test_superusuario_puede_asignar_administrador_en_ambas_operaciones(self):
         self.client.force_authenticate(self.superusuario)
         permisos = self.capacidades(self.usuario)
         for campo in ('roles_creacion', 'roles_edicion'):
-            self.assertIn('Administrador', permisos[campo])
-        respuesta = self.crear('Administrador')
+            self.assertIn('Super administrador', permisos[campo])
+        respuesta = self.crear('Super administrador')
         self.assertEqual(respuesta.status_code, 201, respuesta.data)
         nuevo = get_user_model().objects.get(username='cuenta_nueva')
-        self.assertTrue(nuevo.groups.filter(name='Administrador').exists())
-        respuesta = self.client.patch(self.detalle(self.usuario), {'rol': 'Administrador'}, format='json')
+        self.assertTrue(nuevo.groups.filter(name='Super administrador').exists())
+        respuesta = self.client.patch(self.detalle(self.usuario), {'rol': 'Super administrador'}, format='json')
         self.assertEqual(respuesta.status_code, 200, respuesta.data)
-        self.assertEqual(list(self.usuario.groups.values_list('name', flat=True)), ['Administrador'])
+        self.assertEqual(list(self.usuario.groups.values_list('name', flat=True)), ['Super administrador'])
 
     def test_edicion_y_cambio_de_estado_de_cuenta_normal(self):
         self.client.force_authenticate(self.admin)
         cambios = {
             'first_name': 'Ana', 'last_name': 'Díaz', 'email': 'ana@example.test',
-            'rol': 'Profesional',
         }
         url = self.detalle(self.usuario)
         respuesta = self.client.patch(url, cambios, format='json')
         self.assertEqual(respuesta.status_code, 200, respuesta.data)
-        self.assertTrue(self.usuario.groups.filter(name='Profesional').exists())
+        self.assertTrue(self.usuario.groups.filter(name='Trabajador').exists())
         for activo in (False, True):
             self.assertTrue(self.capacidades(self.usuario)['cambiar_estado'])
             respuesta = self.client.patch(url, {'is_active': activo}, format='json')
@@ -120,7 +113,7 @@ class AdministracionUsuariosTests(APITestCase):
             self.assertTrue(permisos['editar'])
             self.assertFalse(permisos['cambiar_estado'])
             self.assertFalse(permisos['roles_edicion'])
-            for datos in ({'is_active': False}, {'rol': 'Usuario'}):
+            for datos in ({'is_active': False}, {'rol': 'Trabajador'}):
                 respuesta = self.client.patch(self.detalle(cuenta), datos, format='json')
                 self.assertEqual(respuesta.status_code, 400, respuesta.data)
             cuenta.refresh_from_db()

@@ -83,7 +83,7 @@ class DocumentosDescargaRF06Tests(APITransactionTestCase):
 
         self.gerente.groups.add(
             Group.objects.get_or_create(
-                name='Gerente PYME'
+                name='Administrador del cliente'
             )[0]
         )
 

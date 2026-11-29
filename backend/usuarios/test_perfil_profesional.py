@@ -8,11 +8,12 @@ from .models import PerfilProfesional
 class PerfilProfesionalTests(APITestCase):
     def setUp(self):
         User = get_user_model()
-        self.admin = User.objects.create_user(username='admin_perfil')
+        # Solo el superusuario edita a otros super administradores (fichas del equipo Santi).
+        self.admin = User.objects.create_superuser(username='admin_perfil', email='a@a.test', password='x')
         self.prof = User.objects.create_user(username='prof_perfil')
         self.normal = User.objects.create_user(username='normal_perfil')
-        self.admin.groups.add(Group.objects.get_or_create(name='Administrador')[0])
-        self.prof.groups.add(Group.objects.get_or_create(name='Profesional')[0])
+        self.admin.groups.add(Group.objects.get_or_create(name='Super administrador')[0])
+        self.prof.groups.add(Group.objects.get_or_create(name='Super administrador')[0])
         self.url = f'/api/usuarios/{self.prof.pk}/perfil-profesional/'
         self.client.force_authenticate(self.admin)
 
@@ -45,7 +46,10 @@ class PerfilProfesionalTests(APITestCase):
         self.assertEqual(self.client.patch(self.url, {'especialidad': 'Otra'}, format='json').status_code, 403)
 
     def test_protege_perfil_de_cuenta_con_rol_administrador(self):
-        self.prof.groups.add(Group.objects.get(name='Administrador'))
+        # Un super administrador de grupo (no superusuario) no puede editar la ficha de otro.
+        otro = get_user_model().objects.create_user(username='otro_admin_perfil')
+        otro.groups.add(Group.objects.get(name='Super administrador'))
+        self.client.force_authenticate(otro)
         respuesta = self.client.get(self.url)
         self.assertEqual(respuesta.status_code, 200, respuesta.data)
         self.assertFalse(respuesta.data['puede_editar'])

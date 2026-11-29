@@ -4,7 +4,7 @@ Criterio de medicion (EA1): 0 accesos exitosos en al menos 20 casos de acceso
 cruzado entre empresas (lectura, busqueda, descarga y modificacion, incluyendo
 manipulacion de URL y parametros).
 
-Escenario: dos empresas ficticias (A y B), cada una con su Gerente PYME,
+Escenario: dos empresas ficticias (A y B), cada una con su Administrador del cliente,
 trabajador, carpeta y documento. Cada caso intenta, desde una cuenta de A,
 acceder o modificar un recurso de B (o al reves). El resultado esperado es el
 rechazo (403 o 404), sin datos de la otra empresa en la respuesta y sin
@@ -49,8 +49,8 @@ class AislamientoEntreEmpresasRNF02Tests(APITestCase):
         self.doc_a = self.documento(self.carpeta_a, 'Contrato secreto Alfa')
         self.doc_b = self.documento(self.carpeta_b, 'Contrato secreto Beta')
 
-        self.gerente_a = self.cuenta('gerente_alfa', 'Gerente PYME', self.a, '15111222-6')
-        self.gerente_b = self.cuenta('gerente_beta', 'Gerente PYME', self.b, '14666777-5')
+        self.gerente_a = self.cuenta('gerente_alfa', 'Administrador del cliente', self.a, '15111222-6')
+        self.gerente_b = self.cuenta('gerente_beta', 'Administrador del cliente', self.b, '14666777-5')
         self.trabajador_b = self.cuenta('trabajador_beta', 'Trabajador', self.b, '19555666-0')
 
         self.client.force_authenticate(self.gerente_a)

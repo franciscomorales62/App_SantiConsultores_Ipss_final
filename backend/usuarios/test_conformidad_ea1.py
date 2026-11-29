@@ -57,11 +57,11 @@ class PoliticaContrasenasRNF04Tests(BaseConformidad):
 
     def crear_usuario(self, clave):
         # El grupo se crea aqui para aislar la politica de claves del defecto d02.
-        Group.objects.get_or_create(name='Usuario')
+        Group.objects.get_or_create(name='Trabajador')
         self.client.force_authenticate(self.admin)
         return self.client.post('/api/usuarios/', {
             'username': 'nuevo_rnf04', 'email': 'nuevo_rnf04@ficticio.test', 'first_name': 'Nuevo',
-            'password': clave, 'rol': 'Usuario',
+            'password': clave, 'rol': 'Trabajador', 'empresa_id': self.empresa.pk, 'rut': '11111111-1',
         }, format='json')
 
     def comprobar_rechazo(self, clave):
@@ -95,20 +95,20 @@ class RolesInternosRF04Tests(BaseConformidad):
     def crear(self, rol):
         self.client.force_authenticate(self.admin)
         return self.client.post('/api/usuarios/', {
-            'username': 'interno_' + rol.lower(), 'email': rol.lower() + '@ficticio.test',
+            'username': 'interno_' + rol.split()[0].lower(), 'email': rol.split()[0].lower() + '@ficticio.test',
             'first_name': 'Interno', 'password': 'Montaje2026Norte', 'rol': rol,
         }, format='json')
 
     def test_d01_crea_usuario_profesional_si_el_rol_ya_existe(self):
-        Group.objects.get_or_create(name='Profesional')
-        self.assertEqual(self.crear('Profesional').status_code, 201)
+        Group.objects.get_or_create(name='Super administrador')
+        self.assertEqual(self.crear('Super administrador').status_code, 201)
 
-    @expectedFailure
-    def test_d02_no_conformidad_crea_profesional_en_base_de_datos_nueva(self):
-        """DEFECTO: las migraciones no crean los grupos 'Profesional', 'Usuario' ni
-        'Administrador'; crear un usuario con esos roles en una base nueva provoca
-        un error 500 (Group.DoesNotExist)."""
-        self.assertEqual(self.crear('Profesional').status_code, 201)
+    def test_d02_crea_rol_en_base_de_datos_nueva(self):
+        """CORREGIDO (29-11-2026): antes las migraciones no creaban los grupos y crear un usuario
+        en una base nueva daba error 500 (Group.DoesNotExist). La migración 0011 crea los 6 roles
+        de la pauta."""
+        Group.objects.filter(name='Super administrador').delete()
+        self.assertEqual(self.crear('Super administrador').status_code, 201)
 
 
 class MatrizPermisosRF02Tests(BaseConformidad):
@@ -124,18 +124,18 @@ class MatrizPermisosRF02Tests(BaseConformidad):
         return self.client.get(self.ruta_carpeta() + 'documentos/')
 
     def test_m01_gerente_consulta_documentos_de_su_empresa(self):
-        self.assertEqual(self.consultar_documentos('Gerente PYME', '15111222-6').status_code, 200)
+        self.assertEqual(self.consultar_documentos('Administrador del cliente', '15111222-6').status_code, 200)
 
     def test_m02_trabajador_no_gestiona_documentos_de_la_empresa(self):
         self.assertEqual(self.consultar_documentos('Trabajador', '19555666-0').status_code, 403)
 
     def test_m03_supervisor_no_gestiona_documentos_de_la_empresa(self):
-        self.assertEqual(self.consultar_documentos('Supervisor de faena', '18444555-7').status_code, 403)
+        self.assertEqual(self.consultar_documentos('Supervisor', '18444555-7').status_code, 403)
 
     @expectedFailure
     def test_m04_no_conformidad_rrhh_consulta_documentos_de_su_empresa(self):
         """NO CONFORMIDAD: la matriz indica 'Si' para RRHH; hoy recibe 403."""
-        self.assertEqual(self.consultar_documentos('Encargado RRHH', '16222333-K').status_code, 200)
+        self.assertEqual(self.consultar_documentos('Revisor', '16222333-K').status_code, 200)
 
     @expectedFailure
     def test_m05_no_conformidad_prevencionista_consulta_documentos_de_su_empresa(self):

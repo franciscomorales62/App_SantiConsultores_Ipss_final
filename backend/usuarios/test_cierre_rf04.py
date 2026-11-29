@@ -15,7 +15,7 @@ class CierreRF04Tests(APITestCase):
         self.a = Empresa.objects.create(razon_social='Ficticia A', rut='12345678-5', contacto='A')
         self.b = Empresa.objects.create(razon_social='Ficticia B', rut='11111111-1', contacto='B')
         self.gerente = User.objects.create_user(username='gerente_cierre')
-        self.gerente.groups.add(Group.objects.get(name='Gerente PYME'))
+        self.gerente.groups.add(Group.objects.get(name='Administrador del cliente'))
         VinculoEmpresa.objects.create(usuario=self.gerente, empresa=self.a, rut='22222222-2')
         self.admin = User.objects.create_superuser(username='raiz_cierre', password='Raiz-cierre-271!')
         self.client.force_authenticate(self.admin)

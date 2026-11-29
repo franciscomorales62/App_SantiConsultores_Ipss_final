@@ -11,7 +11,7 @@ class EmpresasRF03Tests(APITestCase):
     def setUp(self):
         usuarios = get_user_model()
         self.admin = usuarios.objects.create_user(username='admin_empresas')
-        self.admin.groups.add(Group.objects.get_or_create(name='Administrador')[0])
+        self.admin.groups.add(Group.objects.get_or_create(name='Super administrador')[0])
         self.otro = usuarios.objects.create_user(username='usuario_empresa')
         self.client.force_authenticate(self.admin)
         self.datos = {'razon_social': 'Empresa ficticia', 'rut': '12.345.678-5',

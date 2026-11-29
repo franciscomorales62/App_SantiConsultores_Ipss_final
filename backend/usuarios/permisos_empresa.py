@@ -1,11 +1,18 @@
-GERENTE = 'Gerente PYME'
-ROLES_DELEGABLES = ('Encargado RRHH', 'Prevencionista', 'Supervisor de faena', 'Trabajador')
+# Roles de la pauta de configuración de Santi Consultores (SC-PAU-APP-01).
+SUPER_ADMIN = 'Super administrador'
+GERENTE = 'Administrador del cliente'
+SUPERVISOR = 'Supervisor'
+PREVENCIONISTA = 'Prevencionista'
+TRABAJADOR = 'Trabajador'
+REVISOR = 'Revisor'
+ROLES_DELEGABLES = (SUPERVISOR, PREVENCIONISTA, TRABAJADOR, REVISOR)
 ROLES_CLIENTE = (GERENTE, *ROLES_DELEGABLES)
+ROLES = (SUPER_ADMIN, *ROLES_CLIENTE)
 
 
 def es_administrador_santi(usuario):
     return usuario.is_authenticated and usuario.is_active and (
-        usuario.is_superuser or usuario.groups.filter(name='Administrador').exists()
+        usuario.is_superuser or usuario.groups.filter(name=SUPER_ADMIN).exists()
     )
 
 
@@ -27,13 +34,12 @@ def gerente_puede_editar(solicitante, objetivo, empresa):
     if vinculo is None or vinculo.empresa_id != empresa.pk:
         return False
     grupos = {grupo.name for grupo in objetivo.groups.all()}
-    return grupos.issubset({*ROLES_DELEGABLES, 'Usuario'})
+    return grupos.issubset(set(ROLES_DELEGABLES))
 
 
 def roles_asignables(solicitante):
     if es_administrador_santi(solicitante):
-        roles = ('Profesional', 'Usuario', *ROLES_CLIENTE)
-        return ('Administrador', *roles) if solicitante.is_superuser else roles
+        return (SUPER_ADMIN, *ROLES_CLIENTE) if solicitante.is_superuser else ROLES_CLIENTE
     if empresa_gerente(solicitante):
         return ROLES_DELEGABLES
     return ()
@@ -49,4 +55,4 @@ def usuarios_visibles(usuarios, solicitante):
         vinculo_empresa__empresa_id=empresa.pk,
         is_superuser=False,
         is_staff=False,
-    ).exclude(groups__name='Administrador')
+    ).exclude(groups__name=SUPER_ADMIN)

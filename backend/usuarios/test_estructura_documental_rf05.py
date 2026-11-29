@@ -11,8 +11,8 @@ class EstructuraDocumentalRF05Tests(APITestCase):
         self.b = Empresa.objects.create(razon_social='Ficticia B', rut='11111111-1', contacto='B')
         self.departamento = self.a.departamentos.get(codigo='RRHH')
         self.ajeno = self.b.departamentos.get(codigo='RRHH')
-        self.admin = self.crear_cuenta('admin_rf05', 'Administrador')
-        self.gerente = self.crear_cuenta('gerente_rf05', 'Gerente PYME', self.a)
+        self.admin = self.crear_cuenta('admin_rf05', 'Super administrador')
+        self.gerente = self.crear_cuenta('gerente_rf05', 'Administrador del cliente', self.a)
         self.trabajador = self.crear_cuenta('trabajador_rf05', 'Trabajador', self.a)
 
     def crear_cuenta(self, nombre, rol, empresa=None):

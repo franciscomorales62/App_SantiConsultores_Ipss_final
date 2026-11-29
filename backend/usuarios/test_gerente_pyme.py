@@ -11,7 +11,7 @@ class GerentePymeTests(APITestCase):
     def setUp(self):
         self.empresa = Empresa.objects.create(razon_social='Cliente A', rut='12345678-5', contacto='A')
         self.otra = Empresa.objects.create(razon_social='Cliente B', rut='11111111-1', contacto='B')
-        self.gerente = self.cuenta('gerente_a', 'Gerente PYME', self.empresa, '12345678-5')
+        self.gerente = self.cuenta('gerente_a', 'Administrador del cliente', self.empresa, '12345678-5')
         self.local = self.cuenta('local_a', 'Trabajador', self.empresa, '11111111-1')
         self.ajeno = self.cuenta('ajeno_b', 'Trabajador', self.otra, '11111111-1')
         self.client.force_authenticate(self.gerente)
@@ -25,7 +25,7 @@ class GerentePymeTests(APITestCase):
     def crear(self, rol='Trabajador', **extras):
         return self.client.post(self.ruta, {
             'username': 'nuevo_local', 'email': 'nuevo_local@example.test',
-            'first_name': 'Nuevo', 'last_name': 'Usuario', 'password': 'Clave-local-871!qx',
+            'first_name': 'Nuevo', 'last_name': 'Trabajador', 'password': 'Clave-local-871!qx',
             'rol': rol, 'rut': '22222222-2', **extras,
         }, format='json')
 
@@ -37,7 +37,7 @@ class GerentePymeTests(APITestCase):
         self.assertEqual(contexto.status_code, 200, contexto.data)
         self.assertEqual(contexto.data['empresa_fija'], self.empresa.pk)
         self.assertEqual([e['id'] for e in contexto.data['empresas']], [self.empresa.pk])
-        self.assertNotIn('Gerente PYME', contexto.data['roles_creacion'])
+        self.assertNotIn('Administrador del cliente', contexto.data['roles_creacion'])
         respuesta = self.client.get(self.ruta + f'?empresa_id={self.otra.pk}')
         self.assertEqual(respuesta.status_code, 200, respuesta.data)
         filas = respuesta.data if isinstance(respuesta.data, list) else respuesta.data['results']
@@ -69,7 +69,7 @@ class GerentePymeTests(APITestCase):
         self.assertEqual(list(self.local.groups.values_list('name', flat=True)), ['Prevencionista'])
 
     def test_no_puede_escalar_rol_ni_crear_fuera_de_su_empresa(self):
-        for rol in ('Administrador', 'Gerente PYME'):
+        for rol in ('Super administrador', 'Administrador del cliente'):
             self.assertEqual(self.crear(rol).status_code, 400)
             respuesta = self.client.patch(self.detalle(self.local), {'rol': rol}, format='json')
             self.assertEqual(respuesta.status_code, 400, respuesta.data)
@@ -81,9 +81,9 @@ class GerentePymeTests(APITestCase):
 
     def test_admin_puede_asignar_gerente_y_empresa_inactiva_bloquea_acceso(self):
         admin = get_user_model().objects.create_user(username='admin_rf04')
-        admin.groups.add(Group.objects.get_or_create(name='Administrador')[0])
+        admin.groups.add(Group.objects.get_or_create(name='Super administrador')[0])
         self.client.force_authenticate(admin)
-        respuesta = self.crear('Gerente PYME', empresa_id=self.otra.pk)
+        respuesta = self.crear('Administrador del cliente', empresa_id=self.otra.pk)
         self.assertEqual(respuesta.status_code, 201, respuesta.data)
         self.assertEqual(respuesta.data['vinculo_empresa']['empresa_id'], self.otra.pk)
         self.empresa.activa = False

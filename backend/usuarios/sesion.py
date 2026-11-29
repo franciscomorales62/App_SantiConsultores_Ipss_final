@@ -3,7 +3,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from .permisos_empresa import ROLES_CLIENTE, empresa_gerente, es_administrador_santi
+from .permisos_empresa import ROLES_CLIENTE, SUPER_ADMIN, empresa_gerente, es_administrador_santi
 
 
 class SesionView(APIView):
@@ -19,11 +19,9 @@ class SesionView(APIView):
         es_gerente = not admin and empresa_gerente(cuenta) is not None
         grupos = set(cuenta.groups.values_list('name', flat=True))
         if admin:
-            rol = 'Administrador Santi Consultores'
-        elif vinculo is not None:
-            rol = next((nombre for nombre in ROLES_CLIENTE if nombre in grupos), 'Usuario')
+            rol = SUPER_ADMIN
         else:
-            rol = 'Profesional' if 'Profesional' in grupos else 'Usuario'
+            rol = next((nombre for nombre in ROLES_CLIENTE if nombre in grupos), None)
         secciones = ['Inicio']
         if admin or es_gerente:
             secciones.append('Usuarios')
@@ -37,4 +35,5 @@ class SesionView(APIView):
             'inicio': 'Usuarios' if es_gerente else 'Inicio',
             'admin_santi': admin,
             'puede_gestionar_usuarios': admin or es_gerente,
+            'debe_cambiar_clave': hasattr(cuenta, 'clave_inicial'),
         })
