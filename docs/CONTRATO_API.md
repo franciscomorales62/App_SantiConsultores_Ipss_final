@@ -300,7 +300,7 @@ Errores: `400` si el formato no está publicado, si la versión no existe o si f
 
 1. **Frontend:** `cd frontend && npm test` · `src/api/httpApi.test.ts` comprueba rutas, métodos, traducción de campos, renovación de token y errores.
 2. **Backend:** `cd backend && python manage.py test usuarios operacion` · `operacion/tests.py` prueba cada endpoint de las secciones 5.2 a 5.5 con las formas de este documento.
-3. **De punta a punta (29-11-2026):** frontend con `VITE_USE_MOCK=false` contra Django + PostgreSQL, recorrido en Chrome automatizado (Playwright). Resultado: 17 de 17 flujos correctos (ver `docs/pruebas/evidencias/integracion_frontend_backend.txt`).
+3. **De punta a punta (29-11-2026):** frontend con `VITE_USE_MOCK=false` contra Django + PostgreSQL, recorrido en Chrome automatizado (Playwright). Resultado: 18 de 18 flujos correctos (ver `docs/pruebas/evidencias/integracion_frontend_backend.txt`).
 
 ## 7. Historial del contrato
 

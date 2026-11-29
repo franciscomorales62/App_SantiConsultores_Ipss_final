@@ -424,6 +424,17 @@ describe('RF_04 · Clave inicial de cuentas nuevas', () => {
 })
 
 describe('RF_01 · Elegir empresa en una pantalla aparte', () => {
+  it('CP-01-10 Con una sola empresa también se confirma la empresa antes de entrar', async () => {
+    renderApp()
+    const user = userEvent.setup()
+    await user.type(screen.getByLabelText('Correo'), 'supervisor@andinos.cl')
+    await user.type(screen.getByLabelText('Contraseña'), 'demo1234')
+    await user.click(screen.getByRole('button', { name: 'Ingresar' }))
+    expect(await screen.findByRole('heading', { name: '¿A qué empresa quieres ingresar?' })).toBeInTheDocument()
+    expect(screen.getByText('Confirma la empresa con la que vas a trabajar.')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: /Montajes Andinos SpA/ }))
+    expect(await screen.findByRole('button', { name: 'Cerrar sesión' })).toBeInTheDocument()
+  })
   it('CP-01-08 Tras autenticarse, la elección de empresa se muestra en otra pantalla y "Volver" regresa al login', async () => {
     renderApp()
     const user = userEvent.setup()

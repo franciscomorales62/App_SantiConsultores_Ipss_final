@@ -16,6 +16,9 @@ interface AuthValor {
   empresasPendientes: OpcionEmpresa[] | null
   elegirEmpresa(seleccion: string): Promise<Usuario>
   cancelarEleccion(): void
+  /** Tras autenticarse, la persona debe confirmar la empresa antes de entrar (pantalla /elegir-empresa). */
+  eligiendoEmpresa: boolean
+  pedirEleccion(): void
 }
 
 const AuthContext = createContext<AuthValor | null>(null)
@@ -41,6 +44,7 @@ function guardarSesion(sesion: Sesion | null) {
 export function AuthProvider({ api, children }: { api: ApiService; children: ReactNode }) {
   const [sesion, setSesion] = useState<Sesion | null>(leerSesion)
   // Credenciales ya verificadas mientras la persona elige empresa (solo en memoria, nunca en el almacenamiento).
+  const [eligiendo, setEligiendo] = useState(false)
   const [pendiente, setPendiente] = useState<{ correo: string; clave: string; opciones: OpcionEmpresa[] } | null>(null)
 
   const iniciarSesion = useCallback(
@@ -50,6 +54,9 @@ export function AuthProvider({ api, children }: { api: ApiService; children: Rea
         guardarSesion(nueva)
         setSesion(nueva)
         setPendiente(null)
+        // Recién autenticado (cuenta de cliente): confirma la empresa en /elegir-empresa antes de entrar.
+        // Se marca junto con la sesión para que ninguna redirección se adelante.
+        setEligiendo(nueva.usuario.rol !== 'SUPER_ADMIN' && (nueva.usuario.empresas_disponibles?.length ?? 0) > 0)
         return nueva.usuario
       } catch (e) {
         const opciones = empresasPorElegir(e)
@@ -76,6 +83,7 @@ export function AuthProvider({ api, children }: { api: ApiService; children: Rea
     })
   }, [])
 
+
   const cambiarEmpresa = useCallback(
     async (seleccion: string) => {
       const nueva = await api.cambiarEmpresa(seleccion)
@@ -88,19 +96,34 @@ export function AuthProvider({ api, children }: { api: ApiService; children: Rea
 
   const elegirEmpresa = useCallback(
     async (seleccion: string) => {
-      if (!pendiente) throw new Error('Vuelve a iniciar sesión')
-      return iniciarSesion(pendiente.correo, pendiente.clave, seleccion)
+      let u: Usuario
+      if (pendiente) {
+        // Varias cuentas con la misma clave: se entra con la elegida.
+        u = await iniciarSesion(pendiente.correo, pendiente.clave, seleccion)
+      } else if (sesion) {
+        const opcion = sesion.usuario.empresas_disponibles?.find((o) => o.seleccion === seleccion)
+        u = opcion?.actual ? sesion.usuario : await cambiarEmpresa(seleccion)
+      } else {
+        throw new Error('Vuelve a iniciar sesión')
+      }
+      setEligiendo(false)
+      return u
     },
-    [pendiente, iniciarSesion],
+    [pendiente, sesion, iniciarSesion, cambiarEmpresa],
   )
-  const cancelarEleccion = useCallback(() => setPendiente(null), [])
+  const cancelarEleccion = useCallback(() => {
+    setPendiente(null)
+    setEligiendo(false)
+  }, [])
+  const pedirEleccion = useCallback(() => setEligiendo(true), [])
 
   const valor = useMemo(
     () => ({
       usuario: sesion?.usuario ?? null, iniciarSesion, cerrarSesion, claveCambiada, cambiarEmpresa,
-      empresasPendientes: pendiente?.opciones ?? null, elegirEmpresa, cancelarEleccion,
+      empresasPendientes: pendiente?.opciones ?? (eligiendo ? sesion?.usuario.empresas_disponibles ?? null : null),
+      elegirEmpresa, cancelarEleccion, eligiendoEmpresa: eligiendo, pedirEleccion,
     }),
-    [sesion, iniciarSesion, cerrarSesion, claveCambiada, cambiarEmpresa, pendiente, elegirEmpresa, cancelarEleccion],
+    [sesion, iniciarSesion, cerrarSesion, claveCambiada, cambiarEmpresa, pendiente, eligiendo, elegirEmpresa, cancelarEleccion, pedirEleccion],
   )
   return <AuthContext.Provider value={valor}>{children}</AuthContext.Provider>
 }

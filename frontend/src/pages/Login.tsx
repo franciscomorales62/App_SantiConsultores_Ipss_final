@@ -19,21 +19,24 @@ const CUENTAS_DEMO = [
 
 /** RF_01: inicio de sesión. */
 export function Login() {
-  const { usuario, iniciarSesion } = useAuth()
+  const { usuario, iniciarSesion, eligiendoEmpresa } = useAuth()
   const navigate = useNavigate()
   const [correo, setCorreo] = useState('')
   const [clave, setClave] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [enviando, setEnviando] = useState(false)
 
-  if (usuario) return <Navigate to={usuario.debe_cambiar_clave ? '/cambiar-clave' : `/${seccionInicial(usuario.rol)}`} replace />
+  if (usuario) {
+    const destino = eligiendoEmpresa ? '/elegir-empresa' : usuario.debe_cambiar_clave ? '/cambiar-clave' : `/${seccionInicial(usuario.rol)}`
+    return <Navigate to={destino} replace />
+  }
 
   async function ingresar() {
     setError(null)
     setEnviando(true)
     try {
-      const u = await iniciarSesion(correo, clave)
-      navigate(u.debe_cambiar_clave ? '/cambiar-clave' : `/${seccionInicial(u.rol)}`, { replace: true })
+      await iniciarSesion(correo, clave)
+      // La redirección la hace el bloque de abajo (usuario ya autenticado): primero /elegir-empresa.
     } catch (err) {
       // La persona trabaja en varias empresas: elige a cuál entrar.
       // La persona trabaja en varias empresas: elige en una pantalla aparte.

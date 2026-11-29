@@ -7,14 +7,13 @@ import { formatearRut } from '../utils/rut'
 
 /** Paso 2 del ingreso: la persona ya se autenticó y trabaja en varias empresas; elige a cuál entrar. */
 export function ElegirEmpresa() {
-  const { empresasPendientes, elegirEmpresa, cancelarEleccion, usuario } = useAuth()
+  const { empresasPendientes, elegirEmpresa, cancelarEleccion, cerrarSesion, usuario } = useAuth()
   const navigate = useNavigate()
   const [enviando, setEnviando] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
 
-  if (usuario) return <Navigate to={`/${seccionInicial(usuario.rol)}`} replace />
-  // Sin credenciales verificadas (por ejemplo, al recargar la página) se vuelve al login.
-  if (!empresasPendientes) return <Navigate to="/login" replace />
+  // Sin una elección en curso (por ejemplo, al recargar la página): al inicio o al login.
+  if (!empresasPendientes) return <Navigate to={usuario ? `/${seccionInicial(usuario.rol)}` : '/login'} replace />
 
   async function elegir(seleccion: string) {
     setEnviando(seleccion)
@@ -30,6 +29,7 @@ export function ElegirEmpresa() {
 
   function volver() {
     cancelarEleccion()
+    if (usuario) cerrarSesion()
     navigate('/login', { replace: true })
   }
 
@@ -41,7 +41,11 @@ export function ElegirEmpresa() {
       </header>
       <main className="elegir-cuerpo">
         <h1>¿A qué empresa quieres ingresar?</h1>
-        <p className="sub">Tu cuenta está asociada a varias empresas. Después podrás cambiar de empresa desde el menú.</p>
+        <p className="sub">
+          {empresasPendientes.length > 1
+            ? 'Tu cuenta está asociada a varias empresas. Después podrás cambiar de empresa desde el menú.'
+            : 'Confirma la empresa con la que vas a trabajar.'}
+        </p>
         <div className="lista-empresas" role="group" aria-label="Empresas disponibles">
           {empresasPendientes.map((o) => (
             <button type="button" key={o.seleccion} className="tarjeta empresa-opcion" disabled={enviando !== null}

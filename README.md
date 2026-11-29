@@ -50,16 +50,16 @@ Se ingresa solo con correo y contraseña.
 
 ```bash
 cd backend && python manage.py test usuarios operacion     # 179 pruebas · cobertura 92 %
-cd frontend && npm test                                    # 167 pruebas · casos CP por requerimiento
+cd frontend && npm test                                    # 168 pruebas · casos CP por requerimiento
 ```
 
-Evidencias en `docs/pruebas/evidencias/`: ejecución y cobertura del backend, y la prueba de integración de punta a punta (`integracion_frontend_backend.txt`, 17 de 17 flujos correctos con el frontend conectado a Django).
+Evidencias en `docs/pruebas/evidencias/`: ejecución y cobertura del backend, y la prueba de integración de punta a punta (`integracion_frontend_backend.txt`, 18 de 18 flujos correctos con el frontend conectado a Django).
 
 ## Cambios respecto del avance 2 (29-11-2026)
 
 - **Roles de la pauta de Cintia:** Super administrador, Administrador del cliente, Supervisor, Prevencionista, Trabajador y Revisor. Gerente PYME y Encargado RRHH pasan a Administrador del cliente; Supervisor de faena a Supervisor; se crea Revisor; se eliminan Profesional y Usuario (migración 0011).
 - **Clave inicial `1234`** con cambio obligatorio (`/api/auth/cambiar-clave/`).
-- **Ingreso sin RUT:** correo y contraseña; si la persona está en varias empresas, elige una en una pantalla aparte y puede cambiarla desde el menú.
+- **Ingreso sin RUT:** correo y contraseña; después de autenticarse confirma la empresa en una pantalla aparte (si tiene varias, elige) y puede cambiarla desde el menú.
 - **No conformidades con la EA1 corregidas** (antes documentadas como `expectedFailure`): clave con letras y números, 10 MB por archivo, 50 archivos por carga, prevencionista y revisor consultan documentos. También se corrigió el defecto d02 (los roles no existían en una base nueva).
 - **App `operacion`:** servicios y nómina, carpetas base de la pauta, documentos con vencimiento y observaciones del revisor (RF_07), formatos configurables con versiones (RF_08), registros revalidados en el servidor con firma y fotos (RF_10, RF_12).
 - **Frontend actual** (el que se presentó a la clienta el 23-11) reemplaza al anterior y queda conectado al backend.

@@ -4,7 +4,7 @@ const CLAVE = 'SantiDemo2026!'
 const b = await chromium.launch()
 const resultados = []
 const ok = (paso, cond, extra = '') => { resultados.push(`${cond ? 'OK ' : 'FALLA'} ${paso}${extra ? ' · ' + extra : ''}`) }
-async function sesion(correo, rut, clave = CLAVE) {
+async function sesion(correo, rut, clave = CLAVE, elegir = true) {
   const ctx = await b.newContext({ viewport: { width: 1300, height: 900 }, acceptDownloads: true })
   const p = await ctx.newPage()
   p.on('dialog', (d) => d.accept('Planos aprobados'))
@@ -12,6 +12,11 @@ async function sesion(correo, rut, clave = CLAVE) {
   await p.getByLabel('Correo').fill(correo)
   await p.getByLabel('Contraseña', { exact: true }).fill(clave)
   await p.getByRole('button', { name: 'Ingresar' }).click()
+  // Paso 2: pantalla "¿A qué empresa quieres ingresar?" (cuentas de clientes)
+  await p.waitForTimeout(1200)
+  if (elegir && await p.getByRole('heading', { name: '¿A qué empresa quieres ingresar?' }).count()) {
+    await p.getByRole('group', { name: 'Empresas disponibles' }).getByRole('button').first().click()
+  }
   return p
 }
 const RUT = '76.111.222-8'
@@ -54,7 +59,10 @@ try {
   await p.context().close()
 
   // 3. Usuario nuevo: 1234 y cambio obligatorio
-  p = await sesion('nora@montajes-demo.test', RUT, '1234')
+  p = await sesion('nora@montajes-demo.test', RUT, '1234', false)
+  await p.getByRole('heading', { name: '¿A qué empresa quieres ingresar?' }).waitFor()
+  ok('Tras autenticarse, pide confirmar la empresa en otra pantalla (también con una sola empresa)', p.url().includes('elegir-empresa'))
+  await p.getByRole('group', { name: 'Empresas disponibles' }).getByRole('button').first().click()
   await p.getByRole('form', { name: 'Cambiar contraseña' }).waitFor()
   await p.getByLabel('Contraseña actual').fill('1234')
   await p.getByLabel('Nueva contraseña', { exact: true }).fill('Faena2026Norte')
@@ -98,7 +106,7 @@ try {
   await p.context().close()
 
   // 6b. Persona en dos empresas: elige al entrar y cambia desde el menú
-  p = await sesion('prevencion@montajes-demo.test', '')
+  p = await sesion('prevencion@montajes-demo.test', '', CLAVE, false)
   await p.getByRole('group', { name: 'Empresas disponibles' }).waitFor()
   const nombres = await p.getByRole('group', { name: 'Empresas disponibles' }).getByRole('button').allTextContents()
   ok('Con cuenta en 2 empresas, tras autenticarse pide elegir en otra pantalla', nombres.length === 2 && p.url().includes('elegir-empresa'), nombres.join(' | '))

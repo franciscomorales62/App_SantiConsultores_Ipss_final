@@ -6,4 +6,4 @@ Recorre la plataforma en Chrome automatizado (Playwright) con el frontend conect
 2. `npm i -D playwright && npx playwright install chromium`
 3. `node flujo.mjs` y `node flujo2.mjs` (reiniciar la base entre corridas: crean un usuario y documentos).
 
-Resultado del 29-11-2026: `../evidencias/integracion_frontend_backend.txt` (17 de 17 correctos).
+Resultado del 29-11-2026: `../evidencias/integracion_frontend_backend.txt` (18 de 18 correctos).

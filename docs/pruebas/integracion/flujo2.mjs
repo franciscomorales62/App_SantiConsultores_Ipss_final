@@ -8,6 +8,8 @@ async function sesion(correo) {
   await p.goto(URL)
   await p.getByLabel('Correo').fill(correo)
   await p.getByLabel('Contraseña', { exact: true }).fill(CLAVE); await p.getByRole('button', { name: 'Ingresar' }).click()
+  await p.getByRole('heading', { name: '¿A qué empresa quieres ingresar?' }).waitFor()
+  await p.getByRole('group', { name: 'Empresas disponibles' }).getByRole('button').first().click()
   return p
 }
 async function firmar(p, contenedor) {
@@ -35,7 +37,6 @@ try {
   await p.context().close()
 
   p = await sesion('prevencion@montajes-demo.test')
-  await p.getByRole('button', { name: /Montajes Atacama/ }).click()
   await p.getByRole('link', { name: 'Registros' }).click()
   await p.getByRole('button', { name: 'Aprobar' }).first().click()
   await p.getByText(/Aprobado/i).first().waitFor()
