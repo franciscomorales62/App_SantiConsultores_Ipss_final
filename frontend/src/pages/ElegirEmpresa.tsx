@@ -37,7 +37,7 @@ export function ElegirEmpresa() {
     <div className="pantalla-elegir">
       <header className="elegir-cabecera">
         <LogoMarca variante="azul" />
-        <span className="eyebrow">Acceso · Paso 2 de 2</span>
+        <span className="eyebrow">{usuario ? `¡Hola, ${usuario.nombre.split(' ')[0]}!` : '¡Te damos la bienvenida!'}</span>
       </header>
       <main className="elegir-cuerpo">
         <h1>¿A qué empresa quieres ingresar?</h1>
