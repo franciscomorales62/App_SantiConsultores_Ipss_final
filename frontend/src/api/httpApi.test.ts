@@ -139,3 +139,20 @@ describe('httpApi · contrato con el backend Django (v2.0)', () => {
     await expect(crearHttpApi('/api', () => null).recuperarClave('a@a.cl')).resolves.toBeUndefined()
   })
 })
+
+describe('httpApi · elegir y cambiar empresa', () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('el 409 del login trae las empresas y cambiar-empresa devuelve una sesión nueva', async () => {
+    const empresas = [{ seleccion: '76111222-8', empresa: 'A', rut: '76111222-8' }, { seleccion: '77333444-7', empresa: 'B', rut: '77333444-7' }]
+    vi.stubGlobal('fetch', vi.fn(() => respuesta(409, { detail: 'Elige la empresa a la que quieres ingresar.', codigo: 'elegir_empresa', empresas })))
+    const { empresasPorElegir } = await import('./types')
+    const error = await crearHttpApi('/api', () => null).login('p@x.cl', 'c').catch((e) => e)
+    expect(empresasPorElegir(error)).toEqual(empresas)
+    const fetchMock = vi.fn((url: string) => respuesta(200, url.endsWith('/auth/yo/') ? { id: 2, empresa_id: 2 } : { access: 'A2', refresh: 'R2' }))
+    vi.stubGlobal('fetch', fetchMock)
+    const sesion = await crearHttpApi('/api', () => 'A1').cambiarEmpresa('77333444-7')
+    expect(sesion).toMatchObject({ token: 'A2', refresh: 'R2', usuario: { empresa_id: 2 } })
+    expect([llamadasDe(fetchMock)[0][0], cuerpo(llamadasDe(fetchMock)[0])]).toEqual(['/api/auth/cambiar-empresa/', { seleccion: '77333444-7' }])
+  })
+})

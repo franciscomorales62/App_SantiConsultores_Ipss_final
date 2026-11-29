@@ -138,12 +138,14 @@ export function crearHttpApi(baseUrl: string, almacen: AlmacenTokens | (() => st
     if (resp.status === 401 && !ruta.startsWith('/auth/') && (await renovar())) resp = await enviar(ruta, opciones)
     if (!resp.ok) {
       let mensaje = `Error ${resp.status}`
+      let datos: Record<string, unknown> | undefined
       try {
-        mensaje = mensajeDeError(await resp.json()) ?? mensaje
+        datos = await resp.json()
+        mensaje = mensajeDeError(datos) ?? mensaje
       } catch {
         /* respuesta sin JSON */
       }
-      throw new ApiError(mensaje, resp.status)
+      throw new ApiError(mensaje, resp.status, datos)
     }
     return resp
   }
@@ -166,6 +168,11 @@ export function crearHttpApi(baseUrl: string, almacen: AlmacenTokens | (() => st
     return cuerpo
   }
 
+  async function sesionCon(par: { access: string; refresh: string }): Promise<Sesion> {
+    const usuario = await pedir<Usuario>('/auth/yo/', {}, par.access)
+    return { token: par.access, refresh: par.refresh, usuario }
+  }
+
   /** Las respuestas de crear/editar no traen `roles` ni siempre `is_active`: se completan con lo enviado. */
   function completar(r: Partial<UsuarioBackend>, datos: UsuarioInput): Usuario {
     return usuarioDesdeBackend({
@@ -178,11 +185,14 @@ export function crearHttpApi(baseUrl: string, almacen: AlmacenTokens | (() => st
 
   return {
     async login(correo, clave, rutEmpresa) {
+      // Sin RUT: si la persona está en varias empresas, el backend responde 409 con la lista (empresasPorElegir).
       const par = await post<{ access: string; refresh: string }>('/auth/login/', {
         email: correo.trim(), password: clave, ...(rutEmpresa ? { rut_empresa: rutEmpresa } : {}),
       })
-      const usuario = await pedir<Usuario>('/auth/yo/', {}, par.access)
-      return { token: par.access, refresh: par.refresh, usuario } satisfies Sesion
+      return sesionCon(par)
+    },
+    async cambiarEmpresa(seleccion) {
+      return sesionCon(await post<{ access: string; refresh: string }>('/auth/cambiar-empresa/', { seleccion }))
     },
     recuperarClave: (correo) => post<void>('/auth/recuperar/', { email: correo }),
     cambiarClave: (actual, nueva) => post<void>('/auth/cambiar-clave/', { clave_actual: actual, clave_nueva: nueva }),

@@ -3,8 +3,10 @@ import { Link, Navigate, useNavigate } from 'react-router-dom'
 import { useAuth } from '../auth/AuthContext'
 import { seccionInicial } from '../auth/permissions'
 import { MODO_DEMO } from '../api'
-import { CLAVE_DEMO, RUT_EMPRESA_DEMO } from '../api/mock/data'
+import { CLAVE_DEMO } from '../api/mock/data'
+import { empresasPorElegir } from '../api/types'
 import { formatearRut } from '../utils/rut'
+import type { OpcionEmpresa } from '../types'
 import { RedDocumental } from '../components/RedDocumental'
 import { Flecha, LogoMarca } from '../components/Iconos'
 
@@ -23,34 +25,41 @@ export function Login() {
   const navigate = useNavigate()
   const [correo, setCorreo] = useState('')
   const [clave, setClave] = useState('')
-  const [rutEmpresa, setRutEmpresa] = useState('')
+  const [opciones, setOpciones] = useState<OpcionEmpresa[] | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [enviando, setEnviando] = useState(false)
 
   if (usuario) return <Navigate to={usuario.debe_cambiar_clave ? '/cambiar-clave' : `/${seccionInicial(usuario.rol)}`} replace />
 
-  async function enviar(e: FormEvent) {
-    e.preventDefault()
+  async function ingresar(seleccion?: string) {
     setError(null)
-    if (!correo || !clave) {
-      setError('Ingresa tu correo y contraseña')
-      return
-    }
     setEnviando(true)
     try {
-      const u = await iniciarSesion(correo, clave, rutEmpresa.trim() || undefined)
+      const u = await iniciarSesion(correo, clave, seleccion)
       navigate(u.debe_cambiar_clave ? '/cambiar-clave' : `/${seccionInicial(u.rol)}`, { replace: true })
     } catch (err) {
-      setError((err as Error).message)
+      // La persona trabaja en varias empresas: elige a cuál entrar.
+      const empresas = empresasPorElegir(err)
+      if (empresas) setOpciones(empresas)
+      else setError((err as Error).message)
     } finally {
       setEnviando(false)
     }
   }
 
+  function enviar(e: FormEvent) {
+    e.preventDefault()
+    if (!correo || !clave) {
+      setError('Ingresa tu correo y contraseña')
+      return
+    }
+    ingresar()
+  }
+
   function usarCuenta(c: string) {
     setCorreo(c)
     setClave(CLAVE_DEMO)
-    setRutEmpresa(RUT_EMPRESA_DEMO[c] ?? '')
+    setOpciones(null)
   }
 
   return (
@@ -81,22 +90,26 @@ export function Login() {
 
         <label>
           Correo
-          <input type="email" autoComplete="username" placeholder="nombre@empresa.cl" value={correo} onChange={(e) => setCorreo(e.target.value)} />
+          <input type="email" autoComplete="username" placeholder="nombre@empresa.cl" value={correo} onChange={(e) => { setCorreo(e.target.value); setOpciones(null) }} />
         </label>
-        <label>
-          RUT empresa
-          <input inputMode="text" placeholder="76.543.210-3" value={rutEmpresa}
-            onChange={(e) => setRutEmpresa(e.target.value)} onBlur={() => rutEmpresa && setRutEmpresa(formatearRut(rutEmpresa))}
-            aria-describedby="ayuda-rut" />
-        </label>
-        <small id="ayuda-rut" className="ayuda">Cuentas de empresas cliente. El equipo de Santi Consultores lo deja vacío.</small>
         <label>
           Contraseña
-          <input type="password" autoComplete="current-password" placeholder="••••••••" value={clave} onChange={(e) => setClave(e.target.value)} />
+          <input type="password" autoComplete="current-password" placeholder="••••••••" value={clave} onChange={(e) => { setClave(e.target.value); setOpciones(null) }} />
         </label>
         <Link to="/recuperar" className="enlace derecha">¿Olvidaste tu contraseña?</Link>
 
         {error && <p className="error sacudir" role="alert" key={error}>{error}</p>}
+
+        {opciones && (
+          <div className="elegir-empresa" role="group" aria-label="Elige la empresa">
+            <span className="eyebrow">¿A qué empresa quieres ingresar?</span>
+            {opciones.map((o) => (
+              <button type="button" key={o.seleccion} className="btn btn-sec opcion-empresa" disabled={enviando} onClick={() => ingresar(o.seleccion)}>
+                <strong>{o.empresa}</strong>{o.rut && <small>{formatearRut(o.rut)}</small>}
+              </button>
+            ))}
+          </div>
+        )}
 
         <button className="btn btn-cta" type="submit" disabled={enviando}>
           {enviando ? <><span className="spinner" aria-hidden /> Ingresando…</> : <>Ingresar <Flecha /></>}

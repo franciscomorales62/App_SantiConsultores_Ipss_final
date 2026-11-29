@@ -17,6 +17,20 @@ import { carpetasIniciales, formatosIniciales } from './formatos'
 export function crearMockApi(retardoMs = 250): ApiService {
   let empresas: Empresa[] = empresasIniciales.map((e) => ({ ...e }))
   let usuarios: Usuario[] = usuariosIniciales.map((u) => ({ ...u }))
+  // Sesión de la demo: cuenta actual y cuentas de la misma persona verificadas con la clave.
+  let sesionActual = 0
+  let cuentasVerificadas: number[] = []
+  const seleccionDe = (u: Usuario) => (u.empresa_id === null ? 'SANTI' : limpiarRut(empresas.find((e) => e.id === u.empresa_id)?.rut ?? ''))
+  const opcionDe = (u: Usuario) => {
+    const e = empresas.find((x) => x.id === u.empresa_id)
+    return { seleccion: seleccionDe(u), empresa: e?.nombre ?? 'Santi Consultores', rut: e?.rut ?? '' }
+  }
+  function sesionDe(u: Usuario, verificadas: number[]) {
+    sesionActual = u.id
+    cuentasVerificadas = [...new Set([u.id, ...verificadas])]
+    const disponibles = usuarios.filter((x) => cuentasVerificadas.includes(x.id)).map((x) => ({ ...opcionDe(x), actual: x.id === u.id }))
+    return { token: `mock-token-${u.id}`, usuario: { ...u, empresas_disponibles: disponibles } }
+  }
   let carpetas: Carpeta[] = carpetasIniciales.map((c) => ({ ...c, empresa_id: null }))
   /** Intentos fallidos de inicio de sesión por usuario (RF_01: bloqueo de 15 min tras 5 fallos). */
   const intentos = new Map<number, { fallidos: number; bloqueadoHasta: number }>()
@@ -80,13 +94,23 @@ export function crearMockApi(retardoMs = 250): ApiService {
 
   return {
     async login(correo, clave, rutEmpresa) {
-      const incorrecto = new ApiError('Correo, RUT o contraseña incorrectos', 401)
+      const incorrecto = new ApiError('Correo o contraseña incorrectos', 401)
       const c = correo.trim().toLowerCase()
-      // Las cuentas de clientes se identifican con correo + RUT de la empresa (un correo puede repetirse entre empresas).
-      const rut = rutEmpresa ? limpiarRut(rutEmpresa) : ''
-      const usuario = usuarios.find((u) => u.correo === c && (u.empresa_id === null
-        ? !rut
-        : limpiarRut(empresas.find((e) => e.id === u.empresa_id)?.rut ?? '') === rut))
+      const claveDe = (u: Usuario) => (u.debe_cambiar_clave ? CLAVE_INICIAL : CLAVE_DEMO)
+      const candidatas = usuarios.filter((u) => u.correo === c && u.activo !== false)
+      let usuario: Usuario | undefined
+      if (rutEmpresa) {
+        usuario = candidatas.find((u) => seleccionDe(u) === (rutEmpresa === 'SANTI' ? 'SANTI' : limpiarRut(rutEmpresa)))
+      } else if (candidatas.length > 1) {
+        // Ingreso con correo y clave: si la persona está en varias empresas, elige una.
+        const validas = candidatas.filter((u) => clave === claveDe(u))
+        if (validas.length > 1) {
+          throw new ApiError('Elige la empresa a la que quieres ingresar.', 409, { codigo: 'elegir_empresa', empresas: validas.map(opcionDe) })
+        }
+        usuario = validas[0] ?? candidatas[0]
+      } else {
+        usuario = usuarios.find((u) => u.correo === c)
+      }
       if (!usuario) throw incorrecto
       const ahora = Date.now()
       const reg = intentos.get(usuario.id) ?? { fallidos: 0, bloqueadoHasta: 0 }
@@ -102,7 +126,14 @@ export function crearMockApi(retardoMs = 250): ApiService {
         throw incorrecto
       }
       intentos.delete(usuario.id)
-      return esperar({ token: `mock-token-${usuario.id}`, usuario })
+      return esperar(sesionDe(usuario, usuarios.filter((u) => u.correo === c && clave === claveDe(u)).map((u) => u.id)))
+    },
+
+    async cambiarEmpresa(seleccion) {
+      const actual = usuarios.find((u) => u.id === sesionActual)
+      const destino = usuarios.find((u) => cuentasVerificadas.includes(u.id) && seleccionDe(u) === seleccion)
+      if (!actual || !destino) throw new ApiError('No tienes acceso a esa empresa', 401)
+      return esperar(sesionDe(destino, cuentasVerificadas))
     },
 
     async cambiarClave(actual, nueva) {

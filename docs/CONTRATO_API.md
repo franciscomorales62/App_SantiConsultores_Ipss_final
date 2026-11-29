@@ -1,6 +1,6 @@
 # Contrato de API entre frontend y backend · SantiApp
 
-Versión del contrato: **2.0** (29-11-2026) · **implementado y verificado** en el backend de este repositorio
+Versión del contrato: **2.1** (29-11-2026) · **implementado y verificado** en el backend de este repositorio
 
 Este documento es el acuerdo entre el frontend (React + TypeScript) y el backend (Django REST Framework).
 Si alguna de las dos partes necesita cambiar algo de lo que aquí se describe, se actualiza este archivo **antes** de programar, se sube la versión del contrato y se avisa al equipo.
@@ -93,10 +93,15 @@ El frontend ya aplica estas reglas para dar una buena experiencia, pero **se pue
 **`POST /api/auth/login/`**
 
 ```json
-// Solicitud. Cuentas de clientes: con el RUT de su empresa. Equipo Santi Consultores: sin rut_empresa.
-{ "email": "supervisor@montajes-demo.test", "password": "********", "rut_empresa": "76.111.222-8" }
-// 200
+// Solicitud: solo correo y contraseña.
+{ "email": "supervisor@montajes-demo.test", "password": "********" }
+// 200 si la contraseña calza con una sola cuenta de esa persona
 { "access": "eyJ...", "refresh": "eyJ..." }
+// 409 si la persona tiene cuenta en varias empresas con esa contraseña: el frontend muestra la lista
+{ "detail": "Elige la empresa a la que quieres ingresar.", "codigo": "elegir_empresa",
+  "empresas": [ { "seleccion": "76111222-8", "empresa": "Montajes Atacama Demo SpA", "rut": "76111222-8" },
+                { "seleccion": "77333444-7", "empresa": "Servicios Industriales Norte Demo Ltda.", "rut": "77333444-7" } ] }
+// Luego se repite el login con "rut_empresa": "<seleccion>" ("SANTI" para la cuenta interna de Santi Consultores).
 // 401 { "detail": "Credenciales no válidas." }  ← mismo mensaje para cualquier dato erróneo o cuenta inactiva
 // 401 { "detail": "Cuenta bloqueada temporalmente." }  ← tras 5 intentos fallidos, durante 15 minutos
 ```
@@ -111,6 +116,10 @@ El frontend ya aplica estas reglas para dar una buena experiencia, pero **se pue
 ```
 
 **`POST /api/auth/refresh/`** `{ "refresh" }` → `{ "access", "refresh" }`.
+**`POST /api/auth/cambiar-empresa/`** `{ "seleccion" }` → `{ "access", "refresh" }` de la cuenta de esa empresa, sin pedir la contraseña. Solo se permite hacia las cuentas que se verificaron con la contraseña al iniciar sesión (viajan en el token, claim `cuentas`); si no, `401`.
+`/api/auth/yo/` incluye `empresas_disponibles: [{ "seleccion", "empresa", "rut", "actual" }]` para el selector "Cambiar empresa" del menú.
+
+**Una persona, una contraseña.** Internamente cada empresa tiene su cuenta (aislamiento RNF_02), pero al cambiar la contraseña se actualizan todas las cuentas de esa persona (mismo correo) que tenían la misma clave.
 **`GET /api/auth/sesion/`** → secciones visibles por rol (usado por la versión anterior del frontend).
 
 **Clave inicial.** Un usuario creado sin contraseña queda con la clave `1234` y `debe_cambiar_clave: true`. El frontend lo envía a la pantalla "Elige tu contraseña" antes de cualquier otra.
@@ -291,7 +300,7 @@ Errores: `400` si el formato no está publicado, si la versión no existe o si f
 
 1. **Frontend:** `cd frontend && npm test` · `src/api/httpApi.test.ts` comprueba rutas, métodos, traducción de campos, renovación de token y errores.
 2. **Backend:** `cd backend && python manage.py test usuarios operacion` · `operacion/tests.py` prueba cada endpoint de las secciones 5.2 a 5.5 con las formas de este documento.
-3. **De punta a punta (29-11-2026):** frontend con `VITE_USE_MOCK=false` contra Django + PostgreSQL, recorrido en Chrome automatizado (Playwright). Resultado: 15 de 15 flujos correctos (ver `docs/pruebas/evidencias/integracion_frontend_backend.txt`).
+3. **De punta a punta (29-11-2026):** frontend con `VITE_USE_MOCK=false` contra Django + PostgreSQL, recorrido en Chrome automatizado (Playwright). Resultado: 17 de 17 flujos correctos (ver `docs/pruebas/evidencias/integracion_frontend_backend.txt`).
 
 ## 7. Historial del contrato
 
@@ -300,4 +309,5 @@ Errores: `400` si el formato no está publicado, si la versión no existe o si f
 | 1.0 | 15-11-2026 | Primera versión: autenticación, clientes, nómina, carpetas, documentos, formatos con versiones y registros con validación. |
 | 1.1 | 29-11-2026 | Reunión con la clienta: subida de documentos escaneados, observaciones con fecha "actualizar hasta", campo `escaneo` y `codigo_ref` en formatos. |
 | 1.2 | 29-11-2026 | RF_01 login con RUT de empresa y bloqueo 5/15 min; RF_04 crear/editar/desactivar usuarios; RF_05 carpetas por empresa (crear, renombrar, eliminar vacía) y filtros; RF_06 carga masiva con validación por archivo. |
+| 2.1 | 29-11-2026 | Ingreso solo con correo y contraseña; si la persona está en varias empresas, `409` con la lista para elegir. `POST /api/auth/cambiar-empresa/` y `empresas_disponibles` en `/auth/yo/`. El RUT de empresa ya no se escribe al iniciar sesión. |
 | 2.0 | 29-11-2026 | Contrato implementado en el backend (repositorio SantiApp-final) y verificado de punta a punta. Autenticación JWT con `/auth/yo/`, renovación y clave inicial `1234` con cambio obligatorio; nombres de campos de Django en empresas y usuarios (traducidos por el adaptador); roles de la pauta; app `operacion` con carpetas, documentos, formatos, registros, servicios y nómina; carga masiva en multipart. |

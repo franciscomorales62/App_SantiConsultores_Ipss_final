@@ -46,10 +46,12 @@ describe('RF_01 · Autenticación de usuarios', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Enviar enlace' }))
     expect(await screen.findByRole('status')).toHaveTextContent('Si el correo está registrado')
   })
-  it('CP-01-06 Cuenta de cliente con RUT de empresa que no corresponde: no ingresa', async () => {
+  it('CP-01-06 Persona con cuenta en dos empresas: ingresa con correo y clave, elige la empresa y luego puede cambiarla', async () => {
     renderApp()
-    await ingresar('admin@andinos.cl', undefined, '77.123.456-9')
-    expect(await screen.findByRole('alert')).toHaveTextContent('Correo, RUT o contraseña incorrectos')
+    const user = await ingresar('prevencion@andinos.cl', undefined, 'Servicios Mineros del Norte')
+    expect(await screen.findByRole('combobox', { name: 'Cambiar empresa' })).toHaveDisplayValue(/Servicios Mineros del Norte/)
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Cambiar empresa' }), screen.getByRole('option', { name: 'Montajes Andinos SpA' }))
+    expect(await screen.findByRole('combobox', { name: 'Cambiar empresa' })).toHaveDisplayValue('Montajes Andinos SpA')
   })
   it('CP-01-07 Cinco intentos fallidos bloquean la cuenta 15 minutos', async () => {
     renderApp()
@@ -404,7 +406,7 @@ describe('RF_04 · Clave inicial de cuentas nuevas', () => {
     await screen.findByText(/Clave inicial: 1234/)
     await user.click(screen.getByRole('button', { name: 'Cerrar sesión' }))
 
-    await ingresar('nora@andinos.cl', '1234', '76.543.210-3')
+    await ingresar('nora@andinos.cl', '1234')
     const cambio = await screen.findByRole('form', { name: 'Cambiar contraseña' })
     await user.type(within(cambio).getByLabelText('Contraseña actual'), '1234')
     await user.type(within(cambio).getByLabelText('Nueva contraseña'), 'corta')

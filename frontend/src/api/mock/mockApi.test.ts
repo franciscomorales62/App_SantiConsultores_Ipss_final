@@ -1,4 +1,5 @@
 import { crearMockApi } from './mockApi'
+import { empresasPorElegir } from '../types'
 import { CLAVE_DEMO, RUT_EMPRESA_DEMO } from './data'
 import type { Usuario } from '../../types'
 
@@ -36,7 +37,7 @@ describe('mockApi', () => {
     expect(await api.listarDocumentos(admin, 2)).toHaveLength(2)
     const usuarios = await api.listarUsuarios(gerente)
     expect(usuarios.every((u) => u.empresa_id === 1)).toBe(true)
-    expect((await api.listarUsuarios(admin)).length).toBe(7)
+    expect((await api.listarUsuarios(admin)).length).toBe(8)
   })
 
   it('crea una empresa con RUT formateado (RF_03)', async () => {
@@ -173,13 +174,17 @@ const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUg=='
 const PDF = 'data:application/pdf;base64,JVBERi0xLjQK'
 
 describe('mockApi · RF_01 inicio de sesión con RUT de empresa y bloqueo', () => {
-  it('exige el RUT de la empresa a las cuentas de clientes y lo rechaza si no coincide', async () => {
+  it('ingresa con correo y clave; con varias empresas pide elegir y luego permite cambiar', async () => {
     const api = crearMockApi(0)
-    await expect(api.login('admin@andinos.cl', CLAVE_DEMO)).rejects.toThrow('incorrectos')
+    expect((await api.login('admin@andinos.cl', CLAVE_DEMO)).usuario.empresa_id).toBe(1)
+    const error = await api.login('prevencion@andinos.cl', CLAVE_DEMO).catch((e) => e)
+    expect(empresasPorElegir(error)?.map((o) => o.empresa)).toEqual(['Montajes Andinos SpA', 'Servicios Mineros del Norte Ltda.'])
+    const s = await api.login('prevencion@andinos.cl', CLAVE_DEMO, '77.123.456-9')
+    expect(s.usuario.empresa_id).toBe(2)
+    expect(s.usuario.empresas_disponibles?.map((o) => o.actual)).toEqual([false, true])
+    expect((await api.cambiarEmpresa('765432103')).usuario.empresa_id).toBe(1)
+    await expect(api.cambiarEmpresa('111111111')).rejects.toMatchObject({ status: 401 })
     await expect(api.login('admin@andinos.cl', CLAVE_DEMO, '77.123.456-9')).rejects.toThrow('incorrectos')
-    const s = await api.login('admin@andinos.cl', CLAVE_DEMO, '765432103')
-    expect(s.usuario.empresa_id).toBe(1)
-    await expect(api.login('admin@santi.cl', CLAVE_DEMO, '76.543.210-3')).rejects.toThrow('incorrectos')
   })
 
   it('bloquea la cuenta 15 minutos tras 5 intentos fallidos, aun con la clave correcta', async () => {

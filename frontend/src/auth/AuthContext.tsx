@@ -9,6 +9,8 @@ interface AuthValor {
   cerrarSesion(): void
   /** Tras cambiar la clave inicial, la cuenta ya no queda marcada. */
   claveCambiada(): void
+  /** Cambia a otra empresa de la misma persona sin pedir la contraseña. */
+  cambiarEmpresa(seleccion: string): Promise<Usuario>
 }
 
 const AuthContext = createContext<AuthValor | null>(null)
@@ -60,9 +62,19 @@ export function AuthProvider({ api, children }: { api: ApiService; children: Rea
     })
   }, [])
 
+  const cambiarEmpresa = useCallback(
+    async (seleccion: string) => {
+      const nueva = await api.cambiarEmpresa(seleccion)
+      guardarSesion(nueva)
+      setSesion(nueva)
+      return nueva.usuario
+    },
+    [api],
+  )
+
   const valor = useMemo(
-    () => ({ usuario: sesion?.usuario ?? null, iniciarSesion, cerrarSesion, claveCambiada }),
-    [sesion, iniciarSesion, cerrarSesion, claveCambiada],
+    () => ({ usuario: sesion?.usuario ?? null, iniciarSesion, cerrarSesion, claveCambiada, cambiarEmpresa }),
+    [sesion, iniciarSesion, cerrarSesion, claveCambiada, cambiarEmpresa],
   )
   return <AuthContext.Provider value={valor}>{children}</AuthContext.Provider>
 }

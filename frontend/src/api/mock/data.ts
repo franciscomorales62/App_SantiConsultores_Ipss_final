@@ -54,6 +54,8 @@ export const usuariosIniciales: Usuario[] = [
   { id: 5, nombre: 'Pedro Rojas', correo: 'trabajador@andinos.cl', rut: '16.789.012-1', rol: 'TRABAJADOR', empresa_id: 1, servicio_id: 1, activo: true },
   { id: 6, nombre: 'Revisor Mandante', correo: 'revisor@andinos.cl', rut: '17.890.123-0', rol: 'REVISOR', empresa_id: 1, servicio_id: 1, activo: true },
   { id: 7, nombre: 'Admin Norte', correo: 'admin@smnorte.cl', rut: '18.901.234-9', rol: 'ADMIN_CLIENTE', empresa_id: 2, activo: true },
+  // La misma prevencionista presta servicios a dos empresas: al ingresar elige a cuál entrar.
+  { id: 8, nombre: 'Prevencionista Andinos', correo: 'prevencion@andinos.cl', rut: '15.678.901-1', rol: 'PREVENCIONISTA', empresa_id: 2, activo: true },
 ]
 
 /** Genera fechas relativas a hoy para que los estados (vigente, por vencer…) se vean siempre. */

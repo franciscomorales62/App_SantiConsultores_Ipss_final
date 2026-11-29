@@ -10,7 +10,6 @@ async function sesion(correo, rut, clave = CLAVE) {
   p.on('dialog', (d) => d.accept('Planos aprobados'))
   await p.goto(URL)
   await p.getByLabel('Correo').fill(correo)
-  if (rut) await p.getByLabel('RUT empresa').fill(rut)
   await p.getByLabel('Contraseña', { exact: true }).fill(clave)
   await p.getByRole('button', { name: 'Ingresar' }).click()
   return p
@@ -21,7 +20,7 @@ try {
   let p = await sesion('gerente@montajes-demo.test', RUT)
   await p.getByRole('link', { name: 'Usuarios' }).click()
   await p.getByText('sergio', { exact: false }).first().waitFor()
-  ok('Login admin cliente con RUT y lista de usuarios del backend', true)
+  ok('Login admin cliente solo con correo y clave, y lista de usuarios del backend', true)
   await p.getByRole('button', { name: 'Nuevo usuario' }).click()
   await p.getByLabel('Nombre', { exact: true }).fill('Nora Díaz')
   await p.getByLabel('Correo del usuario').fill('nora@montajes-demo.test')
@@ -61,7 +60,7 @@ try {
   await p.getByLabel('Nueva contraseña', { exact: true }).fill('Faena2026Norte')
   await p.getByLabel('Repite la nueva contraseña').fill('Faena2026Norte')
   await p.getByRole('button', { name: 'Guardar contraseña' }).click()
-  await p.getByText('Nora Díaz').first().waitFor()
+  await p.waitForURL(/#\/tareas/)
   ok('Primer ingreso con 1234 obliga a cambiar la clave', true)
   await p.context().close()
   p = await sesion('nora@montajes-demo.test', RUT, 'Faena2026Norte')
@@ -98,6 +97,20 @@ try {
   await p.screenshot({ path: './4_formatos.png' })
   await p.context().close()
 
+  // 6b. Persona en dos empresas: elige al entrar y cambia desde el menú
+  p = await sesion('prevencion@montajes-demo.test', '')
+  await p.getByRole('group', { name: 'Elige la empresa' }).waitFor()
+  const nombres = await p.getByRole('group', { name: 'Elige la empresa' }).getByRole('button').allTextContents()
+  ok('Con cuenta en 2 empresas, el login pide elegir', nombres.length === 2, nombres.join(' | '))
+  await p.getByRole('button', { name: /Servicios Industriales Norte/ }).click()
+  const selector = p.getByRole('combobox', { name: 'Cambiar empresa' })
+  await selector.waitFor()
+  await selector.selectOption({ label: 'Montajes Atacama Demo SpA' })
+  await p.waitForTimeout(1500)
+  ok('Cambia de empresa desde el menú sin reingresar la clave', (await selector.inputValue()) === '76111222-8', await selector.inputValue())
+  await p.screenshot({ path: './7_cambiar_empresa.png' })
+  await p.context().close()
+
   // 7. Bloqueo tras 5 intentos
   for (let i = 0; i < 5; i++) { const q = await sesion('trabajador@montajes-demo.test', RUT, 'mala'); await q.getByRole('alert').waitFor(); await q.context().close() }
   p = await sesion('trabajador@montajes-demo.test', RUT)
@@ -106,6 +119,7 @@ try {
   await p.context().close()
 } catch (e) {
   resultados.push('ERROR ' + e.message.split('\n')[0])
+  for (const ctx of b.contexts()) for (const pg of ctx.pages()) { await pg.screenshot({ path: './error.png' }); resultados.push('  url ' + pg.url()) }
 }
 console.log(resultados.join('\n'))
 await b.close()

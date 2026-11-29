@@ -6,7 +6,7 @@ async function sesion(correo) {
   const p = await (await b.newContext({ viewport: { width: 1300, height: 950 } })).newPage()
   p.on('response', async (r) => { if (r.url().includes('/api/') && r.status() >= 400) res.push(`  api ${r.status()} ${r.url()} ${(await r.text()).slice(0, 200)}`) })
   await p.goto(URL)
-  await p.getByLabel('Correo').fill(correo); await p.getByLabel('RUT empresa').fill(RUT)
+  await p.getByLabel('Correo').fill(correo)
   await p.getByLabel('Contraseña', { exact: true }).fill(CLAVE); await p.getByRole('button', { name: 'Ingresar' }).click()
   return p
 }
@@ -35,6 +35,7 @@ try {
   await p.context().close()
 
   p = await sesion('prevencion@montajes-demo.test')
+  await p.getByRole('button', { name: /Montajes Atacama/ }).click()
   await p.getByRole('link', { name: 'Registros' }).click()
   await p.getByRole('button', { name: 'Aprobar' }).first().click()
   await p.getByText(/Aprobado/i).first().waitFor()

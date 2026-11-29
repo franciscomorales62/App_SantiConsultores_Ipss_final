@@ -1,7 +1,7 @@
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { LogoMarca } from './Iconos'
 import { useAuth, useUsuario } from '../auth/AuthContext'
-import { NOMBRE_ROL, puedeVer, type Seccion } from '../auth/permissions'
+import { NOMBRE_ROL, puedeVer, seccionInicial, type Seccion } from '../auth/permissions'
 import { MODO_DEMO } from '../api'
 
 const MENU: { seccion: Seccion; ruta: string; texto: string }[] = [
@@ -16,7 +16,14 @@ const MENU: { seccion: Seccion; ruta: string; texto: string }[] = [
 
 export function Layout() {
   const usuario = useUsuario()
-  const { cerrarSesion } = useAuth()
+  const { cerrarSesion, cambiarEmpresa } = useAuth()
+  const opciones = usuario.empresas_disponibles ?? []
+  const actual = opciones.find((o) => o.actual)?.seleccion ?? ''
+
+  async function elegirEmpresa(seleccion: string) {
+    const u = await cambiarEmpresa(seleccion)
+    navigate(`/${seccionInicial(u.rol)}`, { replace: true })
+  }
   const navigate = useNavigate()
   const { pathname } = useLocation()
 
@@ -49,6 +56,12 @@ export function Layout() {
           <div>
             <strong>{usuario.nombre}</strong>
             <small>{NOMBRE_ROL[usuario.rol]}</small>
+            {opciones.length > 1 && (
+              <select className="selector-empresa" aria-label="Cambiar empresa" value={actual}
+                onChange={(e) => elegirEmpresa(e.target.value)}>
+                {opciones.map((o) => <option key={o.seleccion} value={o.seleccion}>{o.empresa}</option>)}
+              </select>
+            )}
           </div>
           <button className="btn btn-sec" onClick={salir}>
             Cerrar sesión

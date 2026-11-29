@@ -27,6 +27,8 @@ export interface Usuario {
   activo?: boolean
   /** La cuenta usa la clave inicial (1234) y debe cambiarla antes de seguir. */
   debe_cambiar_clave?: boolean
+  /** Empresas donde la misma persona tiene cuenta (mismo correo y clave): puede cambiar sin reingresar. */
+  empresas_disponibles?: OpcionEmpresa[]
 }
 
 export type UsuarioInput = Required<Pick<Usuario, 'nombre' | 'correo' | 'rut' | 'rol' | 'empresa_id' | 'activo'>> & { servicio_id?: number | null }
@@ -275,6 +277,14 @@ export interface ObservacionInput {
 }
 
 export type EstadoDocumento = 'VIGENTE' | 'POR_VENCER' | 'VENCIDO' | 'FALTANTE'
+
+/** Empresa a la que una persona puede ingresar. `seleccion` es el RUT de la empresa o "SANTI". */
+export interface OpcionEmpresa {
+  seleccion: string
+  empresa: string
+  rut: string
+  actual?: boolean
+}
 
 export interface Sesion {
   token: string

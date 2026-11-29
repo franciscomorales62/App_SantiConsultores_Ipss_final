@@ -1,7 +1,7 @@
 import type {
   ArchivoCarga, CargaMasivaInput, CarpetaInput, ResumenCarga, UsuarioInput,
   Campo, Carpeta, Documento, DocumentoInput, Empresa, EmpresaInput, EstadoFormato, EstadoRegistro, Formato, Registro,
-  ObservacionInput, RegistroInput, Servicio, Sesion, Trabajador, Usuario,
+  ObservacionInput, OpcionEmpresa, RegistroInput, Servicio, Sesion, Trabajador, Usuario,
 } from '../types'
 
 /** Datos editables de un formato (la configuración de campos va aparte, como versión). */
@@ -31,6 +31,8 @@ export interface ApiService {
   recuperarClave(correo: string): Promise<void>
   /** Cambio de contraseña (obligatorio si la cuenta tiene la clave inicial). */
   cambiarClave(actual: string, nueva: string): Promise<void>
+  /** Cambia la sesión a otra empresa de la misma persona, sin pedir la contraseña. */
+  cambiarEmpresa(seleccion: string): Promise<Sesion>
 
   listarEmpresas(usuario: Usuario): Promise<Empresa[]>
   crearEmpresa(datos: EmpresaInput): Promise<Empresa>
@@ -74,9 +76,17 @@ export interface ApiService {
 
 export class ApiError extends Error {
   readonly status: number
-  constructor(message: string, status: number) {
+  /** Cuerpo de la respuesta (por ejemplo, la lista de empresas cuando hay que elegir una). */
+  readonly datos?: Record<string, unknown>
+  constructor(message: string, status: number, datos?: Record<string, unknown>) {
     super(message)
     this.name = 'ApiError'
     this.status = status
+    this.datos = datos
   }
+}
+
+/** La persona tiene cuenta en varias empresas: el login responde 409 con las opciones. */
+export function empresasPorElegir(e: unknown): OpcionEmpresa[] | null {
+  return e instanceof ApiError && e.status === 409 && Array.isArray(e.datos?.empresas) ? (e.datos!.empresas as OpcionEmpresa[]) : null
 }
