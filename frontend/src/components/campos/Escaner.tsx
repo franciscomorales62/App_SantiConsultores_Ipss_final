@@ -1,5 +1,5 @@
 import { useId, useState, type ChangeEvent } from 'react'
-import { generarPdf, girar, procesarPagina, type Filtro, type Pagina } from '../../utils/escaneo'
+import { detectarBordes, generarPdf, girar, procesarPagina, type Filtro, type Pagina } from '../../utils/escaneo'
 
 const FILTROS: [Filtro, string][] = [['DOCUMENTO', 'Documento'], ['GRISES', 'Grises'], ['ORIGINAL', 'Color']]
 
@@ -33,10 +33,14 @@ export function Escaner({ onListo, onCancelar }: { onListo(archivos: string[]): 
     e.target.value = ''
     const imagenes = archivos.filter((a) => a.type.startsWith('image/'))
     setPdfs((p) => [...p, ...archivos.filter((a) => !a.type.startsWith('image/')).map((a) => a.name)])
-    const nuevas = await Promise.all(imagenes.map(async (a) => ({
+    const nuevas: Pagina[] = await Promise.all(imagenes.map(async (a) => ({
       id: `p${++contador}`, original: await leer(a), rotacion: 0 as const, filtro: 'DOCUMENTO' as Filtro,
     })))
     setPaginas((p) => [...p, ...nuevas])
+    // Recorte automático: los bordes de la hoja se detectan en segundo plano y se endereza al guardar.
+    for (const n of nuevas) {
+      detectarBordes(n.original).then((recorte) => cambiar(n.id, { recorte, recortar: !!recorte }))
+    }
     setError(null)
   }
 
@@ -69,12 +73,22 @@ export function Escaner({ onListo, onCancelar }: { onListo(archivos: string[]): 
         <strong>Escanear documento</strong>
         <small>{paginas.length} página(s){pdfs.length ? ` · ${pdfs.length} PDF` : ''}</small>
       </div>
-      <p className="ayuda">Apoya el papel sobre una superficie oscura, con buena luz, y encuadra la hoja completa.</p>
+      <p className="ayuda">Apoya el papel sobre una superficie oscura, con buena luz, y encuadra la hoja completa. Los bordes se detectan solos y la hoja se endereza aunque la foto salga en diagonal.</p>
 
       <div className="escaner-paginas">
         {paginas.map((p, i) => (
           <figure key={p.id} className="pagina">
-            <img src={p.original} alt={`Página ${i + 1}`} className={`f-${p.filtro.toLowerCase()}`} style={{ rotate: `${p.rotacion}deg` }} />
+            <div className="pagina-vista" style={{ rotate: `${p.rotacion}deg` }}>
+              <span className="hoja-marco">
+                <img src={p.original} alt={`Página ${i + 1}`} className={`f-${p.filtro.toLowerCase()}`} />
+                {p.recorte && p.recortar && (
+                  // Contorno de la hoja detectada: lo que quedará en el PDF.
+                  <svg className="contorno-hoja" viewBox="0 0 1 1" preserveAspectRatio="none" aria-hidden>
+                    <polygon points={p.recorte.map((q) => `${q.x},${q.y}`).join(' ')} />
+                  </svg>
+                )}
+              </span>
+            </div>
             <figcaption>
               <span className="pagina-num">{i + 1}</span>
               <span className="pagina-acciones">
@@ -83,6 +97,12 @@ export function Escaner({ onListo, onCancelar }: { onListo(archivos: string[]): 
                 <button type="button" aria-label={`Mover página ${i + 1} después`} disabled={i === paginas.length - 1} onClick={() => mover(i, 1)}>→</button>
                 <button type="button" aria-label={`Quitar página ${i + 1}`} onClick={() => setPaginas((ps) => ps.filter((x) => x.id !== p.id))}>×</button>
               </span>
+              <button type="button" className={`recorte-auto ${p.recortar ? 'activo' : ''}`} disabled={!p.recorte}
+                aria-pressed={!!p.recortar} aria-label={`Recorte automático de la página ${i + 1}`}
+                title={p.recorte ? 'Recortar y enderezar la hoja' : 'No se detectaron los bordes: se guarda la foto completa'}
+                onClick={() => cambiar(p.id, { recortar: !p.recortar })}>
+                ✂ {p.recorte === undefined ? 'Detectando bordes…' : p.recorte ? (p.recortar ? 'Recorte automático' : 'Foto completa') : 'Sin bordes detectados'}
+              </button>
               <span className="filtros-pagina" role="group" aria-label={`Filtro de la página ${i + 1}`}>
                 {FILTROS.map(([f, t]) => (
                   <button key={f} type="button" aria-pressed={p.filtro === f} className={p.filtro === f ? 'activo' : ''} onClick={() => cambiar(p.id, { filtro: f })}>{t}</button>

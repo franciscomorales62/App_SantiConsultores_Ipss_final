@@ -1,0 +1,125 @@
+SANTIAPP · CAMBIOS HECHOS SOBRE EL AVANCE 2 (29-11-2026)
+Para explicar al equipo (Joseph, Francisco y Gonzalo)
+======================================================================
+
+1. DE DÓNDE SALEN LOS ROLES
+----------------------------------------------------------------------
+  - Pauta SC-PAU-APP-01 de Santi Consultores (documento de configuración
+    que entregó Cintia; lo revisamos el 15-11-2026). Define 6 roles:
+    Super administrador, Administrador del cliente, Supervisor,
+    Prevencionista, Trabajador y Revisor/mandante.
+  - Reunión de avance del 23-11-2026 (presentó Francisco). Cintia aclaró
+    que el REVISOR deja observaciones por documento ("actualizar hasta
+    tal fecha") y pidió el ESCANEO de documentos con carpeta de destino.
+
+  Ojo: un ROL no es un USUARIO. El rol es el tipo de permiso. Los usuarios
+  son las personas, y cada una tiene un rol.
+
+
+2. ROLES: ANTES Y AHORA
+----------------------------------------------------------------------
+  El backend del avance 2 tenía 8 roles. Ahora tiene los 6 de la pauta.
+
+  ANTES (avance 2)        AHORA (pauta de Cintia)     QUÉ SE HIZO
+  ----------------------  --------------------------  -----------------
+  Administrador (Santi)   Super administrador         renombrado
+  Profesional (Santi)     Super administrador         unido
+  Gerente PYME            Administrador del cliente   renombrado
+  Encargado RRHH          Administrador del cliente   unido (no tenía
+                                                      permisos propios)
+  Supervisor de faena     Supervisor                  renombrado
+  Prevencionista          Prevencionista              igual
+  Trabajador              Trabajador                  igual
+  Usuario                 (no existe)                 eliminado
+  (no existía)            Revisor / mandante          creado
+
+  ¿Queda en producción?  SÍ. Los 6 roles los crea la migración 0011
+  (backend/usuarios/migrations/0011_roles_pauta_cintia.py). Se crean solos
+  en cualquier base de datos nueva al ejecutar "migrate", y en
+  compose.produccion.yml eso pasa automáticamente al arrancar.
+
+  Los USUARIOS de prueba (gerente@montajes-demo.test, etc.) NO van a
+  producción: solo se crean con "cargar_demo", que es para la demo.
+  En producción:
+    1) Se crea el primer Super administrador (equipo Santi):
+         docker compose -f compose.produccion.yml exec backend python manage.py createsuperuser
+    2) Ese Super administrador crea las empresas y sus usuarios
+       desde la app (Clientes y Usuarios).
+    3) Cada usuario nuevo entra con la clave 1234 y debe cambiarla.
+
+
+3. QUÉ HACE CADA ROL
+----------------------------------------------------------------------
+  Super administrador: ve todas las empresas; crea clientes, usuarios y
+    formatos (versiona y publica); carpetas base; aprueba/rechaza.
+  Administrador del cliente: solo su empresa; crea/edita/desactiva
+    usuarios (no administradores); carpetas propias; sube documentos;
+    valida registros; ve cumplimiento.
+  Supervisor: terreno; tareas del día; llena formatos con firma, fotos y
+    nómina; escanea documentos; ve cumplimiento. No valida.
+  Prevencionista: como el supervisor + aprueba/rechaza registros (con
+    motivo) + deja observaciones en documentos.
+  Trabajador: solo ve sus documentos.
+  Revisor / mandante: solo lectura + observaciones "actualizar hasta".
+
+
+4. CAMBIOS EN EL BACKEND (Django)
+----------------------------------------------------------------------
+  1. Roles de la pauta (punto 2), migración 0011.
+  2. Clave inicial 1234: un usuario creado sin contraseña debe cambiarla
+     en su primer ingreso (POST /api/auth/cambiar-clave/).
+  3. Inicio de sesión sin RUT de empresa: correo + contraseña. Si la
+     persona está en varias empresas, se le pregunta a cuál entrar, y
+     puede cambiar sin reescribir la clave (POST /api/auth/cambiar-empresa/).
+     Al cambiar la clave se actualiza en todas sus empresas.
+  4. Se corrigieron las 5 no conformidades con la EA1 que el equipo había
+     dejado marcadas como "falla esperada":
+       - la contraseña exige letras y números,
+       - máximo 10 MB por archivo,
+       - hasta 50 archivos por carga masiva,
+       - prevencionista y revisor pueden consultar documentos,
+       - (defecto d02) los roles no existían en una base nueva.
+  5. App nueva "operacion" (lo que faltaba para RF_07 a RF_12):
+       - servicios y nómina de trabajadores,
+       - carpetas base de la pauta + carpetas propias por empresa,
+       - documentos con vencimiento, trabajador y origen (RF_07),
+       - observaciones del revisor con fecha "actualizar hasta",
+       - formatos configurables con versiones (RF_08),
+       - registros revalidados en el servidor con firma y fotos
+         (RF_10, RF_12) y aprobación con motivo,
+       - carga masiva y descarga protegida.
+  6. /api/auth/yo/: datos del usuario, su empresa y empresas disponibles.
+  7. Contrato de API unificado: docs/CONTRATO_API.md (versión 2.1).
+  8. Docker: compose.yaml (desarrollo) y compose.produccion.yml
+     (nginx + gunicorn, migraciones automáticas).
+
+
+5. CAMBIOS EN EL FRONTEND (React)
+----------------------------------------------------------------------
+  1. Reemplaza al frontend antiguo de GitHub: es el que vio Cintia, ahora
+     conectado al backend real.
+  2. Login solo con correo y contraseña (se quitó el RUT de empresa).
+  3. Pantalla aparte después de autenticarse: "¡Hola, Sergio! ¿A qué
+     empresa quieres ingresar?" (no aparece para el Super administrador).
+  4. Selector "Cambiar empresa" en el menú (si la persona tiene varias).
+  5. Pantalla "Elige tu contraseña" en el primer ingreso (clave 1234).
+  6. Usuarios: crear, editar, desactivar y reactivar.
+  7. Documentos: carpetas propias, filtros por tipo y fecha, carga masiva
+     con resumen de aceptados/rechazados, descarga, observaciones.
+  8. ESCANEO de documentos (pedido por Cintia el 23-11):
+       - en el celular abre la cámara; varias páginas por documento,
+       - RECORTE AUTOMÁTICO: detecta los bordes de la hoja y la endereza
+         aunque la foto salga en diagonal (se puede desactivar por página),
+       - filtro "Documento" (blanco y negro), Grises o Color,
+       - girar y ordenar páginas,
+       - todo se guarda como un solo PDF en la carpeta elegida,
+       - también acepta un PDF de un escáner físico.
+  9. Estilo de santiconsultores.cl.
+
+
+6. PRUEBAS (29-11-2026)
+----------------------------------------------------------------------
+  Backend:   179 pruebas correctas, cobertura 92 %.
+  Frontend:  176 pruebas correctas.
+  Integración real (navegador + frontend + backend): 18 de 18 flujos.
+  Evidencias en docs/pruebas/evidencias/.

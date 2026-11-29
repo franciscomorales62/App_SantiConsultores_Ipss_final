@@ -828,3 +828,13 @@ p.vacia { margin: 0.3rem 0 0.8rem 1.6rem; font-size: 0.82rem; color: var(--suave
 .empresa-datos { display: flex; flex-direction: column; flex: 1; }
 .empresa-datos small { color: var(--suave); }
 .empresa-ir { font-size: 1.4rem; color: #087aab; }
+
+/* Recorte automático de la hoja en el escáner */
+.pagina-vista { height: 190px; display: flex; align-items: center; justify-content: center; background: #fff; line-height: 0; transition: rotate 0.25s var(--suave-curva); }
+.hoja-marco { position: relative; display: inline-block; line-height: 0; }
+.pagina .pagina-vista img { width: auto; height: auto; max-width: 166px; max-height: 190px; object-fit: fill; display: block; }
+.contorno-hoja { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.contorno-hoja polygon { fill: rgba(8, 122, 171, 0.12); stroke: #087aab; stroke-width: 0.012; vector-effect: non-scaling-stroke; stroke-width: 3px; }
+.recorte-auto { font-size: 0.72rem; padding: 0.2rem 0.6rem; border-radius: 999px; border: 1.5px solid #111; background: #fff; cursor: pointer; }
+.recorte-auto.activo { background: #087aab; color: #fff; }
+.recorte-auto:disabled { opacity: 0.55; cursor: default; }

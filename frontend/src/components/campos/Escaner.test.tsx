@@ -6,6 +6,8 @@ import { Escaner } from './Escaner'
 vi.mock('../../utils/escaneo', async (original) => ({
   ...(await original<typeof import('../../utils/escaneo')>()),
   procesarPagina: vi.fn(async (p: { rotacion: number; filtro: string }) => `data:image/jpeg;${p.rotacion};${p.filtro}`),
+  // Bordes detectados en las fotos (en el navegador real se calculan con utils/recorte).
+  detectarBordes: vi.fn(async () => [{ x: 0.1, y: 0.1 }, { x: 0.9, y: 0.12 }, { x: 0.88, y: 0.9 }, { x: 0.12, y: 0.88 }]),
   generarPdf: vi.fn(async (paginas: string[]) => `data:application/pdf;base64,${paginas.length}`),
 }))
 
@@ -25,7 +27,13 @@ describe('Escáner de documentos (captura E)', () => {
     expect(screen.getByText('3 página(s)')).toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: 'Girar página 1' }))
-    expect(screen.getByAltText('Página 1')).toHaveStyle({ rotate: '90deg' })
+    expect(screen.getByAltText('Página 1').closest('.pagina-vista')).toHaveStyle({ rotate: '90deg' })
+    // Recorte automático: activo cuando se detectan los bordes; se puede desactivar por página.
+    const recorte = await screen.findByRole('button', { name: 'Recorte automático de la página 1' })
+    await vi.waitFor(() => expect(recorte).toHaveAttribute('aria-pressed', 'true'))
+    await user.click(recorte)
+    expect(recorte).toHaveAttribute('aria-pressed', 'false')
+    expect(recorte).toHaveTextContent('Foto completa')
     const filtros = within(screen.getByRole('group', { name: 'Filtro de la página 1' }))
     expect(filtros.getByRole('button', { name: 'Documento' })).toHaveAttribute('aria-pressed', 'true')
     await user.click(filtros.getByRole('button', { name: 'Grises' }))
@@ -42,8 +50,8 @@ describe('Escáner de documentos (captura E)', () => {
     expect(onListo).toHaveBeenCalledWith(['data:application/pdf;base64,2', 'previo.pdf'])
     // La página girada y en grises quedó segunda tras moverla
     const { procesarPagina } = await import('../../utils/escaneo')
-    const procesadas = vi.mocked(procesarPagina).mock.calls.map(([p]) => [p.rotacion, p.filtro])
-    expect(procesadas).toEqual([[0, 'DOCUMENTO'], [90, 'GRISES']])
+    const procesadas = vi.mocked(procesarPagina).mock.calls.map(([p]) => [p.rotacion, p.filtro, p.recortar])
+    expect(procesadas).toEqual([[0, 'DOCUMENTO', true], [90, 'GRISES', false]])
   })
 
   it('cancelar no guarda nada', async () => {

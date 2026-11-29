@@ -1,5 +1,6 @@
 // Procesamiento de páginas escaneadas con la cámara (captura E de la pauta).
 // Las funciones de cálculo son puras y se prueban sin navegador; el dibujo usa canvas.
+import { detectarHoja, enderezar, LADO_ANALISIS, luminancia, tamanoEnderezado, type Punto } from './recorte'
 
 export type Filtro = 'ORIGINAL' | 'DOCUMENTO' | 'GRISES'
 export type Rotacion = 0 | 90 | 180 | 270
@@ -10,6 +11,10 @@ export interface Pagina {
   original: string
   rotacion: Rotacion
   filtro: Filtro
+  /** Esquinas de la hoja detectadas en la foto (0 a 1), o null si no se encontró una hoja clara. */
+  recorte?: Punto[] | null
+  /** Recortar y enderezar la hoja (activo por defecto cuando se detecta). */
+  recortar?: boolean
 }
 
 /** Lado mayor de la página procesada: suficiente para leer y liviano para subir. */
@@ -70,10 +75,63 @@ function cargarImagen(src: string): Promise<HTMLImageElement> {
   })
 }
 
-/** Dibuja la página con su giro y filtro, y la devuelve como JPEG. */
+/** Detecta automáticamente los bordes de la hoja en una foto. Null si no hay una hoja clara. */
+export async function detectarBordes(src: string): Promise<Punto[] | null> {
+  try {
+    const img = await cargarImagen(src)
+    const ancho0 = img.naturalWidth || img.width
+    const alto0 = img.naturalHeight || img.height
+    const escala = Math.min(1, LADO_ANALISIS / Math.max(ancho0, alto0))
+    const w = Math.max(1, Math.round(ancho0 * escala))
+    const h = Math.max(1, Math.round(alto0 * escala))
+    const lienzo = document.createElement('canvas')
+    lienzo.width = w
+    lienzo.height = h
+    const ctx = lienzo.getContext('2d')
+    if (!ctx?.getImageData) return null
+    ctx.drawImage(img, 0, 0, w, h)
+    return detectarHoja(luminancia(ctx.getImageData(0, 0, w, h).data), w, h)
+  } catch {
+    return null
+  }
+}
+
+/** Recorta y endereza la hoja: devuelve un lienzo con solo el documento. */
+async function hojaEnderezada(src: string, recorte: Punto[]): Promise<HTMLCanvasElement | null> {
+  const img = await cargarImagen(src)
+  const ancho0 = img.naturalWidth || img.width
+  const alto0 = img.naturalHeight || img.height
+  const escala = Math.min(1, (LADO_MAXIMO * 1.25) / Math.max(ancho0, alto0))
+  const w = Math.round(ancho0 * escala)
+  const h = Math.round(alto0 * escala)
+  const fuente = document.createElement('canvas')
+  fuente.width = w
+  fuente.height = h
+  const ctx = fuente.getContext('2d')
+  if (!ctx?.getImageData) return null
+  ctx.drawImage(img, 0, 0, w, h)
+  const esquinas = recorte.map((p) => ({ x: p.x * w, y: p.y * h }))
+  const t = tamanoEnderezado(esquinas)
+  const k = Math.min(1, LADO_MAXIMO / Math.max(t.ancho, t.alto))
+  const ancho = Math.max(1, Math.round(t.ancho * k))
+  const alto = Math.max(1, Math.round(t.alto * k))
+  const pixeles = enderezar(ctx.getImageData(0, 0, w, h), esquinas, ancho, alto)
+  const salida = document.createElement('canvas')
+  salida.width = ancho
+  salida.height = alto
+  const cs = salida.getContext('2d')
+  if (!cs) return null
+  cs.putImageData(new ImageData(pixeles, ancho, alto), 0, 0)
+  return salida
+}
+
+/** Dibuja la página (recortada y enderezada si corresponde) con su giro y filtro, y la devuelve como JPEG. */
 export async function procesarPagina(p: Pagina): Promise<string> {
-  const img = await cargarImagen(p.original)
-  const d = dimensiones(img.naturalWidth || img.width, img.naturalHeight || img.height, p.rotacion)
+  const hoja = p.recortar && p.recorte ? await hojaEnderezada(p.original, p.recorte) : null
+  const img: HTMLImageElement | HTMLCanvasElement = hoja ?? await cargarImagen(p.original)
+  const anchoImg = img instanceof HTMLCanvasElement ? img.width : img.naturalWidth || img.width
+  const altoImg = img instanceof HTMLCanvasElement ? img.height : img.naturalHeight || img.height
+  const d = dimensiones(anchoImg, altoImg, p.rotacion)
   const lienzo = document.createElement('canvas')
   lienzo.width = d.ancho
   lienzo.height = d.alto
