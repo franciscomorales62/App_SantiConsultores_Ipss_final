@@ -184,6 +184,17 @@ class Documento(models.Model):
         default='',
     )
 
+    # RF_07 (requisitos y vencimientos) y origen del documento (pauta SC-PAU-APP-01).
+    class Origen(models.TextChoices):
+        CARGA = 'CARGA'
+        ESCANEO = 'ESCANEO'
+        FORMATO = 'FORMATO'
+
+    trabajador = models.CharField(max_length=180, blank=True, default='')
+    fecha_vencimiento = models.DateField(null=True, blank=True)
+    obligatorio = models.BooleanField(default=True)
+    origen = models.CharField(max_length=10, choices=Origen.choices, default=Origen.CARGA)
+
     class Meta:
         ordering = ('-fecha_documento', 'id')
 

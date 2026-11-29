@@ -72,3 +72,5 @@ class Command(BaseCommand):
         self.stdout.write(self.style.SUCCESS(
             f'Datos de demostracion listos: {len(empresas)} empresas y {len(CUENTAS)} cuentas.'
         ))
+        from django.core.management import call_command
+        call_command('cargar_operacion_demo', stdout=self.stdout)

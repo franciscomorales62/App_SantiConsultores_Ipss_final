@@ -1,0 +1,560 @@
+"""API de la plataforma con la forma exacta del contrato frontend–backend (CONTRATO_API.md v2.0).
+
+Rutas planas (/api/carpetas/, /api/documentos/, /api/formatos/, /api/registros/, ...), códigos de
+departamento de la pauta (PRP, RRHH, OPE, ADM) y roles de la pauta (SUPER_ADMIN, ADMIN_CLIENTE, ...).
+Reutiliza la validación de archivos y el guardado privado de documentos de la app usuarios (RF_06).
+"""
+import base64
+import binascii
+from datetime import date
+
+from django.core.files.uploadedfile import SimpleUploadedFile
+from django.db import IntegrityError, transaction
+from django.db.models.deletion import ProtectedError
+from django.shortcuts import get_object_or_404
+from django.utils import timezone
+from rest_framework import status
+from rest_framework.exceptions import NotFound, PermissionDenied, ValidationError
+from rest_framework.permissions import IsAuthenticated
+from rest_framework.response import Response
+from rest_framework.views import APIView
+
+from usuarios.estructura_documental import DocumentoCargaSerializer, descargar_documento, guardar_documento
+from usuarios.models import Carpeta, Departamento, Documento, Empresa
+from usuarios.permisos_empresa import (
+    GERENTE, PREVENCIONISTA, REVISOR, SUPER_ADMIN, SUPERVISOR, TRABAJADOR,
+    empresa_usuario, es_administrador_santi, rol_de,
+)
+
+from .models import (
+    A_CODIGO_BACKEND, A_CODIGO_PAUTA, CarpetaBase, Formato, Observacion, Registro, Servicio,
+    TrabajadorNomina, VersionFormato,
+)
+from .reglas import PATRON_CODIGO, errores_configuracion, validar_registro
+
+MAX_ARCHIVOS_LOTE = 50
+
+# Rol de la pauta (nombre del grupo) → código que usa el frontend.
+CODIGO_ROL = {
+    SUPER_ADMIN: 'SUPER_ADMIN', GERENTE: 'ADMIN_CLIENTE', SUPERVISOR: 'SUPERVISOR',
+    PREVENCIONISTA: 'PREVENCIONISTA', TRABAJADOR: 'TRABAJADOR', REVISOR: 'REVISOR',
+}
+
+
+def error(mensaje, codigo=400):
+    exc = ValidationError if codigo == 400 else PermissionDenied if codigo == 403 else NotFound
+    raise exc({'detail': mensaje} if codigo == 400 else mensaje)
+
+
+def nombre_de(usuario):
+    return usuario.get_full_name().strip() or usuario.username
+
+
+def rol_actual(usuario):
+    return rol_de(usuario)
+
+
+def empresa_permitida(usuario, empresa_id):
+    """RNF_02: solo el super administrador accede a otras empresas."""
+    try:
+        empresa_id = int(empresa_id)
+    except (TypeError, ValueError):
+        error('Indica la empresa')
+    if es_administrador_santi(usuario):
+        return get_object_or_404(Empresa, pk=empresa_id)
+    propia = empresa_usuario(usuario)
+    if propia is None or propia.pk != empresa_id:
+        error('No tienes acceso a esa empresa', 403)
+    return propia
+
+
+def empresas_visibles(usuario):
+    if es_administrador_santi(usuario):
+        return Empresa.objects.all()
+    propia = empresa_usuario(usuario)
+    return Empresa.objects.filter(pk=propia.pk) if propia else Empresa.objects.none()
+
+
+def puede(usuario, *roles):
+    return rol_actual(usuario) in roles
+
+
+# ---------------------------------------------------------------------------
+# Servicios y nómina
+# ---------------------------------------------------------------------------
+
+def servicio_json(s):
+    return {'id': s.id, 'empresa_id': s.empresa_id, 'nombre': s.nombre, 'mandante': s.mandante,
+            'fecha_inicio': s.fecha_inicio.isoformat(),
+            'fecha_termino': s.fecha_termino.isoformat() if s.fecha_termino else None}
+
+
+def trabajador_json(t):
+    return {'id': t.id, 'empresa_id': t.empresa_id, 'servicio_id': t.servicio_id, 'nombre': t.nombre,
+            'rut': t.rut, 'cargo': t.cargo}
+
+
+class ServiciosView(APIView):
+    permission_classes = (IsAuthenticated,)
+
+    def get(self, request):
+        return Response([servicio_json(s) for s in Servicio.objects.filter(empresa__in=empresas_visibles(request.user))])
+
+
+class TrabajadoresView(APIView):
+    permission_classes = (IsAuthenticated,)
+
+    def get(self, request):
+        qs = TrabajadorNomina.objects.filter(empresa__in=empresas_visibles(request.user))
+        if request.query_params.get('servicio'):
+            qs = qs.filter(servicio_id=request.query_params['servicio'])
+        return Response([trabajador_json(t) for t in qs])
+
+
+# ---------------------------------------------------------------------------
+# Carpetas (RF_05): base de la pauta + propias de cada empresa
+# ---------------------------------------------------------------------------
+
+def departamento_de(empresa, codigo_pauta):
+    if codigo_pauta not in A_CODIGO_BACKEND:
+        error('Departamento no válido')
+    return Departamento.objects.get_or_create(empresa=empresa, codigo=A_CODIGO_BACKEND[codigo_pauta])[0]
+
+
+def carpeta_de_empresa(empresa, codigo_pauta, nombre):
+    dep = departamento_de(empresa, codigo_pauta)
+    carpeta = dep.carpetas.filter(nombre__iexact=nombre).first()
+    return carpeta or Carpeta.objects.create(departamento=dep, nombre=nombre)
+
+
+def materializar_base(empresa):
+    """Cada empresa tiene una copia real de las carpetas base, donde se guardan sus documentos."""
+    for base in CarpetaBase.objects.all():
+        carpeta_de_empresa(empresa, base.departamento, base.nombre)
+
+
+def base_de(carpeta):
+    codigo = A_CODIGO_PAUTA[carpeta.departamento.codigo]
+    return CarpetaBase.objects.filter(departamento=codigo, nombre__iexact=carpeta.nombre).first()
+
+
+def carpeta_json(c):
+    base = base_de(c)
+    return {'id': c.id, 'departamento': A_CODIGO_PAUTA[c.departamento.codigo], 'nombre': c.nombre,
+            'orden': base.orden if base else 99, 'empresa_id': None if base else c.departamento.empresa_id}
+
+
+def carpeta_editable(usuario, carpeta_id, empresa_id):
+    empresa = empresa_permitida(usuario, empresa_id)
+    if not puede(usuario, SUPER_ADMIN, GERENTE):
+        error('Tu rol no puede gestionar carpetas', 403)
+    carpeta = get_object_or_404(Carpeta, pk=carpeta_id, departamento__empresa=empresa)
+    if base_de(carpeta) and not puede(usuario, SUPER_ADMIN):
+        error('Esta carpeta es parte de la estructura base; solo Santi Consultores puede modificarla', 403)
+    return empresa, carpeta
+
+
+class CarpetasView(APIView):
+    permission_classes = (IsAuthenticated,)
+
+    def get(self, request):
+        empresa_id = request.query_params.get('empresa')
+        if not empresa_id:
+            # Sin empresa: estructura base de la pauta (la usa el constructor de formatos).
+            return Response([{'id': b.id, 'departamento': b.departamento, 'nombre': b.nombre, 'orden': b.orden,
+                              'empresa_id': None} for b in CarpetaBase.objects.all()])
+        empresa = empresa_permitida(request.user, empresa_id)
+        materializar_base(empresa)
+        carpetas = Carpeta.objects.filter(departamento__empresa=empresa).select_related('departamento')
+        return Response(sorted((carpeta_json(c) for c in carpetas), key=lambda c: (c['orden'], c['id'])))
+
+    def post(self, request):
+        empresa = empresa_permitida(request.user, request.data.get('empresa_id'))
+        if not puede(request.user, SUPER_ADMIN, GERENTE):
+            error('Tu rol no puede gestionar carpetas', 403)
+        nombre = str(request.data.get('nombre', '')).strip()
+        if not nombre:
+            error('Escribe el nombre de la carpeta')
+        dep = departamento_de(empresa, request.data.get('departamento'))
+        if dep.carpetas.filter(nombre__iexact=nombre).exists():
+            error('Ya existe una carpeta con ese nombre en el departamento')
+        return Response(carpeta_json(Carpeta.objects.create(departamento=dep, nombre=nombre)), status=201)
+
+
+class CarpetaDetalleView(APIView):
+    permission_classes = (IsAuthenticated,)
+
+    def patch(self, request, pk):
+        _, carpeta = carpeta_editable(request.user, pk, request.data.get('empresa_id'))
+        nombre = str(request.data.get('nombre', '')).strip()
+        if not nombre:
+            error('Escribe el nombre de la carpeta')
+        if carpeta.departamento.carpetas.filter(nombre__iexact=nombre).exclude(pk=pk).exists():
+            error('Ya existe una carpeta con ese nombre en el departamento')
+        carpeta.nombre = nombre
+        carpeta.save(update_fields=['nombre'])
+        return Response(carpeta_json(carpeta))
+
+    def delete(self, request, pk):
+        _, carpeta = carpeta_editable(request.user, pk, request.query_params.get('empresa'))
+        try:
+            carpeta.delete()
+        except ProtectedError:
+            return Response({'detail': 'La carpeta tiene documentos; solo se puede eliminar vacía'}, status=409)
+        return Response(status=204)
+
+
+# ---------------------------------------------------------------------------
+# Documentos (RF_05, RF_06, RF_07) y observaciones del revisor
+# ---------------------------------------------------------------------------
+
+def observacion_json(o):
+    return {'id': o.id, 'autor': nombre_de(o.autor), 'rol': o.rol, 'texto': o.texto, 'fecha': o.fecha.isoformat(),
+            'actualizar_hasta': o.actualizar_hasta.isoformat() if o.actualizar_hasta else None}
+
+
+def documento_json(d):
+    dep = d.carpeta.departamento
+    return {
+        'id': d.id, 'empresa_id': dep.empresa_id, 'nombre': d.nombre, 'departamento': A_CODIGO_PAUTA[dep.codigo],
+        'carpeta': d.carpeta.nombre, 'trabajador': d.trabajador or '—',
+        'fecha_carga': timezone.localdate(d.fecha_carga).isoformat() if d.fecha_carga else None,
+        'fecha_vencimiento': d.fecha_vencimiento.isoformat() if d.fecha_vencimiento else None,
+        'obligatorio': d.obligatorio, 'origen': d.origen, 'tipo': d.tipo,
+        'nombre_original': d.nombre_original or None, 'tamano_bytes': d.tamano_bytes,
+        'archivos': [f'/api/documentos/{d.id}/descargar/'] if d.archivo else [],
+        'observaciones': [observacion_json(o) for o in d.observaciones.all()],
+    }
+
+
+def documentos_visibles(usuario):
+    qs = Documento.objects.filter(carpeta__departamento__empresa__in=empresas_visibles(usuario)).select_related(
+        'carpeta__departamento').prefetch_related('observaciones__autor')
+    # El trabajador ve solo sus propios documentos (pauta, sección 4).
+    if puede(usuario, TRABAJADOR):
+        qs = qs.filter(trabajador__iexact=nombre_de(usuario))
+    return qs
+
+
+def archivo_desde_data_url(nombre, data_url):
+    if not isinstance(data_url, str) or not data_url.startswith('data:') or ',' not in data_url:
+        raise ValueError('Archivo sin contenido')
+    cabecera, datos = data_url.split(',', 1)
+    try:
+        contenido = base64.b64decode(datos, validate=True)
+    except (binascii.Error, ValueError):
+        raise ValueError('Contenido base64 no válido')
+    tipo = cabecera[5:].split(';')[0] or 'application/octet-stream'
+    return SimpleUploadedFile(nombre, contenido, content_type=tipo)
+
+
+def motivo_de(errores):
+    if isinstance(errores, dict):
+        for valor in errores.values():
+            return motivo_de(valor)
+    if isinstance(errores, list) and errores:
+        return motivo_de(errores[0])
+    return str(errores)
+
+
+def guardar_archivo(usuario, carpeta, nombre, tipo, archivo, **extra):
+    """Valida el archivo (tipo por contenido, 10 MB) y lo guarda en almacenamiento privado."""
+    individual = DocumentoCargaSerializer(data={'nombre': nombre[:180], 'tipo': tipo, 'fecha_documento': date.today(),
+                                                'archivo': archivo})
+    if not individual.is_valid():
+        raise ValueError(motivo_de(individual.errors))
+    documento = guardar_documento(datos_validados=individual.validated_data,
+                                  metadatos_archivo=individual.metadatos_archivo, carpeta_autorizada=carpeta,
+                                  carpetas_autorizadas=carpeta.departamento.carpetas.all(), usuario=usuario)
+    for campo, valor in extra.items():
+        setattr(documento, campo, valor)
+    documento.save(update_fields=list(extra))
+    return documento
+
+
+def fecha_o_nada(valor):
+    if not valor:
+        return None
+    try:
+        return date.fromisoformat(str(valor))
+    except ValueError:
+        error('Fecha no válida')
+
+
+class DocumentosView(APIView):
+    permission_classes = (IsAuthenticated,)
+
+    def get(self, request):
+        qs = documentos_visibles(request.user)
+        if request.query_params.get('empresa'):
+            qs = qs.filter(carpeta__departamento__empresa_id=request.query_params['empresa'])
+        return Response([documento_json(d) for d in qs])
+
+    def post(self, request):
+        """Documento en papel escaneado (captura E)."""
+        d = request.data
+        empresa = empresa_permitida(request.user, d.get('empresa_id'))
+        if not puede(request.user, SUPER_ADMIN, GERENTE, SUPERVISOR, PREVENCIONISTA):
+            error('Tu rol no puede cargar documentos', 403)
+        nombre = str(d.get('nombre', '')).strip()
+        if not nombre:
+            error('Indica el nombre del documento')
+        if not d.get('carpeta'):
+            error('Elige la carpeta de destino')
+        archivos = [a for a in d.get('archivos') or [] if isinstance(a, str) and a.startswith('data:')]
+        if not archivos:
+            error('Adjunta el documento escaneado')
+        carpeta = carpeta_de_empresa(empresa, d.get('departamento'), d['carpeta'])
+        extension = '.pdf' if 'application/pdf' in archivos[0][:40] else '.png' if 'image/png' in archivos[0][:40] else '.jpg'
+        try:
+            documento = guardar_archivo(
+                request.user, carpeta, nombre, 'Escaneo', archivo_desde_data_url(nombre + extension, archivos[0]),
+                trabajador=str(d.get('trabajador') or ''), fecha_vencimiento=fecha_o_nada(d.get('fecha_vencimiento')),
+                obligatorio=bool(d.get('obligatorio', True)), origen=Documento.Origen.ESCANEO)
+        except ValueError as e:
+            error(str(e))
+        return Response(documento_json(documento), status=201)
+
+
+class CargaMasivaView(APIView):
+    """RF_06: hasta 50 archivos de 10 MB; guarda los válidos y devuelve los rechazados con su motivo."""
+    permission_classes = (IsAuthenticated,)
+
+    def post(self, request):
+        d = request.data
+        empresa = empresa_permitida(request.user, d.get('empresa_id'))
+        if not puede(request.user, SUPER_ADMIN, GERENTE, SUPERVISOR, PREVENCIONISTA):
+            error('Tu rol no puede cargar documentos', 403)
+        archivos = d.get('archivos') or []
+        if not archivos:
+            error('Selecciona al menos un archivo')
+        if len(archivos) > MAX_ARCHIVOS_LOTE:
+            error(f'Máximo {MAX_ARCHIVOS_LOTE} archivos por carga')
+        carpeta = Carpeta.objects.filter(pk=d.get('carpeta_id'), departamento__empresa=empresa).first()
+        if carpeta is None:
+            error('Elige la carpeta de destino')
+        tipo = str(d.get('tipo', '')).strip()
+        if not tipo:
+            error('Indica el tipo de documento')
+        vence = fecha_o_nada(d.get('fecha_vencimiento'))
+        guardados, rechazados = [], []
+        for a in archivos:
+            nombre = str(a.get('nombre', 'archivo'))
+            try:
+                archivo = archivo_desde_data_url(nombre, a.get('contenido'))
+                doc = guardar_archivo(request.user, carpeta, nombre.rsplit('.', 1)[0], tipo, archivo,
+                                      fecha_vencimiento=vence, origen=Documento.Origen.CARGA)
+                guardados.append(documento_json(doc))
+            except (ValueError, ValidationError) as e:
+                rechazados.append({'archivo': nombre, 'motivo': motivo_de(getattr(e, 'detail', str(e)))})
+        if not guardados:
+            error(f'Ningún archivo es válido: {rechazados[0]["motivo"]}')
+        return Response({'recibidos': len(archivos), 'guardados': guardados, 'rechazados': rechazados})
+
+
+class ObservacionesView(APIView):
+    permission_classes = (IsAuthenticated,)
+
+    def post(self, request, pk):
+        if not puede(request.user, REVISOR, PREVENCIONISTA, GERENTE, SUPER_ADMIN):
+            error('Tu rol no puede dejar observaciones', 403)
+        documento = documentos_visibles(request.user).filter(pk=pk).first()
+        if documento is None:
+            raise NotFound('Documento no encontrado')
+        texto = str(request.data.get('texto', '')).strip()
+        if not texto:
+            error('Escribe la observación')
+        Observacion.objects.create(documento=documento, autor=request.user, rol=CODIGO_ROL[rol_actual(request.user)],
+                                   texto=texto, actualizar_hasta=fecha_o_nada(request.data.get('actualizar_hasta')))
+        return Response(documento_json(Documento.objects.get(pk=pk)), status=201)
+
+
+class DescargaView(APIView):
+    permission_classes = (IsAuthenticated,)
+
+    def get(self, request, pk):
+        documento = documentos_visibles(request.user).filter(pk=pk).first()
+        if documento is None:
+            raise NotFound('Documento no encontrado')
+        return descargar_documento(documento)
+
+
+# ---------------------------------------------------------------------------
+# Formatos con versiones (RF_08)
+# ---------------------------------------------------------------------------
+
+CAMPOS_FICHA = ('codigo', 'codigo_ref', 'nombre', 'departamento', 'carpeta_id', 'ola', 'captura', 'frecuencia',
+                'hora_limite', 'llena', 'firma', 'valida', 'evidencia')
+
+
+def formato_json(f):
+    return {
+        'id': f.id, 'codigo': f.codigo, 'codigo_ref': f.codigo_ref or None, 'nombre': f.nombre,
+        'departamento': f.departamento, 'carpeta_id': f.carpeta_id, 'ola': f.ola, 'captura': f.captura,
+        'frecuencia': f.frecuencia, 'hora_limite': f.hora_limite, 'llena': f.llena, 'firma': f.firma,
+        'valida': f.valida, 'evidencia': f.evidencia, 'estado': f.estado,
+        'versiones': [{'version': v.version, 'fecha': v.fecha.isoformat(), 'autor': v.autor, 'campos': v.campos}
+                      for v in f.versiones.all()],
+    }
+
+
+def aplicar_ficha(formato, datos):
+    """Solo la ficha técnica: estado y versiones que lleguen se ignoran."""
+    for campo in CAMPOS_FICHA:
+        if campo in datos:
+            setattr(formato, 'carpeta_id' if campo == 'carpeta_id' else campo, datos[campo])
+    formato.codigo = str(formato.codigo).strip().upper()
+    if not PATRON_CODIGO.match(formato.codigo):
+        error('El código debe seguir el patrón SC-[ÁREA]-[TIPO]-[N°], por ejemplo SC-PRP-CHA-01')
+    if not str(formato.nombre).strip():
+        error('El formato necesita un nombre')
+    if Formato.objects.filter(codigo=formato.codigo).exclude(pk=formato.pk).exists():
+        error('Ya existe un formato con ese código')
+    if not CarpetaBase.objects.filter(pk=formato.carpeta_id).exists():
+        error('Elige la carpeta del formato')
+    formato.codigo_ref = formato.codigo_ref or ''
+    formato.save()
+    return formato
+
+
+def solo_editores(usuario):
+    if not puede(usuario, SUPER_ADMIN, GERENTE):
+        error('Solo los administradores modifican formatos', 403)
+
+
+class FormatosView(APIView):
+    permission_classes = (IsAuthenticated,)
+
+    def get(self, request):
+        return Response([formato_json(f) for f in Formato.objects.prefetch_related('versiones')])
+
+    def post(self, request):
+        solo_editores(request.user)
+        with transaction.atomic():
+            formato = aplicar_ficha(Formato(estado=Formato.Estado.SIN_CONFIGURAR), request.data)
+        return Response(formato_json(formato), status=201)
+
+
+class FormatoDetalleView(APIView):
+    permission_classes = (IsAuthenticated,)
+
+    def patch(self, request, pk):
+        solo_editores(request.user)
+        formato = get_object_or_404(Formato, pk=pk)
+        with transaction.atomic():
+            aplicar_ficha(formato, request.data)
+        return Response(formato_json(formato))
+
+
+class VersionesView(APIView):
+    permission_classes = (IsAuthenticated,)
+
+    def post(self, request, pk):
+        solo_editores(request.user)
+        campos = request.data.get('campos')
+        errores = errores_configuracion(campos)
+        if errores:
+            error('; '.join(errores))
+        with transaction.atomic():
+            formato = get_object_or_404(Formato.objects.select_for_update(), pk=pk)
+            ultima = formato.versiones.order_by('-version').first()
+            VersionFormato.objects.create(formato=formato, version=(ultima.version if ultima else 0) + 1,
+                                          autor=str(request.data.get('autor') or nombre_de(request.user)), campos=campos)
+            # Si estaba publicado, sigue publicado (la versión nueva rige desde ahora).
+            if formato.estado == Formato.Estado.SIN_CONFIGURAR:
+                formato.estado = Formato.Estado.BORRADOR
+                formato.save(update_fields=['estado'])
+        return Response(formato_json(formato), status=201)
+
+
+class EstadoFormatoView(APIView):
+    permission_classes = (IsAuthenticated,)
+
+    def post(self, request, pk):
+        solo_editores(request.user)
+        formato = get_object_or_404(Formato, pk=pk)
+        estado = request.data.get('estado')
+        if estado not in Formato.Estado.values:
+            error('Estado no válido')
+        if estado == Formato.Estado.PUBLICADO and not formato.versiones.exists():
+            error('Configura los campos antes de publicar')
+        formato.estado = estado
+        formato.save(update_fields=['estado'])
+        return Response(formato_json(formato))
+
+
+# ---------------------------------------------------------------------------
+# Registros (RF_08, RF_10, RF_12)
+# ---------------------------------------------------------------------------
+
+def registro_json(r):
+    return {'id': r.id, 'formato_id': r.formato_id, 'codigo': r.formato.codigo, 'version': r.version,
+            'empresa_id': r.empresa_id, 'servicio_id': r.servicio_id, 'usuario_id': r.usuario_id,
+            'valores': r.valores, 'automaticos': r.automaticos, 'estado': r.estado, 'motivo': r.motivo or None}
+
+
+class RegistrosView(APIView):
+    permission_classes = (IsAuthenticated,)
+
+    def get(self, request):
+        qs = Registro.objects.filter(empresa__in=empresas_visibles(request.user)).select_related('formato')
+        return Response([registro_json(r) for r in qs])
+
+    def post(self, request):
+        d = request.data
+        usuario = request.user
+        if not puede(usuario, SUPER_ADMIN, GERENTE, SUPERVISOR, PREVENCIONISTA):
+            error('Tu rol no puede llenar formatos', 403)
+        empresa = empresa_permitida(usuario, d.get('empresa_id'))
+        formato = get_object_or_404(Formato, pk=d.get('formato_id'))
+        if formato.estado != Formato.Estado.PUBLICADO:
+            error('El formato no está publicado')
+        version = formato.versiones.filter(version=d.get('version')).first()
+        if version is None:
+            error('Versión de formato inexistente')
+        servicio = None
+        if d.get('servicio_id'):
+            servicio = Servicio.objects.filter(pk=d['servicio_id'], empresa=empresa).first()
+            if servicio is None:
+                error('El servicio no pertenece a la empresa')
+        valores = d.get('valores') if isinstance(d.get('valores'), dict) else {}
+        # El backend vuelve a validar: no confía en la validación del navegador.
+        errores = validar_registro(version.campos, valores)
+        if errores:
+            raise ValidationError({'detail': 'El registro tiene campos incompletos', 'errores': errores})
+        automaticos = dict(d.get('automaticos') or {})
+        ahora = timezone.localtime()
+        # Los datos automáticos los fija el servidor (trazabilidad RF_12).
+        automaticos.update({'usuario': nombre_de(usuario), 'version_formato': version.version,
+                            'fecha_servidor': ahora.isoformat()})
+        with transaction.atomic():
+            carpeta = carpeta_de_empresa(empresa, formato.departamento, formato.carpeta.nombre)
+            documento = Documento.objects.create(
+                carpeta=carpeta, nombre=f'{formato.codigo} · {formato.nombre}'[:180], tipo='Registro',
+                fecha_documento=ahora.date(), fecha_carga=ahora, cargado_por=usuario, trabajador=nombre_de(usuario),
+                origen=Documento.Origen.FORMATO, obligatorio=True)
+            registro = Registro.objects.create(formato=formato, version=version.version, empresa=empresa,
+                                               servicio=servicio, usuario=usuario, valores=valores,
+                                               automaticos=automaticos, documento=documento)
+        return Response(registro_json(registro), status=201)
+
+
+class ValidacionRegistroView(APIView):
+    permission_classes = (IsAuthenticated,)
+
+    def post(self, request, pk):
+        if not puede(request.user, SUPER_ADMIN, GERENTE, PREVENCIONISTA):
+            error('Tu rol no puede validar registros', 403)
+        registro = Registro.objects.filter(pk=pk, empresa__in=empresas_visibles(request.user)).first()
+        if registro is None:
+            raise NotFound('Registro no encontrado')
+        estado = request.data.get('estado')
+        motivo = str(request.data.get('motivo') or '').strip()
+        if estado not in (Registro.Estado.APROBADO, Registro.Estado.RECHAZADO):
+            error('Estado no válido')
+        if estado == Registro.Estado.RECHAZADO and not motivo:
+            error('Indica el motivo del rechazo')
+        registro.estado, registro.motivo = estado, motivo
+        registro.validado_por, registro.fecha_validacion = request.user, timezone.now()
+        registro.save(update_fields=['estado', 'motivo', 'validado_por', 'fecha_validacion'])
+        return Response(registro_json(registro))

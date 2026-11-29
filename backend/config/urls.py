@@ -108,3 +108,23 @@ urlpatterns += [
 from usuarios.clave_inicial import CambiarClaveView as CambiarClaveInicialView
 
 urlpatterns += [ruta_empresa('api/auth/cambiar-clave/', CambiarClaveInicialView.as_view(), name='cambiar-clave')]
+
+# Plataforma de terreno (contrato frontend–backend v2.0): app operacion.
+from operacion import api as op
+
+urlpatterns += [
+    ruta_empresa('api/servicios/', op.ServiciosView.as_view(), name='servicios'),
+    ruta_empresa('api/trabajadores/', op.TrabajadoresView.as_view(), name='trabajadores'),
+    ruta_empresa('api/carpetas/', op.CarpetasView.as_view(), name='carpetas'),
+    ruta_empresa('api/carpetas/<int:pk>/', op.CarpetaDetalleView.as_view(), name='carpeta'),
+    ruta_empresa('api/documentos/', op.DocumentosView.as_view(), name='documentos'),
+    ruta_empresa('api/documentos/carga-masiva/', op.CargaMasivaView.as_view(), name='documentos-carga-masiva-plana'),
+    ruta_empresa('api/documentos/<int:pk>/observaciones/', op.ObservacionesView.as_view(), name='observaciones'),
+    ruta_empresa('api/documentos/<int:pk>/descargar/', op.DescargaView.as_view(), name='documento-descargar'),
+    ruta_empresa('api/formatos/', op.FormatosView.as_view(), name='formatos'),
+    ruta_empresa('api/formatos/<int:pk>/', op.FormatoDetalleView.as_view(), name='formato'),
+    ruta_empresa('api/formatos/<int:pk>/versiones/', op.VersionesView.as_view(), name='formato-versiones'),
+    ruta_empresa('api/formatos/<int:pk>/estado/', op.EstadoFormatoView.as_view(), name='formato-estado'),
+    ruta_empresa('api/registros/', op.RegistrosView.as_view(), name='registros'),
+    ruta_empresa('api/registros/<int:pk>/validacion/', op.ValidacionRegistroView.as_view(), name='registro-validacion'),
+]
