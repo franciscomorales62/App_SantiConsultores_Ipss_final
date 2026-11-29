@@ -1,0 +1,252 @@
+import type { ApiService } from './types'
+import { ApiError } from './types'
+import type {
+  Carpeta, Documento, DocumentoInput, Empresa, EmpresaInput, Formato, Registro, ResumenCarga, Rol, Servicio, Sesion,
+  Trabajador, Usuario, UsuarioInput,
+} from '../types'
+import { formatearRut } from '../utils/rut'
+
+/**
+ * Adaptador para la API de Django (repositorio SantiApp-final, contrato v2.0).
+ *
+ * - Autenticación y usuarios usan los endpoints de la app `usuarios` (SimpleJWT): aquí se traducen los
+ *   nombres de campos (email/password, first_name, is_active, razon_social…) a los tipos del frontend.
+ * - Carpetas, documentos, formatos, registros, servicios y nómina usan la app `operacion`, que ya responde
+ *   con la forma del contrato.
+ * - El token de acceso dura 15 minutos: ante un 401 se renueva una vez con el refresh token.
+ * El backend aplica el aislamiento por empresa según el token; el usuario no se envía.
+ */
+export interface AlmacenTokens {
+  leer(): { token: string; refresh?: string } | null
+  guardar(token: string, refresh?: string): void
+}
+
+/** Nombre del grupo en Django ↔ código de rol del frontend (pauta SC-PAU-APP-01). */
+export const NOMBRE_ROL_BACKEND: Record<Rol, string> = {
+  SUPER_ADMIN: 'Super administrador',
+  ADMIN_CLIENTE: 'Administrador del cliente',
+  SUPERVISOR: 'Supervisor',
+  PREVENCIONISTA: 'Prevencionista',
+  TRABAJADOR: 'Trabajador',
+  REVISOR: 'Revisor',
+}
+const ROL_DESDE_BACKEND = Object.fromEntries(Object.entries(NOMBRE_ROL_BACKEND).map(([k, v]) => [v, k])) as Record<string, Rol>
+
+interface UsuarioBackend {
+  id: number
+  username: string
+  first_name: string
+  last_name: string
+  email: string
+  is_active: boolean
+  roles: string[]
+  vinculo_empresa: { empresa_id: number; rut: string } | null
+}
+
+interface EmpresaBackend {
+  id: number
+  razon_social: string
+  rut: string
+  contacto: string
+  telefono?: string
+  activa: boolean
+  fecha_creacion?: string | null
+}
+
+export function usuarioDesdeBackend(u: UsuarioBackend): Usuario {
+  return {
+    id: u.id,
+    nombre: `${u.first_name} ${u.last_name}`.trim() || u.username,
+    correo: u.email,
+    rol: ROL_DESDE_BACKEND[u.roles[0]] ?? 'TRABAJADOR',
+    empresa_id: u.vinculo_empresa?.empresa_id ?? null,
+    rut: u.vinculo_empresa?.rut ? formatearRut(u.vinculo_empresa.rut) : undefined,
+    activo: u.is_active,
+  }
+}
+
+export function empresaDesdeBackend(e: EmpresaBackend): Empresa {
+  return {
+    id: e.id, nombre: e.razon_social, rut: formatearRut(e.rut), correo: e.contacto, telefono: e.telefono ?? '',
+    activo: e.activa, fecha_creacion: e.fecha_creacion ?? '',
+  }
+}
+
+const empresaHaciaBackend = (d: EmpresaInput) => ({
+  razon_social: d.nombre, rut: d.rut, contacto: d.correo || d.nombre, telefono: d.telefono, activa: d.activo,
+})
+
+function separarNombre(nombre: string) {
+  const partes = nombre.trim().split(/\s+/)
+  return { first_name: partes[0] ?? '', last_name: partes.slice(1).join(' ') }
+}
+
+/** Primer mensaje legible de un error de DRF: {detail} o {campo: [mensaje]}. */
+export function mensajeDeError(cuerpo: unknown): string | null {
+  if (!cuerpo || typeof cuerpo !== 'object') return typeof cuerpo === 'string' ? cuerpo : null
+  const c = cuerpo as Record<string, unknown>
+  if (typeof c.detail === 'string') return c.detail
+  for (const valor of Object.values(c)) {
+    const m = Array.isArray(valor) ? mensajeDeError(valor[0]) : mensajeDeError(valor)
+    if (m) return m
+  }
+  return null
+}
+
+async function aBlob(dataUrl: string): Promise<Blob> {
+  const [cabecera, datos] = dataUrl.split(',', 2)
+  const tipo = cabecera.slice(5).split(';')[0] || 'application/octet-stream'
+  const binario = atob(datos ?? '')
+  const bytes = new Uint8Array(binario.length)
+  for (let i = 0; i < binario.length; i++) bytes[i] = binario.charCodeAt(i)
+  return new Blob([bytes], { type: tipo })
+}
+
+export function crearHttpApi(baseUrl: string, almacen: AlmacenTokens | (() => string | null)): ApiService {
+  const tokens: AlmacenTokens = typeof almacen === 'function'
+    ? { leer: () => { const t = almacen(); return t ? { token: t } : null }, guardar: () => undefined }
+    : almacen
+
+  async function renovar(): Promise<boolean> {
+    const refresh = tokens.leer()?.refresh
+    if (!refresh) return false
+    const resp = await fetch(`${baseUrl}/auth/refresh/`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ refresh }),
+    })
+    if (!resp.ok) return false
+    const nuevo = await resp.json()
+    tokens.guardar(nuevo.access, nuevo.refresh ?? refresh)
+    return true
+  }
+
+  async function enviar(ruta: string, opciones: RequestInit, token?: string | null): Promise<Response> {
+    const t = token ?? tokens.leer()?.token
+    const esFormulario = opciones.body instanceof FormData
+    return fetch(`${baseUrl}${ruta}`, {
+      ...opciones,
+      headers: {
+        ...(esFormulario ? {} : { 'Content-Type': 'application/json' }),
+        ...(t ? { Authorization: `Bearer ${t}` } : {}),
+        ...opciones.headers,
+      },
+    })
+  }
+
+  async function respuesta(ruta: string, opciones: RequestInit = {}, token?: string | null): Promise<Response> {
+    let resp = await enviar(ruta, opciones, token)
+    // Token vencido (dura 15 min): se renueva una vez y se repite la solicitud.
+    if (resp.status === 401 && !ruta.startsWith('/auth/') && (await renovar())) resp = await enviar(ruta, opciones)
+    if (!resp.ok) {
+      let mensaje = `Error ${resp.status}`
+      try {
+        mensaje = mensajeDeError(await resp.json()) ?? mensaje
+      } catch {
+        /* respuesta sin JSON */
+      }
+      throw new ApiError(mensaje, resp.status)
+    }
+    return resp
+  }
+
+  async function pedir<T>(ruta: string, opciones: RequestInit = {}, token?: string | null): Promise<T> {
+    const resp = await respuesta(ruta, opciones, token)
+    return resp.status === 204 ? (undefined as T) : resp.json()
+  }
+  const post = <T>(ruta: string, cuerpo: unknown, method = 'POST') => pedir<T>(ruta, { method, body: JSON.stringify(cuerpo) })
+
+  function usuarioHaciaBackend(solicitante: Usuario, datos: UsuarioInput, idObjetivo?: number) {
+    const cuerpo: Record<string, unknown> = {
+      ...separarNombre(datos.nombre), email: datos.correo.trim().toLowerCase(), rol: NOMBRE_ROL_BACKEND[datos.rol],
+    }
+    // El vínculo con la empresa (empresa y RUT) no aplica al super administrador ni a la propia cuenta.
+    if (datos.rol !== 'SUPER_ADMIN' && idObjetivo !== solicitante.id) {
+      cuerpo.rut = datos.rut
+      cuerpo.empresa_id = datos.empresa_id ?? solicitante.empresa_id
+    }
+    return cuerpo
+  }
+
+  /** Las respuestas de crear/editar no traen `roles` ni siempre `is_active`: se completan con lo enviado. */
+  function completar(r: Partial<UsuarioBackend>, datos: UsuarioInput): Usuario {
+    return usuarioDesdeBackend({
+      id: r.id!, username: r.username ?? '', first_name: r.first_name ?? '', last_name: r.last_name ?? '',
+      email: r.email ?? datos.correo, is_active: r.is_active ?? datos.activo,
+      roles: r.roles ?? [NOMBRE_ROL_BACKEND[datos.rol]],
+      vinculo_empresa: r.vinculo_empresa ?? (datos.empresa_id ? { empresa_id: datos.empresa_id, rut: datos.rut } : null),
+    })
+  }
+
+  return {
+    async login(correo, clave, rutEmpresa) {
+      const par = await post<{ access: string; refresh: string }>('/auth/login/', {
+        email: correo.trim(), password: clave, ...(rutEmpresa ? { rut_empresa: rutEmpresa } : {}),
+      })
+      const usuario = await pedir<Usuario>('/auth/yo/', {}, par.access)
+      return { token: par.access, refresh: par.refresh, usuario } satisfies Sesion
+    },
+    recuperarClave: (correo) => post<void>('/auth/recuperar/', { email: correo }),
+    cambiarClave: (actual, nueva) => post<void>('/auth/cambiar-clave/', { clave_actual: actual, clave_nueva: nueva }),
+
+    async listarEmpresas(usuario) {
+      // /api/empresas/ es solo del super administrador (matriz RF_02); un cliente recibe su empresa en /auth/yo/.
+      if (usuario.rol === 'SUPER_ADMIN') return (await pedir<EmpresaBackend[]>('/empresas/')).map(empresaDesdeBackend)
+      const yo = await pedir<{ empresa: EmpresaBackend | null }>('/auth/yo/')
+      return yo.empresa ? [empresaDesdeBackend(yo.empresa)] : []
+    },
+    crearEmpresa: async (datos) => empresaDesdeBackend(await post<EmpresaBackend>('/empresas/', empresaHaciaBackend(datos))),
+    actualizarEmpresa: async (id, datos) =>
+      empresaDesdeBackend(await post<EmpresaBackend>(`/empresas/${id}/`, empresaHaciaBackend(datos), 'PATCH')),
+    listarServicios: () => pedir<Servicio[]>('/servicios/'),
+    listarUsuarios: async () => (await pedir<UsuarioBackend[]>('/usuarios/')).map(usuarioDesdeBackend),
+    async crearUsuario(solicitante, datos) {
+      // Sin contraseña: el backend asigna la clave inicial 1234 y obliga a cambiarla en el primer ingreso.
+      const base = datos.correo.trim().toLowerCase().split('@')[0].replace(/[^a-zA-Z0-9_.-]/g, '').slice(0, 20) || 'usuario'
+      const username = `${base}_${Math.random().toString(36).slice(2, 7)}`
+      const r = await post<Partial<UsuarioBackend>>('/usuarios/', { username, ...usuarioHaciaBackend(solicitante, datos) })
+      return completar(r, datos)
+    },
+    async actualizarUsuario(solicitante, id, datos) {
+      const cuerpo = { ...usuarioHaciaBackend(solicitante, datos, id), is_active: datos.activo }
+      return completar(await post<Partial<UsuarioBackend>>(`/usuarios/${id}/`, cuerpo, 'PATCH'), datos)
+    },
+    listarTrabajadores: (_u, servicioId) => pedir<Trabajador[]>(`/trabajadores/${servicioId ? `?servicio=${servicioId}` : ''}`),
+
+    listarCarpetas: (empresaId) => pedir<Carpeta[]>(`/carpetas/${empresaId ? `?empresa=${empresaId}` : ''}`),
+    crearCarpeta: (_u, datos) => post<Carpeta>('/carpetas/', datos),
+    renombrarCarpeta: (_u, id, nombre, empresaId) => post<Carpeta>(`/carpetas/${id}/`, { nombre, empresa_id: empresaId }, 'PATCH'),
+    eliminarCarpeta: (_u, id, empresaId) => pedir<void>(`/carpetas/${id}/?empresa=${empresaId}`, { method: 'DELETE' }),
+    async cargarDocumentosMasivo(_u, datos, archivos) {
+      // Archivos reales (multipart): 50 archivos de 10 MB en base64 no caben en un JSON razonable.
+      const form = new FormData()
+      form.append('empresa_id', String(datos.empresa_id))
+      form.append('carpeta_id', String(datos.carpeta_id))
+      form.append('tipo', datos.tipo)
+      if (datos.fecha_vencimiento) form.append('fecha_vencimiento', datos.fecha_vencimiento)
+      for (const a of archivos) form.append('archivos', await aBlob(a.contenido), a.nombre)
+      return pedir<ResumenCarga>('/documentos/carga-masiva/', { method: 'POST', body: form })
+    },
+    listarDocumentos: (_u, empresaId) => pedir<Documento[]>(`/documentos/${empresaId ? `?empresa=${empresaId}` : ''}`),
+    cargarDocumento: (_u, datos: DocumentoInput) => post<Documento>('/documentos/', datos),
+    agregarObservacion: (_u, id, datos) => post<Documento>(`/documentos/${id}/observaciones/`, datos),
+    async descargarArchivo(ruta, nombre) {
+      // La descarga está protegida: se pide con el token y se entrega como archivo local.
+      const resp = await respuesta(ruta.replace(/^\/api/, ''))
+      const url = URL.createObjectURL(await resp.blob())
+      const a = document.createElement('a')
+      a.href = url
+      a.download = nombre
+      a.click()
+      URL.revokeObjectURL(url)
+    },
+
+    listarFormatos: () => pedir<Formato[]>('/formatos/'),
+    crearFormato: (datos) => post<Formato>('/formatos/', datos),
+    actualizarDatosFormato: (id, datos) => post<Formato>(`/formatos/${id}/`, datos, 'PATCH'),
+    guardarVersion: (id, campos, autor) => post<Formato>(`/formatos/${id}/versiones/`, { campos, autor }),
+    cambiarEstadoFormato: (id, estado) => post<Formato>(`/formatos/${id}/estado/`, { estado }),
+
+    crearRegistro: (datos) => post<Registro>('/registros/', datos),
+    listarRegistros: () => pedir<Registro[]>('/registros/'),
+    validarRegistro: (id, estado, motivo) => post<Registro>(`/registros/${id}/validacion/`, { estado, motivo }),
+  }
+}

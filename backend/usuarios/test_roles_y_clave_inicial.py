@@ -87,7 +87,10 @@ class YoTests(APITestCase):
         r = self.client.get('/api/auth/yo/')
         self.assertEqual(r.data, {'id': u.pk, 'nombre': 'Ana Soto', 'correo': 'yo@f.test', 'rol': 'REVISOR',
                                   'empresa_id': empresa.pk, 'rut': '11111111-1', 'activo': True,
-                                  'debe_cambiar_clave': False})
+                                  'debe_cambiar_clave': False, 'empresa': {
+                                      'id': empresa.pk, 'razon_social': 'F', 'rut': '76111222-8', 'contacto': 'c',
+                                      'telefono': '+56 9 1', 'activa': True,
+                                      'fecha_creacion': r.data['empresa']['fecha_creacion']}})
         sin_rol = get_user_model().objects.create_user('sinrol')
         self.client.force_authenticate(sin_rol)
         self.assertEqual(self.client.get('/api/auth/yo/').status_code, 403)

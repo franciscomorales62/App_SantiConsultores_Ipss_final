@@ -1,0 +1,346 @@
+import type { ApiService } from '../types'
+import { ApiError, datosDeFormato } from '../types'
+import type { Carpeta, Documento, Empresa, EmpresaInput, Formato, Registro, Usuario, UsuarioInput } from '../../types'
+import {
+  puedeAccederEmpresa, puedeCargarDocumentos, puedeGestionarCarpetas, puedeGestionarUsuarios, puedeObservar, rolesAsignables,
+} from '../../auth/permissions'
+import { MAX_ARCHIVOS_LOTE, validarArchivo } from '../../utils/archivos'
+import { formatearRut, limpiarRut, validarRut } from '../../utils/rut'
+import { agregarVersion, PATRON_CODIGO, validarConfiguracion, versionActual } from '../../utils/constructor'
+import { validarRegistro as validarValores } from '../../utils/validacion'
+import {
+  CLAVE_DEMO, CLAVE_INICIAL, documentosIniciales, empresasIniciales, serviciosIniciales, trabajadoresIniciales, usuariosIniciales,
+} from './data'
+import { carpetasIniciales, formatosIniciales } from './formatos'
+
+/** Implementación en memoria del contrato de la API, para pruebas sin backend. */
+export function crearMockApi(retardoMs = 250): ApiService {
+  let empresas: Empresa[] = empresasIniciales.map((e) => ({ ...e }))
+  let usuarios: Usuario[] = usuariosIniciales.map((u) => ({ ...u }))
+  let carpetas: Carpeta[] = carpetasIniciales.map((c) => ({ ...c, empresa_id: null }))
+  /** Intentos fallidos de inicio de sesión por usuario (RF_01: bloqueo de 15 min tras 5 fallos). */
+  const intentos = new Map<number, { fallidos: number; bloqueadoHasta: number }>()
+  const documentos: Documento[] = documentosIniciales()
+  let formatos: Formato[] = formatosIniciales()
+  let registros: Registro[] = []
+
+  const esperar = <T>(valor: T): Promise<T> =>
+    new Promise((resolve) => setTimeout(() => resolve(structuredClone(valor)), retardoMs))
+
+  const buscarFormato = (id: number) => {
+    const f = formatos.find((x) => x.id === id)
+    if (!f) throw new ApiError('Formato no encontrado', 404)
+    return f
+  }
+  const reemplazar = (f: Formato) => {
+    formatos = formatos.map((x) => (x.id === f.id ? f : x))
+    return esperar(f)
+  }
+
+  function validarEmpresa(datos: EmpresaInput, idActual?: number) {
+    if (!datos.nombre.trim()) throw new ApiError('El nombre es obligatorio', 400)
+    if (!validarRut(datos.rut)) throw new ApiError('El RUT no es válido', 400)
+    const repetido = empresas.some((e) => limpiarRut(e.rut) === limpiarRut(datos.rut) && e.id !== idActual)
+    if (repetido) throw new ApiError('Ya existe una empresa con ese RUT', 400)
+  }
+
+  function validarUsuario(solicitante: Usuario, d: UsuarioInput, idActual?: number) {
+    if (!puedeGestionarUsuarios(solicitante.rol)) throw new ApiError('Tu rol no puede gestionar usuarios', 403)
+    if (!rolesAsignables(solicitante.rol).includes(d.rol)) throw new ApiError('No puedes asignar ese rol', 403)
+    if (solicitante.rol !== 'SUPER_ADMIN' && d.empresa_id !== solicitante.empresa_id) throw new ApiError('Solo puedes gestionar usuarios de tu empresa', 403)
+    if ((d.rol === 'SUPER_ADMIN') !== (d.empresa_id === null)) throw new ApiError('Solo el super administrador no pertenece a una empresa', 400)
+    if (!d.nombre.trim()) throw new ApiError('Indica el nombre', 400)
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(d.correo.trim())) throw new ApiError('Correo no válido', 400)
+    if (!validarRut(d.rut)) throw new ApiError('El RUT de la persona no es válido', 400)
+    const misma = usuarios.filter((u) => u.empresa_id === d.empresa_id && u.id !== idActual)
+    if (misma.some((u) => u.rut && limpiarRut(u.rut) === limpiarRut(d.rut))) throw new ApiError('Ya existe un usuario con ese RUT en la empresa', 400)
+    if (misma.some((u) => u.correo === d.correo.trim().toLowerCase())) throw new ApiError('Ya existe un usuario con ese correo en la empresa', 400)
+  }
+
+  function carpetaRepetida(nombre: string, departamento: Carpeta['departamento'], empresaId: number, idActual?: number) {
+    return carpetas.some((c) => c.id !== idActual && c.departamento === departamento
+      && (c.empresa_id === null || c.empresa_id === empresaId) && c.nombre.toLowerCase() === nombre.toLowerCase())
+  }
+
+  /** Las carpetas base solo las modifica el super administrador; las propias, también el administrador de esa empresa. */
+  function carpetaEditable(usuario: Usuario, id: number, empresaId: number) {
+    const c = carpetas.find((x) => x.id === id)
+    if (!c) throw new ApiError('Carpeta no encontrada', 404)
+    if (!puedeGestionarCarpetas(usuario.rol) || !puedeAccederEmpresa(usuario, empresaId)) throw new ApiError('Tu rol no puede gestionar carpetas', 403)
+    if (c.empresa_id === null ? usuario.rol !== 'SUPER_ADMIN' : c.empresa_id !== empresaId) {
+      throw new ApiError('Esta carpeta es parte de la estructura base; solo Santi Consultores puede modificarla', 403)
+    }
+    return c
+  }
+
+  function validarCodigo(codigo: string, idActual?: number) {
+    if (!PATRON_CODIGO.test(codigo)) throw new ApiError('Código inválido: use SC-[ÁREA]-[TIPO]-[N°]', 400)
+    if (formatos.some((f) => f.codigo === codigo && f.id !== idActual)) throw new ApiError('Ya existe un formato con ese código', 400)
+  }
+
+  return {
+    async login(correo, clave, rutEmpresa) {
+      const incorrecto = new ApiError('Correo, RUT o contraseña incorrectos', 401)
+      const c = correo.trim().toLowerCase()
+      // Las cuentas de clientes se identifican con correo + RUT de la empresa (un correo puede repetirse entre empresas).
+      const rut = rutEmpresa ? limpiarRut(rutEmpresa) : ''
+      const usuario = usuarios.find((u) => u.correo === c && (u.empresa_id === null
+        ? !rut
+        : limpiarRut(empresas.find((e) => e.id === u.empresa_id)?.rut ?? '') === rut))
+      if (!usuario) throw incorrecto
+      const ahora = Date.now()
+      const reg = intentos.get(usuario.id) ?? { fallidos: 0, bloqueadoHasta: 0 }
+      if (reg.bloqueadoHasta > ahora) {
+        throw new ApiError('Cuenta bloqueada temporalmente por intentos fallidos. Intenta nuevamente en 15 minutos.', 423)
+      }
+      const claveValida = usuario.debe_cambiar_clave ? clave === CLAVE_INICIAL : clave === CLAVE_DEMO
+      if (!claveValida || usuario.activo === false) {
+        reg.fallidos = reg.bloqueadoHasta && reg.bloqueadoHasta <= ahora ? 1 : reg.fallidos + 1
+        reg.bloqueadoHasta = reg.fallidos >= 5 ? ahora + 15 * 60 * 1000 : 0
+        intentos.set(usuario.id, reg)
+        if (reg.bloqueadoHasta) throw new ApiError('Cuenta bloqueada temporalmente por intentos fallidos. Intenta nuevamente en 15 minutos.', 423)
+        throw incorrecto
+      }
+      intentos.delete(usuario.id)
+      return esperar({ token: `mock-token-${usuario.id}`, usuario })
+    },
+
+    async cambiarClave(actual, nueva) {
+      if (actual !== CLAVE_DEMO && actual !== CLAVE_INICIAL) throw new ApiError('La contraseña actual no es correcta', 400)
+      if (nueva.length < 8 || !/[a-zA-Z]/.test(nueva) || !/\d/.test(nueva)) {
+        throw new ApiError('La contraseña debe tener al menos 8 caracteres, con letras y números', 400)
+      }
+      return esperar(undefined)
+    },
+
+    async recuperarClave(correo) {
+      if (!correo.includes('@')) throw new ApiError('Correo no válido', 400)
+      // Por seguridad la respuesta es la misma exista o no el correo.
+      return esperar(undefined)
+    },
+
+    async listarEmpresas(usuario) {
+      return esperar(empresas.filter((e) => puedeAccederEmpresa(usuario, e.id)))
+    },
+
+    async crearEmpresa(datos) {
+      validarEmpresa(datos)
+      const nueva: Empresa = {
+        ...datos, rut: formatearRut(datos.rut),
+        id: Math.max(0, ...empresas.map((e) => e.id)) + 1, fecha_creacion: new Date().toISOString(),
+      }
+      empresas = [...empresas, nueva]
+      return esperar(nueva)
+    },
+
+    async actualizarEmpresa(id, datos) {
+      const actual = empresas.find((e) => e.id === id)
+      if (!actual) throw new ApiError('Empresa no encontrada', 404)
+      validarEmpresa(datos, id)
+      const editada: Empresa = { ...actual, ...datos, rut: formatearRut(datos.rut) }
+      empresas = empresas.map((e) => (e.id === id ? editada : e))
+      return esperar(editada)
+    },
+
+    async listarServicios(usuario) {
+      return esperar(serviciosIniciales.filter((s) => puedeAccederEmpresa(usuario, s.empresa_id)))
+    },
+
+    async listarUsuarios(usuario) {
+      return esperar(usuarios.filter((u) => usuario.rol === 'SUPER_ADMIN' || u.empresa_id === usuario.empresa_id))
+    },
+
+    async crearUsuario(usuario, datos) {
+      validarUsuario(usuario, datos)
+      const nuevo: Usuario = { ...datos, correo: datos.correo.trim().toLowerCase(), rut: formatearRut(datos.rut), id: Math.max(0, ...usuarios.map((u) => u.id)) + 1, debe_cambiar_clave: true }
+      usuarios = [...usuarios, nuevo]
+      return esperar(nuevo)
+    },
+
+    async actualizarUsuario(usuario, id, datos) {
+      const actual = usuarios.find((u) => u.id === id)
+      if (!actual || !puedeAccederEmpresa(usuario, actual.empresa_id ?? -1) && usuario.rol !== 'SUPER_ADMIN') throw new ApiError('Usuario no encontrado', 404)
+      if (id === usuario.id && !datos.activo) throw new ApiError('No puedes desactivar tu propia cuenta', 400)
+      validarUsuario(usuario, datos, id)
+      const editado: Usuario = { ...actual, ...datos, correo: datos.correo.trim().toLowerCase(), rut: formatearRut(datos.rut) }
+      usuarios = usuarios.map((u) => (u.id === id ? editado : u))
+      return esperar(editado)
+    },
+
+    async listarTrabajadores(usuario, servicioId) {
+      return esperar(
+        trabajadoresIniciales.filter(
+          (t) => puedeAccederEmpresa(usuario, t.empresa_id) && (!servicioId || t.servicio_id === servicioId),
+        ),
+      )
+    },
+
+    async listarCarpetas(empresaId) {
+      return esperar(carpetas.filter((c) => c.empresa_id === null || (empresaId !== undefined && c.empresa_id === empresaId)))
+    },
+
+    async crearCarpeta(usuario, datos) {
+      if (!puedeGestionarCarpetas(usuario.rol) || !puedeAccederEmpresa(usuario, datos.empresa_id)) throw new ApiError('Tu rol no puede gestionar carpetas', 403)
+      const nombre = datos.nombre.trim()
+      if (!nombre) throw new ApiError('Escribe el nombre de la carpeta', 400)
+      if (carpetaRepetida(nombre, datos.departamento, datos.empresa_id)) throw new ApiError('Ya existe una carpeta con ese nombre en el departamento', 400)
+      const nueva: Carpeta = { id: Math.max(0, ...carpetas.map((c) => c.id)) + 1, departamento: datos.departamento, nombre, orden: 99, empresa_id: datos.empresa_id }
+      carpetas = [...carpetas, nueva]
+      return esperar(nueva)
+    },
+
+    async renombrarCarpeta(usuario, id, nombre, empresaId) {
+      const c = carpetaEditable(usuario, id, empresaId)
+      const limpio = nombre.trim()
+      if (!limpio) throw new ApiError('Escribe el nombre de la carpeta', 400)
+      if (carpetaRepetida(limpio, c.departamento, empresaId, id)) throw new ApiError('Ya existe una carpeta con ese nombre en el departamento', 400)
+      // Los documentos apuntan a la carpeta por nombre: se actualizan en el mismo cambio.
+      for (const d of documentos) if (d.carpeta === c.nombre && d.departamento === c.departamento && (c.empresa_id === null || d.empresa_id === empresaId)) d.carpeta = limpio
+      const editada = { ...c, nombre: limpio }
+      carpetas = carpetas.map((x) => (x.id === id ? editada : x))
+      return esperar(editada)
+    },
+
+    async eliminarCarpeta(usuario, id, empresaId) {
+      const c = carpetaEditable(usuario, id, empresaId)
+      const usada = documentos.some((d) => d.carpeta === c.nombre && d.departamento === c.departamento && (c.empresa_id === null || d.empresa_id === empresaId))
+      if (usada) throw new ApiError('La carpeta tiene documentos; solo se puede eliminar vacía', 409)
+      carpetas = carpetas.filter((x) => x.id !== id)
+      return esperar(undefined)
+    },
+
+    async listarDocumentos(usuario, empresaId) {
+      const visibles = documentos.filter((d) => puedeAccederEmpresa(usuario, d.empresa_id))
+      // El trabajador ve solo sus propios documentos (pauta, sección 4).
+      const propios = usuario.rol === 'TRABAJADOR' ? visibles.filter((d) => d.trabajador === usuario.nombre) : visibles
+      return esperar(empresaId ? propios.filter((d) => d.empresa_id === empresaId) : propios)
+    },
+
+    async cargarDocumento(usuario, datos) {
+      if (!puedeCargarDocumentos(usuario.rol)) throw new ApiError('Tu rol no puede cargar documentos', 403)
+      if (!puedeAccederEmpresa(usuario, datos.empresa_id)) throw new ApiError('No tienes acceso a esa empresa', 403)
+      if (!datos.nombre.trim()) throw new ApiError('Indica el nombre del documento', 400)
+      if (!datos.carpeta) throw new ApiError('Elige la carpeta de destino', 400)
+      if (!datos.archivos.length) throw new ApiError('Adjunta el documento escaneado', 400)
+      const doc: Documento = {
+        ...datos, id: Math.max(0, ...documentos.map((d) => d.id)) + 1, nombre: datos.nombre.trim(),
+        fecha_carga: new Date().toISOString().slice(0, 10), origen: 'ESCANEO', observaciones: [],
+      }
+      documentos.push(doc)
+      return esperar(doc)
+    },
+
+    async cargarDocumentosMasivo(usuario, datos, archivos) {
+      if (!puedeCargarDocumentos(usuario.rol) || !puedeAccederEmpresa(usuario, datos.empresa_id)) throw new ApiError('Tu rol no puede cargar documentos', 403)
+      if (!archivos.length) throw new ApiError('Selecciona al menos un archivo', 400)
+      if (archivos.length > MAX_ARCHIVOS_LOTE) throw new ApiError(`Máximo ${MAX_ARCHIVOS_LOTE} archivos por carga`, 400)
+      const carpeta = carpetas.find((c) => c.id === datos.carpeta_id && (c.empresa_id === null || c.empresa_id === datos.empresa_id))
+      if (!carpeta) throw new ApiError('Elige la carpeta de destino', 400)
+      if (!datos.tipo.trim()) throw new ApiError('Indica el tipo de documento', 400)
+      const guardados: Documento[] = []
+      const rechazados: { archivo: string; motivo: string }[] = []
+      for (const a of archivos) {
+        const motivo = validarArchivo(a)
+        if (motivo) { rechazados.push({ archivo: a.nombre, motivo }); continue }
+        const doc: Documento = {
+          id: Math.max(0, ...documentos.map((d) => d.id)) + 1, empresa_id: datos.empresa_id,
+          nombre: a.nombre.replace(/\.[^.]+$/, ''), nombre_original: a.nombre, tamano_bytes: a.tamano,
+          departamento: carpeta.departamento, carpeta: carpeta.nombre, trabajador: '—', tipo: datos.tipo.trim(),
+          fecha_carga: new Date().toISOString().slice(0, 10), fecha_vencimiento: datos.fecha_vencimiento,
+          obligatorio: true, origen: 'CARGA', archivos: [a.contenido], observaciones: [],
+        }
+        documentos.push(doc)
+        guardados.push(doc)
+      }
+      if (!guardados.length) throw new ApiError(`Ningún archivo es válido: ${rechazados[0].motivo}`, 400)
+      return esperar({ recibidos: archivos.length, guardados, rechazados })
+    },
+
+    async descargarArchivo(ruta, nombre) {
+      const a = document.createElement('a')
+      a.href = ruta
+      a.download = nombre
+      a.click()
+      return esperar(undefined)
+    },
+
+    async agregarObservacion(usuario, documentoId, datos) {
+      if (!puedeObservar(usuario.rol)) throw new ApiError('Tu rol no puede dejar observaciones', 403)
+      const doc = documentos.find((d) => d.id === documentoId)
+      if (!doc || !puedeAccederEmpresa(usuario, doc.empresa_id)) throw new ApiError('Documento no encontrado', 404)
+      if (!datos.texto.trim()) throw new ApiError('Escribe la observación', 400)
+      const obs = {
+        id: Date.now(), autor: usuario.nombre, rol: usuario.rol, texto: datos.texto.trim(),
+        fecha: new Date().toISOString(), actualizar_hasta: datos.actualizar_hasta || null,
+      }
+      doc.observaciones = [...(doc.observaciones ?? []), obs]
+      return esperar(doc)
+    },
+
+    async listarFormatos() {
+      return esperar(formatos)
+    },
+
+    async crearFormato(datos) {
+      validarCodigo(datos.codigo)
+      const nuevo: Formato = {
+        ...datosDeFormato(datos), id: Math.max(0, ...formatos.map((f) => f.id)) + 1, estado: 'SIN_CONFIGURAR', versiones: [],
+      }
+      formatos = [...formatos, nuevo]
+      return esperar(nuevo)
+    },
+
+    async actualizarDatosFormato(id, datos) {
+      const f = buscarFormato(id)
+      validarCodigo(datos.codigo, id)
+      return reemplazar({ ...f, ...datosDeFormato(datos) })
+    },
+
+    async guardarVersion(id, campos, autor) {
+      const f = buscarFormato(id)
+      const errores = validarConfiguracion(f, campos)
+      if (errores.length) throw new ApiError(errores[0], 400)
+      return reemplazar(agregarVersion(f, campos, autor))
+    },
+
+    async cambiarEstadoFormato(id, estado) {
+      const f = buscarFormato(id)
+      if (estado === 'PUBLICADO' && !versionActual(f)) throw new ApiError('Configura los campos antes de publicar', 400)
+      return reemplazar({ ...f, estado })
+    },
+
+    async crearRegistro(datos) {
+      const f = buscarFormato(datos.formato_id)
+      if (f.estado !== 'PUBLICADO') throw new ApiError('El formato no está publicado', 400)
+      const version = f.versiones.find((v) => v.version === datos.version)
+      if (!version) throw new ApiError('Versión de formato inexistente', 400)
+      // El backend vuelve a validar: no confía en la validación del navegador.
+      const errores = validarValores(version.campos, datos.valores)
+      if (Object.keys(errores).length) throw new ApiError('El registro tiene campos incompletos', 400)
+
+      const registro: Registro = { ...datos, id: registros.length + 1, estado: 'ENVIADO' }
+      registros = [...registros, registro]
+      // El registro queda guardado en la carpeta del formato.
+      const carpeta = carpetas.find((c) => c.id === f.carpeta_id)
+      documentos.push({
+        id: documentos.length + 100, empresa_id: datos.empresa_id, nombre: `${f.codigo} · ${f.nombre}`,
+        departamento: f.departamento, carpeta: carpeta?.nombre ?? 'Sin carpeta', trabajador: datos.automaticos.usuario,
+        fecha_carga: datos.automaticos.fecha, fecha_vencimiento: null, obligatorio: true, origen: 'FORMATO',
+      })
+      return esperar(registro)
+    },
+
+    async listarRegistros(usuario) {
+      return esperar(registros.filter((r) => puedeAccederEmpresa(usuario, r.empresa_id)))
+    },
+
+    async validarRegistro(id, estado, motivo) {
+      const r = registros.find((x) => x.id === id)
+      if (!r) throw new ApiError('Registro no encontrado', 404)
+      if (estado === 'RECHAZADO' && !motivo?.trim()) throw new ApiError('Indica el motivo del rechazo', 400)
+      const actualizado: Registro = { ...r, estado }
+      registros = registros.map((x) => (x.id === id ? actualizado : x))
+      return esperar(actualizado)
+    },
+  }
+}

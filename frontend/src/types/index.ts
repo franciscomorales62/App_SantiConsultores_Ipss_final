@@ -1,0 +1,284 @@
+// Tipos del dominio SantiApp. Los nombres de campo siguen el modelo Django
+// (snake_case) para que la API se consuma sin transformaciones.
+//
+// Modelo genérico definido en la pauta SC-PAU-APP-01 (etapa 0):
+//   cliente → servicio → carpeta → formato → versión → campo → registro → evidencia
+
+/** Roles de la pauta SC-PAU-APP-01, sección 4. */
+export type Rol =
+  | 'SUPER_ADMIN'
+  | 'ADMIN_CLIENTE'
+  | 'SUPERVISOR'
+  | 'PREVENCIONISTA'
+  | 'TRABAJADOR'
+  | 'REVISOR'
+
+export interface Usuario {
+  id: number
+  nombre: string
+  correo: string
+  rol: Rol
+  /** null solo para el Super administrador de Santi Consultores (ve todas las empresas). */
+  empresa_id: number | null
+  /** Servicio o faena asignada (supervisor, prevencionista, trabajador). */
+  servicio_id?: number | null
+  /** RUT de la persona; único dentro de cada empresa (RF_04). */
+  rut?: string
+  activo?: boolean
+  /** La cuenta usa la clave inicial (1234) y debe cambiarla antes de seguir. */
+  debe_cambiar_clave?: boolean
+}
+
+export type UsuarioInput = Required<Pick<Usuario, 'nombre' | 'correo' | 'rut' | 'rol' | 'empresa_id' | 'activo'>> & { servicio_id?: number | null }
+
+/** Cliente (RF_03), igual a la tabla empresas_empresa del backend. */
+export interface Empresa {
+  id: number
+  nombre: string
+  rut: string
+  correo: string
+  telefono: string
+  activo: boolean
+  fecha_creacion: string
+}
+
+export type EmpresaInput = Omit<Empresa, 'id' | 'fecha_creacion'>
+
+/** Servicio, faena u orden de trabajo de un cliente. */
+export interface Servicio {
+  id: number
+  empresa_id: number
+  nombre: string
+  mandante: string
+  fecha_inicio: string
+  fecha_termino: string | null
+}
+
+/** Trabajador de la nómina de un cliente (se selecciona en los formatos). */
+export interface Trabajador {
+  id: number
+  empresa_id: number
+  servicio_id: number
+  nombre: string
+  rut: string
+  cargo: string
+}
+
+/** Áreas de la codificación SC-[ÁREA]-[TIPO]-[N°]. */
+export type Departamento = 'PRP' | 'RRHH' | 'OPE' | 'ADM'
+
+export interface Carpeta {
+  id: number
+  departamento: Departamento
+  nombre: string
+  orden: number
+  /** null = carpeta base de la pauta, común a todas las empresas; con valor = carpeta propia de una empresa. */
+  empresa_id?: number | null
+}
+
+export interface CarpetaInput {
+  empresa_id: number
+  departamento: Departamento
+  nombre: string
+}
+
+// ---------------------------------------------------------------------------
+// Formatos configurables
+// ---------------------------------------------------------------------------
+
+/** Tipos de campo que exige el constructor (pauta, sección 4). */
+export type TipoCampo =
+  | 'texto'
+  | 'texto_largo'
+  | 'numero'
+  | 'fecha'
+  | 'hora'
+  | 'lista'
+  | 'sna'
+  | 'checklist'
+  | 'foto'
+  | 'firma'
+  | 'adjunto'
+  | 'trabajador'
+  | 'tabla'
+  | 'escaneo'
+
+export interface Campo {
+  id: string
+  etiqueta: string
+  tipo: TipoCampo
+  obligatorio: boolean
+  ayuda?: string
+  /** lista y checklist: opciones a elegir. */
+  opciones?: string[]
+  /** sna: preguntas que se responden Sí / No / N.A. */
+  items?: string[]
+  /** sna: preguntas críticas (si son No, el resultado es NO APTO). */
+  criticos?: string[]
+  /** sna: regla de la pauta "si una respuesta es No, exigir foto y observación". */
+  no_exige_evidencia?: boolean
+  /** numero: rango permitido. */
+  min?: number
+  max?: number
+  /** foto: cantidad mínima de fotos. */
+  min_fotos?: number
+  /** tabla: columnas (sin tablas anidadas) y mínimo de filas. */
+  columnas?: Campo[]
+  min_filas?: number
+  /** tabla con columna trabajador: precarga toda la nómina del servicio. */
+  precargar_nomina?: boolean
+}
+
+export type Captura = 'F' | 'E' | 'Fo' | 'Fi'
+export type Frecuencia = 'DIARIA' | 'SEMANAL' | 'MENSUAL' | 'POR_EVENTO' | 'POR_TAREA' | 'POR_INGRESO' | 'POR_SERVICIO' | 'SEGUN_PROGRAMA'
+export type EstadoFormato = 'SIN_CONFIGURAR' | 'BORRADOR' | 'PUBLICADO' | 'PAUSADO' | 'RETIRADO'
+
+export interface VersionFormato {
+  version: number
+  fecha: string
+  autor: string
+  campos: Campo[]
+}
+
+export interface Formato {
+  id: number
+  codigo: string
+  /** Código interno de Santi Consultores en el formato original (p. ej. CL-HER-05, R-30-SC-SSOMA). */
+  codigo_ref?: string
+  nombre: string
+  departamento: Departamento
+  carpeta_id: number
+  ola: 1 | 2 | 3
+  captura: Captura[]
+  frecuencia: Frecuencia
+  hora_limite: string | null
+  llena: string
+  firma: string
+  valida: string
+  evidencia: string
+  estado: EstadoFormato
+  /** Historial: los registros guardan la versión con que se llenaron. */
+  versiones: VersionFormato[]
+}
+
+/** Datos que agrega el sistema; el usuario no los escribe (pauta, sección 2). */
+export interface DatosAutomaticos {
+  fecha: string
+  hora: string
+  usuario: string
+  dispositivo: string
+  version_formato: number
+  gps: string | null
+}
+
+export type ValorCampo =
+  | string
+  | number
+  | null
+  | string[]
+  | Record<string, 'SI' | 'NO' | 'NA'>
+  | Record<string, unknown>[]
+
+export type EstadoRegistro = 'ENVIADO' | 'APROBADO' | 'RECHAZADO'
+
+export interface Registro {
+  id: number
+  formato_id: number
+  codigo: string
+  version: number
+  empresa_id: number
+  servicio_id: number
+  usuario_id: number
+  /** Valores por id de campo. La evidencia de un ítem en NO va en `<id>__obs` y `<id>__fotos`. */
+  valores: Record<string, ValorCampo>
+  automaticos: DatosAutomaticos
+  estado: EstadoRegistro
+}
+
+export type RegistroInput = Omit<Registro, 'id' | 'estado'>
+
+// ---------------------------------------------------------------------------
+// Documentos y cumplimiento
+// ---------------------------------------------------------------------------
+
+/** Observación que deja un revisor sobre un documento (reunión con la clienta, 23-11-2026). */
+export interface Observacion {
+  id: number
+  autor: string
+  rol: Rol
+  texto: string
+  fecha: string
+  /** Condición: el documento debe actualizarse hasta esta fecha. */
+  actualizar_hasta: string | null
+}
+
+export type OrigenDocumento = 'CARGA' | 'ESCANEO' | 'FORMATO'
+
+/** Documento de una carpeta (RF_05 y RF_07). Los registros de formatos también generan uno. */
+export interface Documento {
+  id: number
+  empresa_id: number
+  nombre: string
+  departamento: Departamento
+  carpeta: string
+  trabajador: string
+  fecha_carga: string | null
+  fecha_vencimiento: string | null
+  obligatorio: boolean
+  origen?: OrigenDocumento
+  /** Clasificación del documento (contrato, certificado, registro…), usada en la búsqueda (RF_05). */
+  tipo?: string
+  nombre_original?: string
+  tamano_bytes?: number
+  /** Archivos del documento escaneado (imágenes en base64 o nombres de PDF). */
+  archivos?: string[]
+  observaciones?: Observacion[]
+}
+
+/** Datos para cargar un documento escaneado en una carpeta. */
+export interface DocumentoInput {
+  empresa_id: number
+  nombre: string
+  departamento: Departamento
+  carpeta: string
+  trabajador: string
+  fecha_vencimiento: string | null
+  obligatorio: boolean
+  archivos: string[]
+}
+
+/** Archivo leído en el navegador para la carga masiva (RF_06). */
+export interface ArchivoCarga {
+  nombre: string
+  tipo_mime: string
+  tamano: number
+  /** Contenido como data URL; el servidor revisa la firma real del archivo. */
+  contenido: string
+}
+
+export interface CargaMasivaInput {
+  empresa_id: number
+  carpeta_id: number
+  tipo: string
+  fecha_vencimiento: string | null
+}
+
+export interface ResumenCarga {
+  recibidos: number
+  guardados: Documento[]
+  rechazados: { archivo: string; motivo: string }[]
+}
+
+export interface ObservacionInput {
+  texto: string
+  actualizar_hasta: string | null
+}
+
+export type EstadoDocumento = 'VIGENTE' | 'POR_VENCER' | 'VENCIDO' | 'FALTANTE'
+
+export interface Sesion {
+  token: string
+  /** Token para renovar el de acceso (dura 15 minutos en el backend). */
+  refresh?: string
+  usuario: Usuario
+}

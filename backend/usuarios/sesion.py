@@ -46,6 +46,9 @@ CODIGO_ROL = {
 }
 
 
+from .empresas import EmpresaSerializer  # noqa: E402
+
+
 class YoView(APIView):
     """Datos de la cuenta que inició sesión, con la forma `Usuario` del contrato frontend–backend."""
     permission_classes = (IsAuthenticated,)
@@ -64,4 +67,6 @@ class YoView(APIView):
             'rol': CODIGO_ROL[rol], 'empresa_id': vinculo.empresa_id if vinculo else None,
             'rut': vinculo.rut if vinculo else None, 'activo': cuenta.is_active,
             'debe_cambiar_clave': hasattr(cuenta, 'clave_inicial'),
+            # La empresa propia: /api/empresas/ queda solo para el super administrador (matriz RF_02).
+            'empresa': EmpresaSerializer(vinculo.empresa).data if vinculo else None,
         })

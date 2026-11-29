@@ -1,0 +1,53 @@
+# Publicación: nginx sirve el frontend compilado y reenvía /api a Django (mismo dominio, sin CORS).
+#   docker compose -f compose.produccion.yml up -d --build
+#   docker compose -f compose.produccion.yml exec backend python manage.py cargar_demo   (solo para la demo)
+# Abrir http://<servidor>/
+services:
+  db:
+    image: postgres:17
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      PGDATA: /var/lib/postgresql/data/pgdata
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  backend:
+    build:
+      context: ./backend
+      args:
+        INSTALL_DEV: "false"
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      POSTGRES_HOST: db
+      POSTGRES_PORT: "5432"
+      DJANGO_DEBUG: "false"
+    volumes:
+      - documentos_data:/app/media_privada
+    depends_on:
+      db:
+        condition: service_healthy
+    # Sin "ports": solo se accede a través de nginx.
+    command: sh -c "python manage.py migrate --noinput && gunicorn config.wsgi:application --bind 0.0.0.0:8000 --workers 3 --timeout 120"
+
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        VITE_USE_MOCK: "false"
+        VITE_API_URL: /api
+    restart: unless-stopped
+    ports:
+      - "80:80"
+    depends_on:
+      - backend
+
+volumes:
+  postgres_data:
+  documentos_data:

@@ -1,0 +1,141 @@
+import { vi } from 'vitest'
+import { crearHttpApi, empresaDesdeBackend, mensajeDeError, usuarioDesdeBackend } from './httpApi'
+import type { Usuario } from '../types'
+
+const sa: Usuario = { id: 1, nombre: 'A', correo: 'a@a.cl', rol: 'SUPER_ADMIN', empresa_id: null }
+const admin: Usuario = { id: 2, nombre: 'B', correo: 'b@b.cl', rol: 'ADMIN_CLIENTE', empresa_id: 7 }
+
+function respuesta(status: number, cuerpo?: unknown) {
+  return Promise.resolve({
+    ok: status < 400, status,
+    json: () => (cuerpo === undefined ? Promise.reject(new Error()) : Promise.resolve(cuerpo)),
+    blob: () => Promise.resolve(new Blob(['x'])),
+  } as Response)
+}
+const llamadasDe = (f: ReturnType<typeof vi.fn>) => f.mock.calls as unknown as [string, RequestInit][]
+const cuerpo = (c: [string, RequestInit]) => JSON.parse(c[1].body as string)
+
+describe('httpApi · contrato con el backend Django (v2.0)', () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('login: envía email/password/rut_empresa, pide /auth/yo/ con el token y devuelve la sesión', async () => {
+    const yo = { id: 5, nombre: 'Sergio', correo: 's@x.cl', rol: 'SUPERVISOR', empresa_id: 1, debe_cambiar_clave: false }
+    const fetchMock = vi.fn((url: string) => respuesta(200, url.endsWith('/auth/login/') ? { access: 'A1', refresh: 'R1' } : yo))
+    vi.stubGlobal('fetch', fetchMock)
+    const sesion = await crearHttpApi('/api', () => null).login(' s@x.cl ', 'clave', '76.111.222-8')
+    expect(sesion).toEqual({ token: 'A1', refresh: 'R1', usuario: yo })
+    const [login, me] = llamadasDe(fetchMock)
+    expect(cuerpo(login)).toEqual({ email: 's@x.cl', password: 'clave', rut_empresa: '76.111.222-8' })
+    expect(me[0]).toBe('/api/auth/yo/')
+    expect((me[1].headers as Record<string, string>).Authorization).toBe('Bearer A1')
+  })
+
+  it('traduce usuarios y empresas del backend a los tipos del frontend', () => {
+    expect(usuarioDesdeBackend({
+      id: 3, username: 'u', first_name: 'Ana', last_name: 'Soto', email: 'a@x.cl', is_active: false,
+      roles: ['Administrador del cliente'], vinculo_empresa: { empresa_id: 1, rut: '11111111-1' },
+    })).toEqual({ id: 3, nombre: 'Ana Soto', correo: 'a@x.cl', rol: 'ADMIN_CLIENTE', empresa_id: 1, rut: '11.111.111-1', activo: false })
+    expect(usuarioDesdeBackend({ id: 4, username: 'raiz', first_name: '', last_name: '', email: '', is_active: true,
+      roles: ['Super administrador'], vinculo_empresa: null })).toMatchObject({ nombre: 'raiz', rol: 'SUPER_ADMIN', empresa_id: null })
+    expect(empresaDesdeBackend({ id: 1, razon_social: 'X SpA', rut: '76111222-8', contacto: 'c@x.cl', activa: true }))
+      .toEqual({ id: 1, nombre: 'X SpA', rut: '76.111.222-8', correo: 'c@x.cl', telefono: '', activo: true, fecha_creacion: '' })
+  })
+
+  it('usuarios: crea sin contraseña (clave inicial en el backend) y edita con PATCH', async () => {
+    // Como Django: la respuesta de crear no trae `roles` ni `is_active`.
+    const back = { id: 9, username: 'r', first_name: 'Rosa', last_name: 'Fuentes', email: 'r@x.cl',
+      vinculo_empresa: { empresa_id: 7, rut: '11111111-1' } }
+    const fetchMock = vi.fn(() => respuesta(200, back))
+    vi.stubGlobal('fetch', fetchMock)
+    const api = crearHttpApi('/api', () => 't')
+    const datos = { nombre: 'Rosa Fuentes', correo: 'R@x.cl', rut: '11.111.111-1', rol: 'SUPERVISOR' as const, empresa_id: 7, activo: true }
+    expect(await api.crearUsuario(admin, datos)).toMatchObject({ nombre: 'Rosa Fuentes', rol: 'SUPERVISOR', activo: true, empresa_id: 7 })
+    await api.actualizarUsuario(admin, 9, { ...datos, activo: false })
+    await api.actualizarUsuario(sa, 1, { ...datos, rol: 'SUPER_ADMIN', empresa_id: null })
+    const [crear, editar, propia] = llamadasDe(fetchMock)
+    expect(cuerpo(crear)).toMatchObject({ first_name: 'Rosa', last_name: 'Fuentes', email: 'r@x.cl', rol: 'Supervisor', rut: '11.111.111-1', empresa_id: 7 })
+    expect(cuerpo(crear).username).toMatch(/^r_/)
+    expect(cuerpo(crear)).not.toHaveProperty('password')
+    expect([editar[0], editar[1].method, cuerpo(editar).is_active]).toEqual(['/api/usuarios/9/', 'PATCH', false])
+    expect(cuerpo(propia)).not.toHaveProperty('empresa_id')
+  })
+
+  it('un cliente obtiene su empresa desde /auth/yo/ (empresas/ es solo del super administrador)', async () => {
+    const e = { id: 7, razon_social: 'Propia', rut: '76111222-8', contacto: 'c', activa: true }
+    const fetchMock = vi.fn((url: string) => respuesta(200, url.endsWith('/auth/yo/') ? { empresa: e } : [e, { ...e, id: 8 }]))
+    vi.stubGlobal('fetch', fetchMock)
+    const api = crearHttpApi('/api', () => 't')
+    expect((await api.listarEmpresas(admin)).map((x) => x.id)).toEqual([7])
+    expect((await api.listarEmpresas(sa)).map((x) => x.id)).toEqual([7, 8])
+    vi.stubGlobal('fetch', vi.fn(() => respuesta(200, { empresa: null })))
+    expect(await api.listarEmpresas(admin)).toEqual([])
+  })
+
+  it('empresas usan razon_social/contacto y PATCH', async () => {
+    const fetchMock = vi.fn(() => respuesta(200, { id: 5, razon_social: 'X', rut: '1-9', contacto: 'c', activa: true }))
+    vi.stubGlobal('fetch', fetchMock)
+    const api = crearHttpApi('/api', () => 't')
+    await api.actualizarEmpresa(5, { nombre: 'X', rut: '1-9', correo: 'c', telefono: '+56', activo: true })
+    const [c] = llamadasDe(fetchMock)
+    expect([c[0], c[1].method, cuerpo(c)]).toEqual(['/api/empresas/5/', 'PATCH', { razon_social: 'X', rut: '1-9', contacto: 'c', telefono: '+56', activa: true }])
+  })
+
+  it('rutas planas de operación (carpetas, documentos, formatos, registros) y carga masiva en multipart', async () => {
+    const fetchMock = vi.fn(() => respuesta(200, {}))
+    vi.stubGlobal('fetch', fetchMock)
+    const api = crearHttpApi('/api', () => 't')
+    await api.listarCarpetas(1)
+    await api.crearCarpeta(admin, { empresa_id: 1, departamento: 'OPE', nombre: 'Planos' })
+    await api.renombrarCarpeta(admin, 20, 'Otro', 1)
+    await api.eliminarCarpeta(admin, 20, 1)
+    await api.cargarDocumentosMasivo(admin, { empresa_id: 1, carpeta_id: 3, tipo: 'Contrato', fecha_vencimiento: '2027-01-01' },
+      [{ nombre: 'a.pdf', tipo_mime: 'application/pdf', tamano: 4, contenido: 'data:application/pdf;base64,JVBERg==' }])
+    await api.cambiarClave('1234', 'Nueva2026')
+    await api.listarTrabajadores(admin, 2)
+    const llamadas = llamadasDe(fetchMock)
+    expect(llamadas.map((c) => [c[0], c[1].method ?? 'GET'])).toEqual([
+      ['/api/carpetas/?empresa=1', 'GET'], ['/api/carpetas/', 'POST'], ['/api/carpetas/20/', 'PATCH'], ['/api/carpetas/20/?empresa=1', 'DELETE'],
+      ['/api/documentos/carga-masiva/', 'POST'], ['/api/auth/cambiar-clave/', 'POST'], ['/api/trabajadores/?servicio=2', 'GET'],
+    ])
+    const form = llamadas[4][1].body as FormData
+    expect([form.get('tipo'), form.get('fecha_vencimiento'), (form.get('archivos') as File).name]).toEqual(['Contrato', '2027-01-01', 'a.pdf'])
+    expect(llamadas[4][1].headers).not.toHaveProperty('Content-Type')
+    expect(cuerpo(llamadas[5])).toEqual({ clave_actual: '1234', clave_nueva: 'Nueva2026' })
+  })
+
+  it('renueva el token una vez ante un 401 y repite la solicitud', async () => {
+    let token = 'viejo'
+    const guardar = vi.fn((t: string) => { token = t })
+    const fetchMock = vi.fn((url: string, op: RequestInit) => {
+      if (url.endsWith('/auth/refresh/')) return respuesta(200, { access: 'nuevo', refresh: 'R2' })
+      return (op.headers as Record<string, string>).Authorization === 'Bearer nuevo' ? respuesta(200, []) : respuesta(401, { detail: 'Token vencido' })
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    const api = crearHttpApi('/api', { leer: () => ({ token, refresh: 'R1' }), guardar })
+    await expect(api.listarFormatos()).resolves.toEqual([])
+    expect(guardar).toHaveBeenCalledWith('nuevo', 'R2')
+    // Sin refresh token, el 401 llega a la pantalla.
+    token = 'viejo'
+    const sinRefresh = crearHttpApi('/api', { leer: () => ({ token: 'viejo' }), guardar })
+    await expect(sinRefresh.listarFormatos()).rejects.toMatchObject({ status: 401 })
+  })
+
+  it('descarga protegida con el token', async () => {
+    const fetchMock = vi.fn(() => respuesta(200))
+    vi.stubGlobal('fetch', fetchMock)
+    URL.createObjectURL = vi.fn(() => 'blob:x')
+    URL.revokeObjectURL = vi.fn()
+    await crearHttpApi('/api', () => 't').descargarArchivo('/api/documentos/4/descargar/', 'a.pdf')
+    expect(llamadasDe(fetchMock)[0][0]).toBe('/api/documentos/4/descargar/')
+  })
+
+  it('errores: detail de DRF, primer error de campo o mensaje genérico', async () => {
+    expect(mensajeDeError({ detail: 'Sin permiso' })).toBe('Sin permiso')
+    expect(mensajeDeError({ rut: ['El RUT ya está registrado.'] })).toBe('El RUT ya está registrado.')
+    expect(mensajeDeError({ errores: { a: 'Campo obligatorio' } })).toBe('Campo obligatorio')
+    vi.stubGlobal('fetch', vi.fn(() => respuesta(500)))
+    await expect(crearHttpApi('/api', () => 't').listarEmpresas(sa)).rejects.toThrow('Error 500')
+    vi.stubGlobal('fetch', vi.fn(() => respuesta(204)))
+    await expect(crearHttpApi('/api', () => null).recuperarClave('a@a.cl')).resolves.toBeUndefined()
+  })
+})

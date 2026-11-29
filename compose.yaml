@@ -1,3 +1,9 @@
+# Desarrollo: frontend con recarga en vivo (Vite) + Django + PostgreSQL.
+#   cp .env.example .env   (y completar las claves)
+#   docker compose up -d --build
+#   docker compose exec backend python manage.py migrate
+#   docker compose exec backend python manage.py cargar_demo
+# Abrir http://localhost:5173
 services:
   frontend:
     image: node:22-bookworm-slim
@@ -5,9 +11,15 @@ services:
     restart: unless-stopped
     volumes:
       - ./frontend:/app
-    command: npm run dev -- --host 0.0.0.0
+      - frontend_node_modules:/app/node_modules
+    environment:
+      VITE_USE_MOCK: "false"
+      VITE_PROXY_API: http://backend:8000
+    command: sh -c "npm ci && npm run dev -- --host 0.0.0.0"
     ports:
       - "127.0.0.1:5173:5173"
+    depends_on:
+      - backend
 
   backend:
     build:
@@ -49,3 +61,4 @@ services:
 volumes:
   postgres_data:
   documentos_data:
+  frontend_node_modules:

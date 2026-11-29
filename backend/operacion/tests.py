@@ -132,6 +132,19 @@ class DocumentosTests(Base):
         descarga = self.client.get(r.data['guardados'][0]['archivos'][0])
         self.assertEqual(descarga.status_code, 200)
 
+    def test_carga_masiva_multipart_con_archivos_reales(self):
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        carpeta = self.carpeta()
+        self.como('Administrador del cliente')
+        r = self.client.post('/api/documentos/carga-masiva/', {
+            'empresa_id': self.empresa.pk, 'carpeta_id': carpeta['id'], 'tipo': 'Contrato',
+            'archivos': [SimpleUploadedFile('c.pdf', base64.b64decode(PDF.split(',')[1])),
+                         SimpleUploadedFile('vacio.pdf', b'')],
+        }, format='multipart')
+        self.assertEqual(r.status_code, 200, r.data)
+        self.assertEqual(([g['nombre_original'] for g in r.data['guardados']], r.data['rechazados'][0]['archivo']),
+                         (['c.pdf'], 'vacio.pdf'))
+
     def test_limites_y_permisos_de_carga(self):
         carpeta = self.carpeta()
         datos = {'empresa_id': self.empresa.pk, 'carpeta_id': carpeta['id'], 'tipo': 'R', 'archivos': []}

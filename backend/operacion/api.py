@@ -15,6 +15,7 @@ from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework import status
 from rest_framework.exceptions import NotFound, PermissionDenied, ValidationError
+from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -317,15 +318,20 @@ class DocumentosView(APIView):
 
 
 class CargaMasivaView(APIView):
-    """RF_06: hasta 50 archivos de 10 MB; guarda los válidos y devuelve los rechazados con su motivo."""
+    """RF_06: hasta 50 archivos de 10 MB; guarda los válidos y devuelve los rechazados con su motivo.
+
+    Acepta multipart/form-data (archivos reales, lo que usa el frontend) o JSON con archivos en base64.
+    """
     permission_classes = (IsAuthenticated,)
+    parser_classes = (MultiPartParser, FormParser, JSONParser)
 
     def post(self, request):
         d = request.data
         empresa = empresa_permitida(request.user, d.get('empresa_id'))
         if not puede(request.user, SUPER_ADMIN, GERENTE, SUPERVISOR, PREVENCIONISTA):
             error('Tu rol no puede cargar documentos', 403)
-        archivos = d.get('archivos') or []
+        subidos = request.FILES.getlist('archivos')
+        archivos = [{'nombre': f.name, 'archivo': f} for f in subidos] or list(d.get('archivos') or [])
         if not archivos:
             error('Selecciona al menos un archivo')
         if len(archivos) > MAX_ARCHIVOS_LOTE:
@@ -341,7 +347,7 @@ class CargaMasivaView(APIView):
         for a in archivos:
             nombre = str(a.get('nombre', 'archivo'))
             try:
-                archivo = archivo_desde_data_url(nombre, a.get('contenido'))
+                archivo = a.get('archivo') or archivo_desde_data_url(nombre, a.get('contenido'))
                 doc = guardar_archivo(request.user, carpeta, nombre.rsplit('.', 1)[0], tipo, archivo,
                                       fecha_vencimiento=vence, origen=Documento.Origen.CARGA)
                 guardados.append(documento_json(doc))

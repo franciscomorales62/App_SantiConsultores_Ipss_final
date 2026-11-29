@@ -1,0 +1,82 @@
+import type {
+  ArchivoCarga, CargaMasivaInput, CarpetaInput, ResumenCarga, UsuarioInput,
+  Campo, Carpeta, Documento, DocumentoInput, Empresa, EmpresaInput, EstadoFormato, EstadoRegistro, Formato, Registro,
+  ObservacionInput, RegistroInput, Servicio, Sesion, Trabajador, Usuario,
+} from '../types'
+
+/** Datos editables de un formato (la configuración de campos va aparte, como versión). */
+export type FormatoDatos = Pick<
+  Formato,
+  'codigo' | 'codigo_ref' | 'nombre' | 'departamento' | 'carpeta_id' | 'ola' | 'captura' | 'frecuencia' | 'hora_limite' | 'llena' | 'firma' | 'valida' | 'evidencia'
+>
+
+export const CAMPOS_DATOS_FORMATO = [
+  'codigo', 'codigo_ref', 'nombre', 'departamento', 'carpeta_id', 'ola', 'captura', 'frecuencia', 'hora_limite', 'llena', 'firma', 'valida', 'evidencia',
+] as const satisfies readonly (keyof FormatoDatos)[]
+
+/** Toma solo los datos editables de la ficha (nunca el estado ni las versiones). */
+export function datosDeFormato(f: FormatoDatos): FormatoDatos {
+  return Object.fromEntries(CAMPOS_DATOS_FORMATO.map((k) => [k, f[k]])) as unknown as FormatoDatos
+}
+
+/**
+ * Contrato entre el frontend y el backend. Lo implementan dos adaptadores:
+ * - mockApi: datos ficticios en memoria, para probar sin backend.
+ * - httpApi: llama a la API REST de Django.
+ * Las pantallas solo conocen esta interfaz (principio de inversión de dependencias).
+ */
+export interface ApiService {
+  /** RF_01: las cuentas de empresas cliente ingresan con su correo y el RUT de la empresa. */
+  login(correo: string, clave: string, rutEmpresa?: string): Promise<Sesion>
+  recuperarClave(correo: string): Promise<void>
+  /** Cambio de contraseña (obligatorio si la cuenta tiene la clave inicial). */
+  cambiarClave(actual: string, nueva: string): Promise<void>
+
+  listarEmpresas(usuario: Usuario): Promise<Empresa[]>
+  crearEmpresa(datos: EmpresaInput): Promise<Empresa>
+  actualizarEmpresa(id: number, datos: EmpresaInput): Promise<Empresa>
+  listarServicios(usuario: Usuario): Promise<Servicio[]>
+  listarUsuarios(usuario: Usuario): Promise<Usuario[]>
+  /** RF_04: crear y editar usuarios (incluye desactivar y reactivar con `activo`). */
+  crearUsuario(usuario: Usuario, datos: UsuarioInput): Promise<Usuario>
+  actualizarUsuario(usuario: Usuario, id: number, datos: UsuarioInput): Promise<Usuario>
+  listarTrabajadores(usuario: Usuario, servicioId?: number): Promise<Trabajador[]>
+
+  /** Carpetas base de la pauta y, si se indica la empresa, también las propias de esa empresa. */
+  listarCarpetas(empresaId?: number): Promise<Carpeta[]>
+  /** RF_05: carpetas editables. Solo se elimina una carpeta vacía. */
+  crearCarpeta(usuario: Usuario, datos: CarpetaInput): Promise<Carpeta>
+  renombrarCarpeta(usuario: Usuario, id: number, nombre: string, empresaId: number): Promise<Carpeta>
+  eliminarCarpeta(usuario: Usuario, id: number, empresaId: number): Promise<void>
+  listarDocumentos(usuario: Usuario, empresaId?: number): Promise<Documento[]>
+  /** Carga un documento escaneado (o subido) en una carpeta. */
+  cargarDocumento(usuario: Usuario, datos: DocumentoInput): Promise<Documento>
+  /** El revisor deja una observación sobre un documento, opcionalmente con fecha límite. */
+  agregarObservacion(usuario: Usuario, documentoId: number, datos: ObservacionInput): Promise<Documento>
+  /** RF_06: carga masiva; cada archivo se valida por separado y se informa el resultado. */
+  cargarDocumentosMasivo(usuario: Usuario, datos: CargaMasivaInput, archivos: ArchivoCarga[]): Promise<ResumenCarga>
+  /** Descarga un archivo de un documento (ruta protegida del backend o data URL). */
+  descargarArchivo(ruta: string, nombre: string): Promise<void>
+
+  // Constructor de formatos
+  listarFormatos(): Promise<Formato[]>
+  crearFormato(datos: FormatoDatos): Promise<Formato>
+  actualizarDatosFormato(id: number, datos: FormatoDatos): Promise<Formato>
+  /** Guarda la configuración de campos como una versión nueva. */
+  guardarVersion(id: number, campos: Campo[], autor: string): Promise<Formato>
+  cambiarEstadoFormato(id: number, estado: EstadoFormato): Promise<Formato>
+
+  // Registros (formatos llenados)
+  crearRegistro(datos: RegistroInput): Promise<Registro>
+  listarRegistros(usuario: Usuario): Promise<Registro[]>
+  validarRegistro(id: number, estado: Exclude<EstadoRegistro, 'ENVIADO'>, motivo?: string): Promise<Registro>
+}
+
+export class ApiError extends Error {
+  readonly status: number
+  constructor(message: string, status: number) {
+    super(message)
+    this.name = 'ApiError'
+    this.status = status
+  }
+}
