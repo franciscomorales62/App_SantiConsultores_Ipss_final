@@ -1,0 +1,105 @@
+SANTIAPP · ROLES Y CUENTAS DE PRUEBA
+Santi Consultores · Taller de Integración IPSS · Grupo 5
+Actualizado: 29-11-2026
+======================================================================
+
+1. ROLES (pauta SC-PAU-APP-01 de Santi Consultores)
+----------------------------------------------------------------------
+
+SUPER ADMINISTRADOR (equipo Santi Consultores)
+  - Ve todas las empresas.
+  - Crea clientes y usuarios de cualquier rol.
+  - Crea, versiona y publica los formatos.
+  - Administra las carpetas base.
+  - Aprueba o rechaza registros.
+
+ADMINISTRADOR DEL CLIENTE (antes Gerente PYME y Encargado RRHH)
+  - Gestiona solo su empresa.
+  - Crea, edita y desactiva usuarios de su empresa (no puede crear administradores).
+  - Crea y renombra carpetas propias.
+  - Sube documentos (individuales o en carga masiva).
+  - Valida registros y ve el cumplimiento.
+
+SUPERVISOR (antes Supervisor de faena)
+  - Trabaja en terreno.
+  - Ve sus tareas del día.
+  - Llena los formatos (charla, AST, reporte diario, check-list) con firma,
+    fotos y la nómina precargada.
+  - Sube documentos escaneados.
+  - Ve el cumplimiento de su empresa.
+  - No valida registros.
+
+PREVENCIONISTA
+  - Llena formatos igual que el supervisor.
+  - Además aprueba o rechaza registros (el rechazo exige motivo).
+  - Deja observaciones en documentos.
+  - Consulta los documentos de su empresa.
+
+TRABAJADOR
+  - Solo ve sus propios documentos (contrato, exámenes, capacitaciones).
+  - No sube documentos ni llena formatos.
+
+REVISOR / MANDANTE (rol nuevo)
+  - Solo lectura sobre la empresa: ve los documentos y el cumplimiento.
+  - Deja observaciones condicionantes en un documento
+    (por ejemplo, "actualizar hasta el 15-12").
+  - No sube documentos ni valida registros.
+
+
+2. CÓMO SE INGRESA
+----------------------------------------------------------------------
+  Paso 1: correo y contraseña (sin RUT de empresa).
+  Paso 2: pantalla aparte "¿A qué empresa quieres ingresar?".
+          Si la persona está en varias empresas, elige una; después puede
+          cambiar desde el menú sin volver a escribir la contraseña.
+          El Super administrador no pasa por este paso.
+
+  Usuarios nuevos: si el administrador no indica contraseña, la cuenta
+  parte con la clave 1234 y en el primer ingreso debe cambiarla
+  (mínimo 8 caracteres, con letras y números).
+
+  Bloqueo: 5 intentos fallidos bloquean la cuenta por 15 minutos.
+
+
+3. CUENTAS PARA PROBAR CON DOCKER (backend real)
+----------------------------------------------------------------------
+  Dirección: http://localhost:5173
+  Contraseña de todas las cuentas: SantiDemo2026!
+  (Se crean con: docker compose exec backend python manage.py cargar_demo)
+
+  Empresas de prueba:
+    A = Montajes Atacama Demo SpA ........... RUT 76.111.222-8
+    B = Servicios Industriales Norte Demo Ltda. RUT 77.333.444-7
+
+  ROL                         CORREO                            EMPRESA
+  --------------------------  --------------------------------  ---------
+  Super administrador         admin@santi-demo.test             (ninguna)
+  Administrador del cliente   gerente@montajes-demo.test        A
+  Administrador del cliente   gerente@norte-demo.test           B
+  Supervisor                  supervisor@montajes-demo.test     A
+  Prevencionista              prevencion@montajes-demo.test     A y B  <- elige empresa
+  Trabajador                  trabajador@montajes-demo.test     A
+  Revisor / mandante          revisor@montajes-demo.test        A
+
+
+4. CUENTAS PARA LA DEMO EN LÍNEA (datos de prueba, sin backend)
+----------------------------------------------------------------------
+  Dirección: https://claude.ai/artifact/MoBrisEz7XSa1h82fJzyrb
+  Contraseña de todas las cuentas: demo1234
+  (En la pantalla de login también hay botones que completan cada cuenta.)
+
+  ROL                         CORREO                    EMPRESA
+  --------------------------  ------------------------  ------------------------------
+  Super administrador         admin@santi.cl            (ninguna)
+  Administrador del cliente   admin@andinos.cl          Montajes Andinos SpA
+  Administrador del cliente   admin@smnorte.cl          Servicios Mineros del Norte Ltda.
+  Supervisor                  supervisor@andinos.cl     Montajes Andinos SpA
+  Prevencionista              prevencion@andinos.cl     Andinos y Servicios Mineros <- elige empresa
+  Trabajador                  trabajador@andinos.cl     Montajes Andinos SpA
+  Revisor / mandante          revisor@andinos.cl        Montajes Andinos SpA
+
+  Nota: los cambios en la demo en línea viven solo en el navegador y se
+  pierden al recargar la página.
+
+======================================================================
+Datos ficticios, solo para pruebas. No usar estas claves en producción.
