@@ -38,7 +38,7 @@ describe('RF_01 · Autenticación de usuarios', () => {
     const user = await ingresar('admin@santi.cl')
     await user.click(await screen.findByRole('button', { name: 'Cerrar sesión' }))
     expect(screen.getByRole('button', { name: 'Ingresar' })).toBeInTheDocument()
-    expect(sessionStorage.getItem('santiapp.sesion')).toBeNull()
+    expect(sessionStorage.getItem('santiapp.sesion.v2')).toBeNull()
   })
   it('CP-01-05 Recuperar contraseña: misma respuesta exista o no la cuenta', async () => {
     renderApp('/recuperar')
@@ -80,7 +80,7 @@ describe('RF_02 · Control de acceso por roles', () => {
     expect(opcionesMenu()).toEqual(esperado)
   })
   it('CP-02-02 Acceso directo por URL a una sección no permitida: "Sin permiso"', async () => {
-    sessionStorage.setItem('santiapp.sesion', JSON.stringify({ token: 't', usuario: { id: 3, nombre: 'S', correo: 's@a.cl', rol: 'SUPERVISOR', empresa_id: 1 } }))
+    sessionStorage.setItem('santiapp.sesion.v2', JSON.stringify({ token: 't', usuario: { id: 3, nombre: 'S', correo: 's@a.cl', rol: 'SUPERVISOR', empresa_id: 1, empresas_disponibles: [] } }))
     renderApp('/formatos')
     expect(await screen.findByRole('heading', { name: 'Sin permiso' })).toBeInTheDocument()
   })
@@ -445,6 +445,13 @@ describe('RF_01 · Elegir empresa en una pantalla aparte', () => {
     expect(screen.queryByLabelText('Contraseña')).not.toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: /Volver al inicio de sesión/ }))
     expect(await screen.findByRole('heading', { name: 'Iniciar sesión' })).toBeInTheDocument()
+  })
+  it('CP-01-11 Una sesión guardada por una versión anterior se descarta y vuelve al login', () => {
+    sessionStorage.setItem('santiapp.sesion', JSON.stringify({ token: 't', usuario: { id: 3, nombre: 'S', correo: 's@a.cl', rol: 'SUPERVISOR', empresa_id: 1 } }))
+    sessionStorage.setItem('santiapp.sesion.v2', JSON.stringify({ token: 't', usuario: { id: 3, nombre: 'S', correo: 's@a.cl', rol: 'SUPERVISOR', empresa_id: 1 } }))
+    renderApp('/tareas')
+    expect(screen.getByRole('heading', { name: 'Iniciar sesión' })).toBeInTheDocument()
+    expect(sessionStorage.getItem('santiapp.sesion')).toBeNull()
   })
   it('CP-01-09 Sin haberse autenticado, la pantalla de empresas redirige al login', () => {
     renderApp('/elegir-empresa')

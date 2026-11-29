@@ -62,8 +62,8 @@ describe('Control de acceso por rol (RF_02)', () => {
   })
 
   it('un administrador del cliente que entra a /empresas ve "Sin permiso"', async () => {
-    sessionStorage.setItem('santiapp.sesion', JSON.stringify({
-      token: 't', usuario: { id: 2, nombre: 'G', correo: 'g@a.cl', rol: 'ADMIN_CLIENTE', empresa_id: 1 },
+    sessionStorage.setItem('santiapp.sesion.v2', JSON.stringify({
+      token: 't', usuario: { id: 2, nombre: 'G', correo: 'g@a.cl', rol: 'ADMIN_CLIENTE', empresa_id: 1, empresas_disponibles: [] },
     }))
     renderApp('/empresas')
     expect(await screen.findByRole('heading', { name: 'Sin permiso' })).toBeInTheDocument()

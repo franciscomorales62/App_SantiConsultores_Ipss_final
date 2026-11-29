@@ -25,8 +25,15 @@ const AuthContext = createContext<AuthValor | null>(null)
 
 function leerSesion(): Sesion | null {
   try {
+    sessionStorage.removeItem('santiapp.sesion') // sesión de la versión anterior
     const raw = sessionStorage.getItem(CLAVE_SESION)
-    return raw ? (JSON.parse(raw) as Sesion) : null
+    const sesion = raw ? (JSON.parse(raw) as Sesion) : null
+    // Una sesión sin la lista de empresas viene de una versión anterior: se vuelve a iniciar sesión.
+    if (sesion && sesion.usuario.rol !== 'SUPER_ADMIN' && !sesion.usuario.empresas_disponibles) {
+      sessionStorage.removeItem(CLAVE_SESION)
+      return null
+    }
+    return sesion
   } catch {
     return null
   }

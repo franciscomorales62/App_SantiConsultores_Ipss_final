@@ -2,7 +2,8 @@ import { crearHttpApi } from './httpApi'
 import { crearMockApi } from './mock/mockApi'
 import type { ApiService } from './types'
 
-export const CLAVE_SESION = 'santiapp.sesion'
+// Versión en la clave: al cambiar el formato de la sesión, las guardadas por versiones anteriores se ignoran.
+export const CLAVE_SESION = 'santiapp.sesion.v2'
 
 /** Lee el token guardado. Envuelto en try/catch porque el almacenamiento puede no estar disponible. */
 export function leerToken(): string | null {
