@@ -1,7 +1,8 @@
 import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from 'react'
 import type { ApiService } from '../api/types'
 import { CLAVE_SESION } from '../api'
-import type { Sesion, Usuario } from '../types'
+import type { OpcionEmpresa, Sesion, Usuario } from '../types'
+import { empresasPorElegir } from '../api/types'
 
 interface AuthValor {
   usuario: Usuario | null
@@ -11,6 +12,10 @@ interface AuthValor {
   claveCambiada(): void
   /** Cambia a otra empresa de la misma persona sin pedir la contraseña. */
   cambiarEmpresa(seleccion: string): Promise<Usuario>
+  /** Empresas por elegir tras autenticarse (la persona trabaja en varias). Null si no hay elección pendiente. */
+  empresasPendientes: OpcionEmpresa[] | null
+  elegirEmpresa(seleccion: string): Promise<Usuario>
+  cancelarEleccion(): void
 }
 
 const AuthContext = createContext<AuthValor | null>(null)
@@ -35,13 +40,22 @@ function guardarSesion(sesion: Sesion | null) {
 
 export function AuthProvider({ api, children }: { api: ApiService; children: ReactNode }) {
   const [sesion, setSesion] = useState<Sesion | null>(leerSesion)
+  // Credenciales ya verificadas mientras la persona elige empresa (solo en memoria, nunca en el almacenamiento).
+  const [pendiente, setPendiente] = useState<{ correo: string; clave: string; opciones: OpcionEmpresa[] } | null>(null)
 
   const iniciarSesion = useCallback(
     async (correo: string, clave: string, rutEmpresa?: string) => {
-      const nueva = await api.login(correo, clave, rutEmpresa)
-      guardarSesion(nueva)
-      setSesion(nueva)
-      return nueva.usuario
+      try {
+        const nueva = await api.login(correo, clave, rutEmpresa)
+        guardarSesion(nueva)
+        setSesion(nueva)
+        setPendiente(null)
+        return nueva.usuario
+      } catch (e) {
+        const opciones = empresasPorElegir(e)
+        if (opciones) setPendiente({ correo, clave, opciones })
+        throw e
+      }
     },
     [api],
   )
@@ -72,9 +86,21 @@ export function AuthProvider({ api, children }: { api: ApiService; children: Rea
     [api],
   )
 
+  const elegirEmpresa = useCallback(
+    async (seleccion: string) => {
+      if (!pendiente) throw new Error('Vuelve a iniciar sesión')
+      return iniciarSesion(pendiente.correo, pendiente.clave, seleccion)
+    },
+    [pendiente, iniciarSesion],
+  )
+  const cancelarEleccion = useCallback(() => setPendiente(null), [])
+
   const valor = useMemo(
-    () => ({ usuario: sesion?.usuario ?? null, iniciarSesion, cerrarSesion, claveCambiada, cambiarEmpresa }),
-    [sesion, iniciarSesion, cerrarSesion, claveCambiada, cambiarEmpresa],
+    () => ({
+      usuario: sesion?.usuario ?? null, iniciarSesion, cerrarSesion, claveCambiada, cambiarEmpresa,
+      empresasPendientes: pendiente?.opciones ?? null, elegirEmpresa, cancelarEleccion,
+    }),
+    [sesion, iniciarSesion, cerrarSesion, claveCambiada, cambiarEmpresa, pendiente, elegirEmpresa, cancelarEleccion],
   )
   return <AuthContext.Provider value={valor}>{children}</AuthContext.Provider>
 }

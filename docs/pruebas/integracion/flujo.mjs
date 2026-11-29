@@ -101,7 +101,7 @@ try {
   p = await sesion('prevencion@montajes-demo.test', '')
   await p.getByRole('group', { name: 'Empresas disponibles' }).waitFor()
   const nombres = await p.getByRole('group', { name: 'Empresas disponibles' }).getByRole('button').allTextContents()
-  ok('Con cuenta en 2 empresas, el login pide elegir', nombres.length === 2, nombres.join(' | '))
+  ok('Con cuenta en 2 empresas, tras autenticarse pide elegir en otra pantalla', nombres.length === 2 && p.url().includes('elegir-empresa'), nombres.join(' | '))
   await p.getByRole('button', { name: /Servicios Industriales Norte/ }).click()
   const selector = p.getByRole('combobox', { name: 'Cambiar empresa' })
   await selector.waitFor()

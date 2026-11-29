@@ -422,3 +422,21 @@ describe('RF_04 · Clave inicial de cuentas nuevas', () => {
     expect(screen.queryByRole('form', { name: 'Cambiar contraseña' })).not.toBeInTheDocument()
   })
 })
+
+describe('RF_01 · Elegir empresa en una pantalla aparte', () => {
+  it('CP-01-08 Tras autenticarse, la elección de empresa se muestra en otra pantalla y "Volver" regresa al login', async () => {
+    renderApp()
+    const user = userEvent.setup()
+    await user.type(screen.getByLabelText('Correo'), 'prevencion@andinos.cl')
+    await user.type(screen.getByLabelText('Contraseña'), 'demo1234')
+    await user.click(screen.getByRole('button', { name: 'Ingresar' }))
+    expect(await screen.findByRole('heading', { name: '¿A qué empresa quieres ingresar?' })).toBeInTheDocument()
+    expect(screen.queryByLabelText('Contraseña')).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: /Volver al inicio de sesión/ }))
+    expect(await screen.findByRole('heading', { name: 'Iniciar sesión' })).toBeInTheDocument()
+  })
+  it('CP-01-09 Sin haberse autenticado, la pantalla de empresas redirige al login', () => {
+    renderApp('/elegir-empresa')
+    expect(screen.getByRole('heading', { name: 'Iniciar sesión' })).toBeInTheDocument()
+  })
+})
