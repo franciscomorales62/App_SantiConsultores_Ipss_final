@@ -75,3 +75,19 @@ class ClaveInicialTests(APITestCase):
         }, format='json')
         self.assertEqual(r.status_code, 201, r.data)
         self.assertFalse(ClaveInicial.objects.exists())
+
+
+class YoTests(APITestCase):
+    def test_devuelve_el_usuario_con_codigo_de_rol(self):
+        empresa = Empresa.objects.create(razon_social='F', rut='76111222-8', contacto='c', telefono='+56 9 1')
+        u = get_user_model().objects.create_user('yo', email='yo@f.test', first_name='Ana', last_name='Soto')
+        u.groups.add(Group.objects.get(name='Revisor'))
+        VinculoEmpresa.objects.create(usuario=u, empresa=empresa, rut='11111111-1', correo=u.email)
+        self.client.force_authenticate(u)
+        r = self.client.get('/api/auth/yo/')
+        self.assertEqual(r.data, {'id': u.pk, 'nombre': 'Ana Soto', 'correo': 'yo@f.test', 'rol': 'REVISOR',
+                                  'empresa_id': empresa.pk, 'rut': '11111111-1', 'activo': True,
+                                  'debe_cambiar_clave': False})
+        sin_rol = get_user_model().objects.create_user('sinrol')
+        self.client.force_authenticate(sin_rol)
+        self.assertEqual(self.client.get('/api/auth/yo/').status_code, 403)

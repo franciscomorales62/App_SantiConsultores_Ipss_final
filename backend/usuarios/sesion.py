@@ -37,3 +37,31 @@ class SesionView(APIView):
             'puede_gestionar_usuarios': admin or es_gerente,
             'debe_cambiar_clave': hasattr(cuenta, 'clave_inicial'),
         })
+
+
+# Código de rol que usa el frontend (pauta SC-PAU-APP-01).
+CODIGO_ROL = {
+    'Super administrador': 'SUPER_ADMIN', 'Administrador del cliente': 'ADMIN_CLIENTE', 'Supervisor': 'SUPERVISOR',
+    'Prevencionista': 'PREVENCIONISTA', 'Trabajador': 'TRABAJADOR', 'Revisor': 'REVISOR',
+}
+
+
+class YoView(APIView):
+    """Datos de la cuenta que inició sesión, con la forma `Usuario` del contrato frontend–backend."""
+    permission_classes = (IsAuthenticated,)
+
+    def get(self, request):
+        from .permisos_empresa import rol_de
+        cuenta = request.user
+        vinculo = getattr(cuenta, 'vinculo_empresa', None)
+        if not cuenta.is_active or (vinculo is not None and not vinculo.empresa.activa):
+            raise PermissionDenied('La cuenta no está habilitada.')
+        rol = rol_de(cuenta)
+        if rol is None:
+            raise PermissionDenied('La cuenta no tiene un rol asignado.')
+        return Response({
+            'id': cuenta.pk, 'nombre': cuenta.get_full_name().strip() or cuenta.username, 'correo': cuenta.email,
+            'rol': CODIGO_ROL[rol], 'empresa_id': vinculo.empresa_id if vinculo else None,
+            'rut': vinculo.rut if vinculo else None, 'activo': cuenta.is_active,
+            'debe_cambiar_clave': hasattr(cuenta, 'clave_inicial'),
+        })

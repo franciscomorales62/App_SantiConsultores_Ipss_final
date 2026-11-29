@@ -15,8 +15,8 @@ class EmpresaSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Empresa
-        fields = ('id', 'razon_social', 'rut', 'contacto', 'activa')
-        read_only_fields = ('id',)
+        fields = ('id', 'razon_social', 'rut', 'contacto', 'telefono', 'activa', 'fecha_creacion')
+        read_only_fields = ('id', 'fecha_creacion')
 
     def to_internal_value(self, datos):
         rut = datos.get('rut')

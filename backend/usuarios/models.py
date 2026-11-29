@@ -48,6 +48,8 @@ class Empresa(models.Model):
     rut = models.CharField(max_length=10, unique=True)
     contacto = models.CharField(max_length=180)
     activa = models.BooleanField(default=True)
+    telefono = models.CharField(max_length=30, blank=True, default='')
+    fecha_creacion = models.DateTimeField(auto_now_add=True, null=True)
 
     class Meta:
         ordering = ('razon_social', 'id')

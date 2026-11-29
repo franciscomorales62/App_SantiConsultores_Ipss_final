@@ -128,3 +128,7 @@ urlpatterns += [
     ruta_empresa('api/registros/', op.RegistrosView.as_view(), name='registros'),
     ruta_empresa('api/registros/<int:pk>/validacion/', op.ValidacionRegistroView.as_view(), name='registro-validacion'),
 ]
+
+from usuarios.sesion import YoView
+
+urlpatterns += [ruta_empresa('api/auth/yo/', YoView.as_view(), name='yo')]
