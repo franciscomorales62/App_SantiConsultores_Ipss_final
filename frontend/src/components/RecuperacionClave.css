@@ -1,0 +1,48 @@
+.acceso-rf01-titulo,
+.acceso-rf01 h2 {
+  color: #172338;
+}
+
+.acceso-rf01 form {
+  display: grid;
+  gap: .75rem;
+}
+
+.acceso-rf01 form label {
+  display: grid;
+  gap: .35rem;
+  text-align: left;
+}
+
+.acceso-rf01 form input:not([type="checkbox"]) {
+  color-scheme: light;
+  background-color: #fff;
+  color: #172338;
+  border: 1px solid #75849a;
+  border-radius: 6px;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 40px;
+  padding: .5rem .65rem;
+  font: inherit;
+}
+
+.acceso-rf01 form input:autofill {
+  color: #172338;
+  -webkit-text-fill-color: #172338;
+  box-shadow: 0 0 0 100px #f1f5fb inset;
+}
+
+.acceso-rf01 a {
+  color: #1746b5;
+  text-decoration: underline;
+}
+
+.acceso-rf01 :is(a, button, input):focus-visible {
+  outline: 2px solid #2357d9;
+  outline-offset: 2px;
+}
+
+.acceso-rf01-enlace {
+  margin-top: 1rem;
+}

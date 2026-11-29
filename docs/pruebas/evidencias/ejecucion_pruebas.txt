@@ -1,0 +1,219 @@
+Found 153 test(s).
+Creating test database for alias 'default' ('test_santiapp')...
+Operations to perform:
+  Synchronize unmigrated apps: messages, rest_framework, staticfiles
+  Apply all migrations: admin, auth, contenttypes, sessions, usuarios
+Synchronizing apps without migrations:
+  Creating tables...
+    Running deferred SQL...
+Running migrations:
+  Applying contenttypes.0001_initial... OK
+  Applying auth.0001_initial... OK
+  Applying admin.0001_initial... OK
+  Applying admin.0002_logentry_remove_auto_add... OK
+  Applying admin.0003_logentry_add_action_flag_choices... OK
+  Applying contenttypes.0002_remove_content_type_name... OK
+  Applying auth.0002_alter_permission_name_max_length... OK
+  Applying auth.0003_alter_user_email_max_length... OK
+  Applying auth.0004_alter_user_username_opts... OK
+  Applying auth.0005_alter_user_last_login_null... OK
+  Applying auth.0006_require_contenttypes_0002... OK
+  Applying auth.0007_alter_validators_add_error_messages... OK
+  Applying auth.0008_alter_user_username_max_length... OK
+  Applying auth.0009_alter_user_last_name_max_length... OK
+  Applying auth.0010_alter_group_name_max_length... OK
+  Applying auth.0011_update_proxy_permissions... OK
+  Applying auth.0012_alter_user_first_name_max_length... OK
+  Applying sessions.0001_initial... OK
+  Applying usuarios.0001_initial... OK
+  Applying usuarios.0002_perfil_profesional... OK
+  Applying usuarios.0003_empresa_rf03... OK
+  Applying usuarios.0004_vinculo_empresa_rf04... OK
+  Applying usuarios.0005_roles_cliente_rf04... OK
+  Applying usuarios.0006_correo_por_empresa_rf04... OK
+  Applying usuarios.0007_bloqueo_acceso_rf01... OK
+  Applying usuarios.0008_estructura_documental_rf05... OK
+  Applying usuarios.0009_documentos_rf05... OK
+  Applying usuarios.0010_almacenamiento_documental_rf06... OK
+System check identified no issues (0 silenced).
+test_acceso_interno_por_correo (usuarios.test_acceso_correo_rf01.AccesoCorreoRF01Tests.test_acceso_interno_por_correo) ... ok
+test_desactivacion_de_empresa_impide_acceso_por_ambas_vias (usuarios.test_acceso_correo_rf01.AccesoCorreoRF01Tests.test_desactivacion_de_empresa_impide_acceso_por_ambas_vias) ... ok
+test_mismo_correo_identifica_cuentas_por_rut_de_empresa (usuarios.test_acceso_correo_rf01.AccesoCorreoRF01Tests.test_mismo_correo_identifica_cuentas_por_rut_de_empresa) ... ok
+test_rechazos_devuelven_el_mismo_mensaje (usuarios.test_acceso_correo_rf01.AccesoCorreoRF01Tests.test_rechazos_devuelven_el_mismo_mensaje) ... ok
+test_c01_listar_departamentos_de_otra_empresa (usuarios.test_aislamiento_rnf02.AislamientoEntreEmpresasRNF02Tests.test_c01_listar_departamentos_de_otra_empresa) ... ok
+test_c02_listar_carpetas_de_otra_empresa (usuarios.test_aislamiento_rnf02.AislamientoEntreEmpresasRNF02Tests.test_c02_listar_carpetas_de_otra_empresa) ... ok
+test_c03_ver_detalle_de_carpeta_ajena (usuarios.test_aislamiento_rnf02.AislamientoEntreEmpresasRNF02Tests.test_c03_ver_detalle_de_carpeta_ajena) ... ok
+test_c04_listar_documentos_de_carpeta_ajena (usuarios.test_aislamiento_rnf02.AislamientoEntreEmpresasRNF02Tests.test_c04_listar_documentos_de_carpeta_ajena) ... ok
+test_c05_buscar_documentos_ajenos_con_filtros (usuarios.test_aislamiento_rnf02.AislamientoEntreEmpresasRNF02Tests.test_c05_buscar_documentos_ajenos_con_filtros) ... ok
+test_c06_ver_usuario_de_otra_empresa (usuarios.test_aislamiento_rnf02.AislamientoEntreEmpresasRNF02Tests.test_c06_ver_usuario_de_otra_empresa) ... ok
+test_c07_listado_de_usuarios_no_incluye_otra_empresa (usuarios.test_aislamiento_rnf02.AislamientoEntreEmpresasRNF02Tests.test_c07_listado_de_usuarios_no_incluye_otra_empresa) ... ok
+test_c08_contexto_solo_ofrece_la_empresa_propia (usuarios.test_aislamiento_rnf02.AislamientoEntreEmpresasRNF02Tests.test_c08_contexto_solo_ofrece_la_empresa_propia) ... ok
+test_c09_listar_empresas_cliente (usuarios.test_aislamiento_rnf02.AislamientoEntreEmpresasRNF02Tests.test_c09_listar_empresas_cliente) ... ok
+test_c10_ver_ficha_de_otra_empresa (usuarios.test_aislamiento_rnf02.AislamientoEntreEmpresasRNF02Tests.test_c10_ver_ficha_de_otra_empresa) ... ok
+test_c11_descargar_documento_ajeno (usuarios.test_aislamiento_rnf02.AislamientoEntreEmpresasRNF02Tests.test_c11_descargar_documento_ajeno) ... ok
+test_c12_descargar_documento_ajeno_desde_ruta_propia (usuarios.test_aislamiento_rnf02.AislamientoEntreEmpresasRNF02Tests.test_c12_descargar_documento_ajeno_desde_ruta_propia) ... ok
+test_c13_gerente_b_no_descarga_documento_de_a (usuarios.test_aislamiento_rnf02.AislamientoEntreEmpresasRNF02Tests.test_c13_gerente_b_no_descarga_documento_de_a) ... ok
+test_c14_empresa_propia_con_departamento_ajeno (usuarios.test_aislamiento_rnf02.AislamientoEntreEmpresasRNF02Tests.test_c14_empresa_propia_con_departamento_ajeno) ... ok
+test_c15_empresa_y_departamento_propios_con_carpeta_ajena (usuarios.test_aislamiento_rnf02.AislamientoEntreEmpresasRNF02Tests.test_c15_empresa_y_departamento_propios_con_carpeta_ajena) ... ok
+test_c16_empresa_ajena_con_departamento_propio (usuarios.test_aislamiento_rnf02.AislamientoEntreEmpresasRNF02Tests.test_c16_empresa_ajena_con_departamento_propio) ... ok
+test_c17_crear_carpeta_en_otra_empresa (usuarios.test_aislamiento_rnf02.AislamientoEntreEmpresasRNF02Tests.test_c17_crear_carpeta_en_otra_empresa) ... ok
+test_c18_renombrar_carpeta_ajena (usuarios.test_aislamiento_rnf02.AislamientoEntreEmpresasRNF02Tests.test_c18_renombrar_carpeta_ajena) ... ok
+test_c19_eliminar_carpeta_ajena (usuarios.test_aislamiento_rnf02.AislamientoEntreEmpresasRNF02Tests.test_c19_eliminar_carpeta_ajena) ... ok
+test_c20_cargar_documento_en_carpeta_ajena (usuarios.test_aislamiento_rnf02.AislamientoEntreEmpresasRNF02Tests.test_c20_cargar_documento_en_carpeta_ajena) ... ok
+test_c21_carga_masiva_en_carpeta_ajena (usuarios.test_aislamiento_rnf02.AislamientoEntreEmpresasRNF02Tests.test_c21_carga_masiva_en_carpeta_ajena) ... ok
+test_c22_desactivar_usuario_de_otra_empresa (usuarios.test_aislamiento_rnf02.AislamientoEntreEmpresasRNF02Tests.test_c22_desactivar_usuario_de_otra_empresa) ... ok
+test_c23_crear_usuario_dentro_de_otra_empresa (usuarios.test_aislamiento_rnf02.AislamientoEntreEmpresasRNF02Tests.test_c23_crear_usuario_dentro_de_otra_empresa) ... ok
+test_c24_modificar_datos_de_otra_empresa (usuarios.test_aislamiento_rnf02.AislamientoEntreEmpresasRNF02Tests.test_c24_modificar_datos_de_otra_empresa) ... ok
+test_c25_trabajador_no_accede_a_documentos_de_otra_empresa (usuarios.test_aislamiento_rnf02.AislamientoEntreEmpresasRNF02Tests.test_c25_trabajador_no_accede_a_documentos_de_otra_empresa) ... ok
+test_c26_credenciales_de_a_no_inician_sesion_con_rut_de_b (usuarios.test_aislamiento_rnf02.AislamientoEntreEmpresasRNF02Tests.test_c26_credenciales_de_a_no_inician_sesion_con_rut_de_b) ... ok
+test_c27_token_real_de_a_no_accede_a_b (usuarios.test_aislamiento_rnf02.AislamientoEntreEmpresasRNF02Tests.test_c27_token_real_de_a_no_accede_a_b)
+Mismo ataque que c04, pero con un JWT real obtenido en el login. ... ok
+test_c28_control_cada_gerente_si_accede_a_su_propia_empresa (usuarios.test_aislamiento_rnf02.AislamientoEntreEmpresasRNF02Tests.test_c28_control_cada_gerente_si_accede_a_su_propia_empresa)
+Confirma que los rechazos anteriores se deben al aislamiento y no a un fallo general. ... ok
+test_acceso_correcto_reinicia_intentos_consecutivos (usuarios.test_bloqueo_rf01.BloqueoRF01Tests.test_acceso_correcto_reinicia_intentos_consecutivos) ... ok
+test_bloquea_al_quinto_intento_y_expira_en_quince_minutos (usuarios.test_bloqueo_rf01.BloqueoRF01Tests.test_bloquea_al_quinto_intento_y_expira_en_quince_minutos) ... ok
+test_el_bloqueo_no_afecta_el_mismo_correo_en_otra_empresa (usuarios.test_bloqueo_rf01.BloqueoRF01Tests.test_el_bloqueo_no_afecta_el_mismo_correo_en_otra_empresa) ... ok
+test_identidad_inexistente_no_genera_contador (usuarios.test_bloqueo_rf01.BloqueoRF01Tests.test_identidad_inexistente_no_genera_contador) ... ok
+test_administrador_inicia_sesion_con_usuario (usuarios.test_cargar_demo.CargarDemoTests.test_administrador_inicia_sesion_con_usuario) ... ok
+test_crea_empresas_cuentas_y_carpetas (usuarios.test_cargar_demo.CargarDemoTests.test_crea_empresas_cuentas_y_carpetas) ... ok
+test_cuentas_de_cliente_inician_sesion_con_correo_y_rut (usuarios.test_cargar_demo.CargarDemoTests.test_cuentas_de_cliente_inician_sesion_con_correo_y_rut) ... ok
+test_es_idempotente (usuarios.test_cargar_demo.CargarDemoTests.test_es_idempotente) ... ok
+test_correo_ignora_mayusculas_dentro_de_empresa_y_es_independiente_entre_empresas (usuarios.test_cierre_rf04.CierreRF04Tests.test_correo_ignora_mayusculas_dentro_de_empresa_y_es_independiente_entre_empresas) ... ok
+test_desactivacion_bloquea_login_y_conserva_vinculo (usuarios.test_cierre_rf04.CierreRF04Tests.test_desactivacion_bloquea_login_y_conserva_vinculo) ... ok
+test_editar_correo_actualiza_indice_por_empresa (usuarios.test_cierre_rf04.CierreRF04Tests.test_editar_correo_actualiza_indice_por_empresa) ... ok
+test_exige_nombre_y_correo_para_cuentas_cliente (usuarios.test_cierre_rf04.CierreRF04Tests.test_exige_nombre_y_correo_para_cuentas_cliente) ... ok
+test_l01_acepta_imagen_jpg (usuarios.test_conformidad_ea1.LimitesCargaRF06Tests.test_l01_acepta_imagen_jpg) ... ok
+test_l02_acepta_imagen_png (usuarios.test_conformidad_ea1.LimitesCargaRF06Tests.test_l02_acepta_imagen_png) ... ok
+test_l03_acepta_pdf_de_menos_de_10_mb (usuarios.test_conformidad_ea1.LimitesCargaRF06Tests.test_l03_acepta_pdf_de_menos_de_10_mb) ... ok
+test_l04_no_conformidad_rechaza_archivo_de_mas_de_10_mb (usuarios.test_conformidad_ea1.LimitesCargaRF06Tests.test_l04_no_conformidad_rechaza_archivo_de_mas_de_10_mb)
+NO CONFORMIDAD: el codigo usa un limite de 20 MiB; un PDF de 15 MB se acepta. ... expected failure
+test_l05_no_conformidad_carga_masiva_admite_50_archivos (usuarios.test_conformidad_ea1.LimitesCargaRF06Tests.test_l05_no_conformidad_carga_masiva_admite_50_archivos)
+NO CONFORMIDAD: el codigo limita el lote a 20 archivos; un lote de 50 se rechaza. ... expected failure
+test_m01_gerente_consulta_documentos_de_su_empresa (usuarios.test_conformidad_ea1.MatrizPermisosRF02Tests.test_m01_gerente_consulta_documentos_de_su_empresa) ... ok
+test_m02_trabajador_no_gestiona_documentos_de_la_empresa (usuarios.test_conformidad_ea1.MatrizPermisosRF02Tests.test_m02_trabajador_no_gestiona_documentos_de_la_empresa) ... ok
+test_m03_supervisor_no_gestiona_documentos_de_la_empresa (usuarios.test_conformidad_ea1.MatrizPermisosRF02Tests.test_m03_supervisor_no_gestiona_documentos_de_la_empresa) ... ok
+test_m04_no_conformidad_rrhh_consulta_documentos_de_su_empresa (usuarios.test_conformidad_ea1.MatrizPermisosRF02Tests.test_m04_no_conformidad_rrhh_consulta_documentos_de_su_empresa)
+NO CONFORMIDAD: la matriz indica 'Si' para RRHH; hoy recibe 403. ... expected failure
+test_m05_no_conformidad_prevencionista_consulta_documentos_de_su_empresa (usuarios.test_conformidad_ea1.MatrizPermisosRF02Tests.test_m05_no_conformidad_prevencionista_consulta_documentos_de_su_empresa)
+NO CONFORMIDAD: la matriz indica 'Si' para Prevencionista; hoy recibe 403. ... expected failure
+test_p01_rechaza_clave_de_menos_de_8_caracteres (usuarios.test_conformidad_ea1.PoliticaContrasenasRNF04Tests.test_p01_rechaza_clave_de_menos_de_8_caracteres) ... ok
+test_p02_rechaza_clave_solo_numerica (usuarios.test_conformidad_ea1.PoliticaContrasenasRNF04Tests.test_p02_rechaza_clave_solo_numerica) ... ok
+test_p03_rechaza_clave_comun (usuarios.test_conformidad_ea1.PoliticaContrasenasRNF04Tests.test_p03_rechaza_clave_comun) ... ok
+test_p04_acepta_clave_con_letras_y_numeros (usuarios.test_conformidad_ea1.PoliticaContrasenasRNF04Tests.test_p04_acepta_clave_con_letras_y_numeros) ... ok
+test_p05_no_conformidad_rechaza_clave_solo_con_letras (usuarios.test_conformidad_ea1.PoliticaContrasenasRNF04Tests.test_p05_no_conformidad_rechaza_clave_solo_con_letras)
+NO CONFORMIDAD: el sistema acepta una clave sin numeros. ... expected failure
+test_d01_crea_usuario_profesional_si_el_rol_ya_existe (usuarios.test_conformidad_ea1.RolesInternosRF04Tests.test_d01_crea_usuario_profesional_si_el_rol_ya_existe) ... ok
+test_d02_no_conformidad_crea_profesional_en_base_de_datos_nueva (usuarios.test_conformidad_ea1.RolesInternosRF04Tests.test_d02_no_conformidad_crea_profesional_en_base_de_datos_nueva)
+DEFECTO: las migraciones no crean los grupos 'Profesional', 'Usuario' ni ... expected failure
+test_01_administrador_carga_multiple (usuarios.test_documentos_masivos_rf06.DocumentosMasivosRF06Tests.test_01_administrador_carga_multiple) ... ok
+test_02_gerente_carga_multiple (usuarios.test_documentos_masivos_rf06.DocumentosMasivosRF06Tests.test_02_gerente_carga_multiple) ... ok
+test_03_rechaza_empresa_ajena (usuarios.test_documentos_masivos_rf06.DocumentosMasivosRF06Tests.test_03_rechaza_empresa_ajena) ... ok
+test_04_rechaza_identificadores_mezclados (usuarios.test_documentos_masivos_rf06.DocumentosMasivosRF06Tests.test_04_rechaza_identificadores_mezclados) ... ok
+test_05_trabajador_no_autorizado (usuarios.test_documentos_masivos_rf06.DocumentosMasivosRF06Tests.test_05_trabajador_no_autorizado) ... ok
+test_06_requiere_autenticacion (usuarios.test_documentos_masivos_rf06.DocumentosMasivosRF06Tests.test_06_requiere_autenticacion) ... ok
+test_07_carga_parcial (usuarios.test_documentos_masivos_rf06.DocumentosMasivosRF06Tests.test_07_carga_parcial) ... ok
+test_08_todos_los_archivos_invalidos (usuarios.test_documentos_masivos_rf06.DocumentosMasivosRF06Tests.test_08_todos_los_archivos_invalidos) ... ok
+test_09_rechaza_lote_vacio (usuarios.test_documentos_masivos_rf06.DocumentosMasivosRF06Tests.test_09_rechaza_lote_vacio) ... ok
+test_10_rechaza_mas_de_veinte_archivos (usuarios.test_documentos_masivos_rf06.DocumentosMasivosRF06Tests.test_10_rechaza_mas_de_veinte_archivos) ... ok
+test_11_rechaza_limite_acumulado (usuarios.test_documentos_masivos_rf06.DocumentosMasivosRF06Tests.test_11_rechaza_limite_acumulado) ... ok
+test_12_rechaza_metadatos_incompletos (usuarios.test_documentos_masivos_rf06.DocumentosMasivosRF06Tests.test_12_rechaza_metadatos_incompletos) ... ok
+test_13_nombres_duplicados (usuarios.test_documentos_masivos_rf06.DocumentosMasivosRF06Tests.test_13_nombres_duplicados) ... ok
+test_14_integridad_sha256 (usuarios.test_documentos_masivos_rf06.DocumentosMasivosRF06Tests.test_14_integridad_sha256) ... ok
+test_15_consulta_documentos_cargados (usuarios.test_documentos_masivos_rf06.DocumentosMasivosRF06Tests.test_15_consulta_documentos_cargados) ... ok
+test_16_protege_metadatos_internos (usuarios.test_documentos_masivos_rf06.DocumentosMasivosRF06Tests.test_16_protege_metadatos_internos) ... ok
+test_17_no_elimina_carpeta_con_documentos (usuarios.test_documentos_masivos_rf06.DocumentosMasivosRF06Tests.test_17_no_elimina_carpeta_con_documentos) ... ok
+test_18_fallo_persistencia_segundo_documento (usuarios.test_documentos_masivos_rf06.DocumentosMasivosRF06Tests.test_18_fallo_persistencia_segundo_documento) ... ok
+test_busqueda_por_nombre_tipo_y_rango_inclusivo (usuarios.test_documentos_rf05.DocumentosRF05Tests.test_busqueda_por_nombre_tipo_y_rango_inclusivo) ... ok
+test_gerente_no_busca_ni_elimina_carpetas_ajenas (usuarios.test_documentos_rf05.DocumentosRF05Tests.test_gerente_no_busca_ni_elimina_carpetas_ajenas) ... ok
+test_solo_se_pueden_eliminar_carpetas_vacias (usuarios.test_documentos_rf05.DocumentosRF05Tests.test_solo_se_pueden_eliminar_carpetas_vacias) ... ok
+test_01_administrador_puede_cargar (usuarios.test_documentos_rf06.DocumentosRF06Tests.test_01_administrador_puede_cargar) ... ok
+test_02_gerente_puede_cargar_en_su_empresa (usuarios.test_documentos_rf06.DocumentosRF06Tests.test_02_gerente_puede_cargar_en_su_empresa) ... ok
+test_03_gerente_no_carga_en_empresa_ajena (usuarios.test_documentos_rf06.DocumentosRF06Tests.test_03_gerente_no_carga_en_empresa_ajena) ... ok
+test_04_rechaza_identificadores_mezclados (usuarios.test_documentos_rf06.DocumentosRF06Tests.test_04_rechaza_identificadores_mezclados) ... ok
+test_05_trabajador_no_puede_cargar (usuarios.test_documentos_rf06.DocumentosRF06Tests.test_05_trabajador_no_puede_cargar) ... ok
+test_06_carga_requiere_autenticacion (usuarios.test_documentos_rf06.DocumentosRF06Tests.test_06_carga_requiere_autenticacion) ... ok
+test_07_rechaza_extension_no_permitida (usuarios.test_documentos_rf06.DocumentosRF06Tests.test_07_rechaza_extension_no_permitida) ... ok
+test_08_rechaza_archivo_demasiado_grande (usuarios.test_documentos_rf06.DocumentosRF06Tests.test_08_rechaza_archivo_demasiado_grande) ... ok
+test_09_rechaza_solicitud_sin_archivo (usuarios.test_documentos_rf06.DocumentosRF06Tests.test_09_rechaza_solicitud_sin_archivo) ... ok
+test_10_rechaza_metadatos_incompletos (usuarios.test_documentos_rf06.DocumentosRF06Tests.test_10_rechaza_metadatos_incompletos) ... ok
+test_11_rechaza_contenido_incorrecto (usuarios.test_documentos_rf06.DocumentosRF06Tests.test_11_rechaza_contenido_incorrecto) ... ok
+test_12_metadatos_internos_no_manipulables (usuarios.test_documentos_rf06.DocumentosRF06Tests.test_12_metadatos_internos_no_manipulables) ... ok
+test_13_limpia_archivo_si_falla_base_de_datos (usuarios.test_documentos_rf06.DocumentosRF06Tests.test_13_limpia_archivo_si_falla_base_de_datos) ... ok
+test_14_nombres_iguales_generan_uuid_diferentes (usuarios.test_documentos_rf06.DocumentosRF06Tests.test_14_nombres_iguales_generan_uuid_diferentes) ... ok
+test_15_documento_cargado_aparece_en_consulta (usuarios.test_documentos_rf06.DocumentosRF06Tests.test_15_documento_cargado_aparece_en_consulta) ... ok
+test_crear_editar_desactivar_y_reactivar (usuarios.test_empresas_rf03.EmpresasRF03Tests.test_crear_editar_desactivar_y_reactivar) ... ok
+test_rechazar_rut_invalido_y_duplicado (usuarios.test_empresas_rf03.EmpresasRF03Tests.test_rechazar_rut_invalido_y_duplicado) ... ok
+test_restringir_consulta_y_modificacion (usuarios.test_empresas_rf03.EmpresasRF03Tests.test_restringir_consulta_y_modificacion) ... ok
+test_crear_renombrar_y_rechazar_duplicados (usuarios.test_estructura_documental_rf05.EstructuraDocumentalRF05Tests.test_crear_renombrar_y_rechazar_duplicados) ... ok
+test_gerente_no_accede_a_otra_empresa_ni_mezclando_identificadores (usuarios.test_estructura_documental_rf05.EstructuraDocumentalRF05Tests.test_gerente_no_accede_a_otra_empresa_ni_mezclando_identificadores) ... ok
+test_nueva_empresa_tiene_cuatro_departamentos (usuarios.test_estructura_documental_rf05.EstructuraDocumentalRF05Tests.test_nueva_empresa_tiene_cuatro_departamentos) ... ok
+test_trabajador_no_administra_carpetas (usuarios.test_estructura_documental_rf05.EstructuraDocumentalRF05Tests.test_trabajador_no_administra_carpetas) ... ok
+test_acceso_directo_a_otra_empresa (usuarios.test_gerente_pyme.GerentePymeTests.test_acceso_directo_a_otra_empresa) ... ok
+test_admin_puede_asignar_gerente_y_empresa_inactiva_bloquea_acceso (usuarios.test_gerente_pyme.GerentePymeTests.test_admin_puede_asignar_gerente_y_empresa_inactiva_bloquea_acceso) ... ok
+test_contexto_y_listado_limitados_a_su_empresa (usuarios.test_gerente_pyme.GerentePymeTests.test_contexto_y_listado_limitados_a_su_empresa) ... ok
+test_crear_editar_y_desactivar_usuario_local (usuarios.test_gerente_pyme.GerentePymeTests.test_crear_editar_y_desactivar_usuario_local) ... ok
+test_no_puede_escalar_rol_ni_crear_fuera_de_su_empresa (usuarios.test_gerente_pyme.GerentePymeTests.test_no_puede_escalar_rol_ni_crear_fuera_de_su_empresa) ... ok
+test_administrador_recibe_inicio_administrativo (usuarios.test_inicio_por_rol_rf01.InicioPorRolRF01Tests.test_administrador_recibe_inicio_administrativo) ... ok
+test_gerente_abre_usuarios (usuarios.test_inicio_por_rol_rf01.InicioPorRolRF01Tests.test_gerente_abre_usuarios) ... ok
+test_otros_roles_reciben_inicio_sin_gestion_de_usuarios (usuarios.test_inicio_por_rol_rf01.InicioPorRolRF01Tests.test_otros_roles_reciben_inicio_sin_gestion_de_usuarios) ... ok
+test_sesion_requiere_jwt_y_empresa_activa (usuarios.test_inicio_por_rol_rf01.InicioPorRolRF01Tests.test_sesion_requiere_jwt_y_empresa_activa) ... ok
+test_acceso_directo_sin_jwt (usuarios.test_matriz_rf02.MatrizRF02Tests.test_acceso_directo_sin_jwt) ... ok
+test_administrador_ve_y_consulta_los_modulos_disponibles (usuarios.test_matriz_rf02.MatrizRF02Tests.test_administrador_ve_y_consulta_los_modulos_disponibles) ... ok
+test_cuatro_roles_operativos_no_pueden_administrar_modulos (usuarios.test_matriz_rf02.MatrizRF02Tests.test_cuatro_roles_operativos_no_pueden_administrar_modulos) ... ok
+test_gerente_solo_ve_y_administra_usuarios_de_su_empresa (usuarios.test_matriz_rf02.MatrizRF02Tests.test_gerente_solo_ve_y_administra_usuarios_de_su_empresa) ... ok
+test_admin_no_puede_asignar_administrador_en_creacion_ni_edicion (usuarios.test_paso_2234.AdministracionUsuariosTests.test_admin_no_puede_asignar_administrador_en_creacion_ni_edicion) ... ok
+test_cuentas_protegidas (usuarios.test_paso_2234.AdministracionUsuariosTests.test_cuentas_protegidas) ... ok
+test_edicion_y_cambio_de_estado_de_cuenta_normal (usuarios.test_paso_2234.AdministracionUsuariosTests.test_edicion_y_cambio_de_estado_de_cuenta_normal) ... ok
+test_superusuario_puede_asignar_administrador_en_ambas_operaciones (usuarios.test_paso_2234.AdministracionUsuariosTests.test_superusuario_puede_asignar_administrador_en_ambas_operaciones) ... ok
+test_usuario_normal_no_puede_administrar_cuentas (usuarios.test_paso_2234.AdministracionUsuariosTests.test_usuario_normal_no_puede_administrar_cuentas) ... ok
+test_get_vacio_no_crea_perfil (usuarios.test_perfil_profesional.PerfilProfesionalTests.test_get_vacio_no_crea_perfil) ... ok
+test_patch_parcial_y_borrado_de_campo_opcional (usuarios.test_perfil_profesional.PerfilProfesionalTests.test_patch_parcial_y_borrado_de_campo_opcional) ... ok
+test_protege_perfil_de_cuenta_con_rol_administrador (usuarios.test_perfil_profesional.PerfilProfesionalTests.test_protege_perfil_de_cuenta_con_rol_administrador) ... ok
+test_restringe_cuentas_y_valida_longitudes (usuarios.test_perfil_profesional.PerfilProfesionalTests.test_restringe_cuentas_y_valida_longitudes) ... ok
+test_enlace_vence_en_una_hora (usuarios.test_recuperacion_rf01.RecuperacionRF01Tests.test_enlace_vence_en_una_hora) ... ok
+test_envio_cambio_y_uso_unico (usuarios.test_recuperacion_rf01.RecuperacionRF01Tests.test_envio_cambio_y_uso_unico) ... ok
+test_recuperacion_elige_empresa_con_correo_compartido (usuarios.test_recuperacion_rf01.RecuperacionRF01Tests.test_recuperacion_elige_empresa_con_correo_compartido) ... ok
+test_respuesta_uniforme_y_limite_de_solicitudes (usuarios.test_recuperacion_rf01.RecuperacionRF01Tests.test_respuesta_uniforme_y_limite_de_solicitudes) ... ok
+test_una_cuenta_inactiva_no_recibe_enlace (usuarios.test_recuperacion_rf01.RecuperacionRF01Tests.test_una_cuenta_inactiva_no_recibe_enlace) ... ok
+test_duracion_configurada_de_los_tokens (usuarios.test_sesion_rnf04.SesionRNF04Tests.test_duracion_configurada_de_los_tokens) ... ok
+test_login_entrega_tokens_con_la_duracion_definida (usuarios.test_sesion_rnf04.SesionRNF04Tests.test_login_entrega_tokens_con_la_duracion_definida) ... ok
+test_renovacion_entrega_nuevo_acceso_y_nuevo_refresco (usuarios.test_sesion_rnf04.SesionRNF04Tests.test_renovacion_entrega_nuevo_acceso_y_nuevo_refresco) ... ok
+test_token_de_refresco_invalido_es_rechazado (usuarios.test_sesion_rnf04.SesionRNF04Tests.test_token_de_refresco_invalido_es_rechazado) ... ok
+test_rechaza_empresa_inactiva_y_vinculo_de_cuenta_protegida (usuarios.test_usuarios_rf04.UsuariosRF04Tests.test_rechaza_empresa_inactiva_y_vinculo_de_cuenta_protegida) ... ok
+test_rut_unico_por_empresa (usuarios.test_usuarios_rf04.UsuariosRF04Tests.test_rut_unico_por_empresa) ... ok
+test_vincular_cuenta_existente_y_editar_rut (usuarios.test_usuarios_rf04.UsuariosRF04Tests.test_vincular_cuenta_existente_y_editar_rut) ... ok
+test_01_administrador_descarga (usuarios.test_documentos_descarga_rf06.DocumentosDescargaRF06Tests.test_01_administrador_descarga) ... ok
+test_02_gerente_descarga_empresa_propia (usuarios.test_documentos_descarga_rf06.DocumentosDescargaRF06Tests.test_02_gerente_descarga_empresa_propia) ... ok
+test_03_rechaza_empresa_ajena (usuarios.test_documentos_descarga_rf06.DocumentosDescargaRF06Tests.test_03_rechaza_empresa_ajena) ... ok
+test_04_rechaza_identificadores_mezclados (usuarios.test_documentos_descarga_rf06.DocumentosDescargaRF06Tests.test_04_rechaza_identificadores_mezclados) ... ok
+test_05_trabajador_no_autorizado (usuarios.test_documentos_descarga_rf06.DocumentosDescargaRF06Tests.test_05_trabajador_no_autorizado) ... ok
+test_06_requiere_autenticacion (usuarios.test_documentos_descarga_rf06.DocumentosDescargaRF06Tests.test_06_requiere_autenticacion) ... ok
+test_07_documento_inexistente (usuarios.test_documentos_descarga_rf06.DocumentosDescargaRF06Tests.test_07_documento_inexistente) ... ok
+test_08_documento_sin_archivo (usuarios.test_documentos_descarga_rf06.DocumentosDescargaRF06Tests.test_08_documento_sin_archivo) ... ok
+test_09_archivo_fisico_inexistente (usuarios.test_documentos_descarga_rf06.DocumentosDescargaRF06Tests.test_09_archivo_fisico_inexistente) ... ok
+test_10_nombre_original_descarga (usuarios.test_documentos_descarga_rf06.DocumentosDescargaRF06Tests.test_10_nombre_original_descarga) ... ok
+test_11_integridad_sha256 (usuarios.test_documentos_descarga_rf06.DocumentosDescargaRF06Tests.test_11_integridad_sha256) ... ok
+test_12_tipo_mime_correcto (usuarios.test_documentos_descarga_rf06.DocumentosDescargaRF06Tests.test_12_tipo_mime_correcto) ... ok
+test_13_cabeceras_seguridad (usuarios.test_documentos_descarga_rf06.DocumentosDescargaRF06Tests.test_13_cabeceras_seguridad) ... ok
+test_14_descarga_documentos_carga_masiva (usuarios.test_documentos_descarga_rf06.DocumentosDescargaRF06Tests.test_14_descarga_documentos_carga_masiva) ... ok
+test_15_error_almacenamiento (usuarios.test_documentos_descarga_rf06.DocumentosDescargaRF06Tests.test_15_error_almacenamiento) ... RF06: fallo de acceso al documento 125
+Traceback (most recent call last):
+  File "/app/usuarios/estructura_documental.py", line 420, in descargar_documento
+    archivo = documento.archivo.storage.open(
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/local/lib/python3.12/unittest/mock.py", line 1139, in __call__
+    return self._mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/local/lib/python3.12/unittest/mock.py", line 1143, in _mock_call
+    return self._execute_mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/local/lib/python3.12/unittest/mock.py", line 1198, in _execute_mock_call
+    raise effect
+OSError: Fallo simulado de almacenamiento
+ok
+
+----------------------------------------------------------------------
+Ran 153 tests in 30.627s
+
+OK (expected failures=6)
+Destroying test database for alias 'default' ('test_santiapp')...

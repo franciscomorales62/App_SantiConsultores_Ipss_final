@@ -1,0 +1,237 @@
+.usuarios-modulo {
+  background: #ffffff;
+  padding: 28px;
+  border-radius: 14px;
+  box-shadow: 0 2px 10px rgba(0,0,0,0.05);
+  width: 100%;
+}
+
+.usuarios-encabezado {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  margin-bottom: 24px;
+}
+
+.usuarios-encabezado h2 {
+  margin: 0 0 8px;
+  font-size: 24px;
+}
+
+.usuarios-encabezado p {
+  margin: 0;
+  color: #64748b;
+}
+
+.usuarios-encabezado span {
+  background: #eff6ff;
+  color: #1d4ed8;
+  padding: 9px 15px;
+  border-radius: 8px;
+  font-weight: 600;
+}
+
+.usuarios-busqueda {
+  width: 100%;
+  max-width: 420px;
+  padding: 13px 16px;
+  margin-bottom: 24px;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  font-size: 14px;
+}
+
+.usuarios-tabla-contenedor {
+  width: 100%;
+  overflow-x: auto;
+}
+
+.usuarios-tabla {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+}
+
+.usuarios-tabla th {
+  background: #f1f5f9;
+  padding: 16px;
+  font-size: 14px;
+  color: #334155;
+  white-space: nowrap;
+}
+
+.usuarios-tabla td {
+  padding: 16px;
+  border-bottom: 1px solid #e2e8f0;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+
+.usuarios-tabla tbody tr:hover {
+  background: #f8fafc;
+}
+
+@media (max-width: 650px) {
+  .usuarios-modulo {
+    padding: 16px;
+  }
+
+  .usuarios-encabezado {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+}
+
+.usuarios-acciones {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.usuarios-boton {
+  font: inherit;
+  font-weight: 600;
+  color: #ffffff;
+  background: #1d4ed8;
+  border: 1px solid #1d4ed8;
+  border-radius: 8px;
+  padding: 9px 15px;
+  cursor: pointer;
+}
+
+.usuarios-boton-secundario {
+  background: #ffffff;
+  color: #1d4ed8;
+}
+
+.usuarios-boton:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.usuarios-formulario {
+  padding: 16px;
+  margin-bottom: 24px;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  background: #f8fafc;
+}
+
+.usuarios-formulario h3 {
+  margin: 0 0 16px;
+}
+
+.usuarios-formulario fieldset {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr));
+  gap: 16px;
+  min-inline-size: 0;
+  border: 0;
+  padding: 0;
+  margin: 0 0 16px;
+}
+
+.usuarios-campo {
+  display: grid;
+  align-content: start;
+  gap: 6px;
+}
+
+.usuarios-campo input,
+.usuarios-campo select {
+  width: 100%;
+  padding: 9px 12px;
+  border: 1px solid #64748b;
+  border-radius: 8px;
+  background: #ffffff;
+  color: #0f172a;
+  font: inherit;
+}
+
+.usuarios-campo [aria-invalid="true"] {
+  border-color: #b91c1c;
+}
+
+.usuarios-error {
+  margin: 0 0 8px;
+  color: #b91c1c;
+}
+
+.usuarios-confirmacion {
+  color: #166534;
+}
+
+/* Paso 2.23.4 */
+.usuarios-modulo .usuarios-formulario-gestion {
+  margin-block: 1rem;
+}
+.usuarios-modulo .usuarios-formulario-gestion fieldset {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
+  gap: .75rem;
+  padding: 0;
+  margin: 0 0 .75rem;
+  min-width: 0;
+  border: 0;
+}
+.usuarios-modulo .usuarios-formulario-gestion label,
+.usuarios-modulo label.usuarios-busqueda {
+  display: grid;
+  gap: .35rem;
+}
+.usuarios-modulo label.usuarios-busqueda {
+  margin-block: 1rem;
+}
+.usuarios-modulo .usuarios-tabla-gestion {
+  overflow-x: auto;
+}
+.usuarios-modulo .usuarios-acciones-fila {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .5rem;
+}
+.usuarios-modulo .usuarios-formulario-gestion button + button {
+  margin-inline-start: .5rem;
+}
+
+/* Contraste de títulos y búsqueda */
+.dashboard-main .usuarios-modulo .usuarios-encabezado h2 {
+  color: #172338;
+}
+
+.dashboard-main .usuarios-modulo .usuarios-busqueda input[type='search'] {
+  color-scheme: light;
+  background-color: #fff;
+  color: #172338;
+  border: 1px solid #75849a;
+}
+
+.dashboard-main .usuarios-modulo .usuarios-busqueda input[type='search']:focus-visible {
+  outline: 2px solid #2357d9;
+  outline-offset: 2px;
+}
+
+/* Contraste de formularios de usuarios */
+.dashboard-main .usuarios-modulo form.usuarios-formulario-gestion label {
+  align-content: start;
+}
+
+.dashboard-main .usuarios-modulo form.usuarios-formulario-gestion :is(input, select) {
+  color-scheme: light;
+  background-color: #fff;
+  color: #172338;
+  border: 1px solid #75849a;
+  border-radius: 6px;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 40px;
+  padding: .5rem .65rem;
+  font: inherit;
+}
+
+.dashboard-main .usuarios-modulo form.usuarios-formulario-gestion :is(input, select):focus-visible {
+  outline: 2px solid #2357d9;
+  outline-offset: 2px;
+}

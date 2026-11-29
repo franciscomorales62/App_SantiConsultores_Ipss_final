@@ -1,0 +1,32 @@
+__pycache__/
+*.pyc
+.venv/
+.env
+.git/
+
+# Credenciales y configuraciones locales
+.env.*
+*.pem
+*.key
+
+# Respaldos y archivos temporales
+*.bak
+*.bak-*
+*.backup
+*.orig
+*.sql
+*.dump
+*.tar.gz
+
+# Resultados de pruebas
+.coverage
+.coverage.*
+htmlcov/
+coverage.xml
+
+# Archivos generados
+*.log
+*.sqlite3
+media/
+staticfiles/
+media_privada/

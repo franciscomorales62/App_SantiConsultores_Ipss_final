@@ -1,0 +1,58 @@
+# Variables de entorno y credenciales
+.env
+.env.*
+!.env.example
+!.env.sample
+*.pem
+*.key
+
+# Python / Django
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.sqlite3
+staticfiles/
+media/
+
+# React / Node
+node_modules/
+dist/
+build/
+coverage/
+*.tsbuildinfo
+
+# Respaldos
+*.bak
+*.sql
+*.dump
+*.tar.gz
+SantiApp-Respaldos/
+
+# Sistema y editores
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Logs
+*.log
+npm-debug.log*
+
+# Copias temporales de configuracion
+*.bak-*
+*.backup
+*.orig
+
+# Cobertura de pruebas Python
+.coverage
+.coverage.*
+htmlcov/
+coverage.xml
+
+# Respaldos locales de desarrollo
+frontend/respaldos/
+
+# Configuracion local de correo pendiente de revision
+/compose.correo-pruebas.yml
+media_privada/
