@@ -83,9 +83,8 @@ class PoliticaContrasenasRNF04Tests(BaseConformidad):
         respuesta = self.crear_usuario('Montaje2026Norte')
         self.assertEqual(respuesta.status_code, 201, respuesta.data)
 
-    @expectedFailure
     def test_p05_no_conformidad_rechaza_clave_solo_con_letras(self):
-        """NO CONFORMIDAD: el sistema acepta una clave sin numeros."""
+        """CORREGIDO (29-11-2026): antes aceptaba una clave sin números."""
         self.comprobar_rechazo('montajesdelnorte')
 
 
@@ -132,14 +131,12 @@ class MatrizPermisosRF02Tests(BaseConformidad):
     def test_m03_supervisor_no_gestiona_documentos_de_la_empresa(self):
         self.assertEqual(self.consultar_documentos('Supervisor', '18444555-7').status_code, 403)
 
-    @expectedFailure
     def test_m04_no_conformidad_rrhh_consulta_documentos_de_su_empresa(self):
-        """NO CONFORMIDAD: la matriz indica 'Si' para RRHH; hoy recibe 403."""
+        """CORREGIDO: el revisor (antes RRHH) consulta los documentos de su empresa."""
         self.assertEqual(self.consultar_documentos('Revisor', '16222333-K').status_code, 200)
 
-    @expectedFailure
     def test_m05_no_conformidad_prevencionista_consulta_documentos_de_su_empresa(self):
-        """NO CONFORMIDAD: la matriz indica 'Si' para Prevencionista; hoy recibe 403."""
+        """CORREGIDO: el prevencionista consulta los documentos de su empresa."""
         self.assertEqual(self.consultar_documentos('Prevencionista', '17333444-3').status_code, 200)
 
 
@@ -165,15 +162,13 @@ class LimitesCargaRF06Tests(BaseConformidad):
     def test_l03_acepta_pdf_de_menos_de_10_mb(self):
         self.assertEqual(self.cargar('liviano.pdf', b'%PDF-' + b'X' * (9 * MB)).status_code, 201)
 
-    @expectedFailure
     def test_l04_no_conformidad_rechaza_archivo_de_mas_de_10_mb(self):
-        """NO CONFORMIDAD: el codigo usa un limite de 20 MiB; un PDF de 15 MB se acepta."""
+        """CORREGIDO: el limite por archivo es 10 MB, como en la EA1."""
         respuesta = self.cargar('pesado.pdf', b'%PDF-' + b'X' * (15 * MB))
         self.assertEqual(respuesta.status_code, 400)
 
-    @expectedFailure
     def test_l05_no_conformidad_carga_masiva_admite_50_archivos(self):
-        """NO CONFORMIDAD: el codigo limita el lote a 20 archivos; un lote de 50 se rechaza."""
+        """CORREGIDO: el lote admite 50 archivos, como en la EA1."""
         respuesta = self.client.post(self.ruta_carpeta() + 'documentos/carga-masiva/', {
             'tipo': 'Respaldo', 'fecha_documento': '2026-11-28',
             'archivos': [SimpleUploadedFile(f'doc_{i}.pdf', PDF) for i in range(50)],

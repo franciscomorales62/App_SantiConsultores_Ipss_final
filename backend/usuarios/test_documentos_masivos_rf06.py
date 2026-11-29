@@ -315,10 +315,10 @@ class DocumentosMasivosRF06Tests(APITestCase):
         self.assertEqual(respuesta.status_code, 400)
         self.comprobar_vacio()
 
-    def test_10_rechaza_mas_de_veinte_archivos(self):
+    def test_10_rechaza_mas_de_cincuenta_archivos(self):
         archivos = [
             self.archivo(f'documento_{i}.pdf')
-            for i in range(21)
+            for i in range(51)
         ]
 
         respuesta = self.cargar(

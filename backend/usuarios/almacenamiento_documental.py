@@ -5,7 +5,8 @@ from zipfile import BadZipFile, ZipFile
 from rest_framework.exceptions import ValidationError
 
 
-MAX_ARCHIVO_BYTES = 20 * 1024 * 1024
+# EA1 (RF_06): hasta 10 MB por archivo.
+MAX_ARCHIVO_BYTES = 10 * 1024 * 1024
 
 MAX_ENTRADAS_OFFICE = 10000
 MAX_EXPANSION_OFFICE = 200 * 1024 * 1024

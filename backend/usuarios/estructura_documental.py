@@ -14,7 +14,7 @@ from rest_framework.permissions import IsAuthenticated
 
 from .almacenamiento_documental import procesar_archivo
 from .models import Carpeta, Departamento, Documento, Empresa
-from .permisos_empresa import empresa_gerente, es_administrador_santi
+from .permisos_empresa import empresa_consulta, empresa_gerente, es_administrador_santi, PuedeConsultarDocumentos
 from .views import PuedeGestionarUsuarios
 
 
@@ -59,7 +59,7 @@ class AlcanceEmpresa:
         solicitante = self.request.user
         empresas = Empresa.objects.all()
         if not es_administrador_santi(solicitante):
-            empresa = empresa_gerente(solicitante)
+            empresa = empresa_gerente(solicitante) or empresa_consulta(solicitante)
             empresas = empresas.filter(pk=empresa.pk) if empresa else empresas.none()
         return get_object_or_404(empresas, pk=self.kwargs['empresa_id'])
 
@@ -158,8 +158,9 @@ logger = logging.getLogger(__name__)
 
 
 
-MAX_ARCHIVOS_LOTE = 20
-MAX_BYTES_LOTE = 100 * 1024 * 1024
+# EA1 (RF_06): hasta 50 archivos por carga.
+MAX_ARCHIVOS_LOTE = 50
+MAX_BYTES_LOTE = 200 * 1024 * 1024
 
 
 class DocumentoCargaMasivaSerializer(serializers.Serializer):
@@ -186,7 +187,7 @@ class DocumentoCargaMasivaSerializer(serializers.Serializer):
 
         if total_bytes > MAX_BYTES_LOTE:
             raise serializers.ValidationError(
-                'El lote supera el limite de 100 MiB.'
+                'El lote supera el limite de 200 MiB.'
             )
 
         return archivos
@@ -264,6 +265,12 @@ class DocumentosCarpetaView(
 ):
     serializer_class = DocumentoSerializer
     parser_classes = (MultiPartParser, FormParser)
+
+    def get_permissions(self):
+        # Consultar: también prevencionista y revisor de la empresa (matriz RF_02 y pauta, sección 4).
+        if self.request.method in ('GET', 'HEAD', 'OPTIONS'):
+            return [IsAuthenticated(), PuedeConsultarDocumentos()]
+        return super().get_permissions()
 
     @cached_property
     def carpeta(self):
