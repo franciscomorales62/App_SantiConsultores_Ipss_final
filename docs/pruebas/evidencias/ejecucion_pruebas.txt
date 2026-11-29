@@ -178,5 +178,5 @@ test_12_tipo_mime_correcto (usuarios.test_documentos_descarga_rf06.DocumentosDes
 test_13_cabeceras_seguridad (usuarios.test_documentos_descarga_rf06.DocumentosDescargaRF06Tests.test_13_cabeceras_seguridad) ... ok
 test_14_descarga_documentos_carga_masiva (usuarios.test_documentos_descarga_rf06.DocumentosDescargaRF06Tests.test_14_descarga_documentos_carga_masiva) ... ok
 test_15_error_almacenamiento (usuarios.test_documentos_descarga_rf06.DocumentosDescargaRF06Tests.test_15_error_almacenamiento) ... RF06: fallo de acceso al documento 181
-Ran 179 tests in 38.370s
+Ran 179 tests in 26.795s
 OK
