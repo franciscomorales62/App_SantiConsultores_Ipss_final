@@ -32,6 +32,8 @@ CUENTAS = (
      '18444555-7'),
     ('trabajador_a', 'Tomás', 'Trabajador', 'trabajador@montajes-demo.test', 'Trabajador', 0, '19555666-0'),
     ('gerente_b', 'Bárbara', 'Gerente', 'gerente@norte-demo.test', 'Administrador del cliente', 1, '14666777-5'),
+    # Misma persona en las dos empresas (mismo correo y clave): al ingresar elige la empresa.
+    ('prevencion_b', 'Paula', 'Prevención', 'prevencion@montajes-demo.test', 'Prevencionista', 1, '17333444-3'),
 )
 
 CARPETAS = {

@@ -49,6 +49,17 @@ CODIGO_ROL = {
 from .empresas import EmpresaSerializer  # noqa: E402
 
 
+def empresas_disponibles(request):
+    from django.contrib.auth import get_user_model
+
+    from .acceso_correo import opcion_de, seleccion_de
+    ids = (request.auth or {}).get('cuentas', [request.user.pk]) if hasattr(request.auth, 'get') else [request.user.pk]
+    cuentas = get_user_model().objects.filter(pk__in=ids, is_active=True).select_related('vinculo_empresa__empresa')
+    actual = seleccion_de(request.user)
+    return [{**opcion_de(u), 'actual': seleccion_de(u) == actual} for u in cuentas
+            if not hasattr(u, 'vinculo_empresa') or u.vinculo_empresa.empresa.activa]
+
+
 class YoView(APIView):
     """Datos de la cuenta que inició sesión, con la forma `Usuario` del contrato frontend–backend."""
     permission_classes = (IsAuthenticated,)
@@ -69,4 +80,6 @@ class YoView(APIView):
             'debe_cambiar_clave': hasattr(cuenta, 'clave_inicial'),
             # La empresa propia: /api/empresas/ queda solo para el super administrador (matriz RF_02).
             'empresa': EmpresaSerializer(vinculo.empresa).data if vinculo else None,
+            # Empresas a las que puede cambiar sin reingresar la contraseña (menú "Cambiar empresa").
+            'empresas_disponibles': empresas_disponibles(request),
         })

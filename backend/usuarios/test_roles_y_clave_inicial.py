@@ -90,7 +90,9 @@ class YoTests(APITestCase):
                                   'debe_cambiar_clave': False, 'empresa': {
                                       'id': empresa.pk, 'razon_social': 'F', 'rut': '76111222-8', 'contacto': 'c',
                                       'telefono': '+56 9 1', 'activa': True,
-                                      'fecha_creacion': r.data['empresa']['fecha_creacion']}})
+                                      'fecha_creacion': r.data['empresa']['fecha_creacion']},
+                                  'empresas_disponibles': [{'seleccion': '76111222-8', 'empresa': 'F',
+                                                            'rut': '76111222-8', 'actual': True}]})
         sin_rol = get_user_model().objects.create_user('sinrol')
         self.client.force_authenticate(sin_rol)
         self.assertEqual(self.client.get('/api/auth/yo/').status_code, 403)

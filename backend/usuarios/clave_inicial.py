@@ -37,8 +37,17 @@ class CambiarClaveView(APIView):
     def post(self, request):
         datos = CambiarClaveSerializer(data=request.data, context={'request': request})
         datos.is_valid(raise_exception=True)
-        request.user.set_password(datos.validated_data['clave_nueva'])
-        request.user.save(update_fields=['password'])
+        from .acceso_correo import cuentas_de_correo
         from .models import ClaveInicial
-        ClaveInicial.objects.filter(usuario=request.user).delete()
+        # Una persona = una contraseña: se actualizan también sus cuentas en otras empresas con la misma clave.
+        vinculo = getattr(request.user, 'vinculo_empresa', None)
+        correo = (vinculo.correo if vinculo else request.user.email) or ''
+        cuentas = {request.user.pk: request.user}
+        for u in cuentas_de_correo(correo.lower()) if correo else []:
+            if u.check_password(datos.validated_data['clave_actual']):
+                cuentas[u.pk] = u
+        for u in cuentas.values():
+            u.set_password(datos.validated_data['clave_nueva'])
+            u.save(update_fields=['password'])
+        ClaveInicial.objects.filter(usuario__in=cuentas.values()).delete()
         return Response(status=204)

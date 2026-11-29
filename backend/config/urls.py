@@ -132,3 +132,7 @@ urlpatterns += [
 from usuarios.sesion import YoView
 
 urlpatterns += [ruta_empresa('api/auth/yo/', YoView.as_view(), name='yo')]
+
+from usuarios.acceso_correo import CambiarEmpresaView
+
+urlpatterns += [ruta_empresa('api/auth/cambiar-empresa/', CambiarEmpresaView.as_view(), name='cambiar-empresa')]
