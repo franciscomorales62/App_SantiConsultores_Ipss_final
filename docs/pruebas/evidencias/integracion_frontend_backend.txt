@@ -1,0 +1,18 @@
+Prueba de integración frontend (React, VITE_USE_MOCK=false) + backend (Django 5.2 + PostgreSQL 16)
+Fecha: 29-11-2026 · Navegador: Chromium (Playwright) · Datos: cargar_demo
+
+OK  Login admin cliente con RUT y lista de usuarios del backend
+OK  Crear usuario (queda con clave 1234)
+OK  Carga masiva al backend (2 válidos, 1 rechazado) · 2 de 3 archivo(s) guardado(s)falso.pdf: El contenido del archivo no coincide con su extension.
+OK  Descarga protegida con token · contrato.pdf
+OK  Crear y renombrar carpeta propia
+OK  Primer ingreso con 1234 obliga a cambiar la clave
+OK  Ingreso con la clave nueva
+OK  Tareas del supervisor cargan formatos del backend
+OK  Revisor guarda observación en el backend
+OK  Super administrador ve empresas del backend
+OK  Lista de formatos de la pauta desde el backend
+OK  Bloqueo tras 5 intentos (aun con la clave correcta) · Cuenta bloqueada temporalmente.
+OK  Supervisor llena la charla diaria (firma, foto, nómina del backend) y la envía
+OK  Prevencionista aprueba el registro en el backend
+OK  El registro aparece como documento en su carpeta

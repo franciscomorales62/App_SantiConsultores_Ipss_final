@@ -1,0 +1,303 @@
+# Contrato de API entre frontend y backend · SantiApp
+
+Versión del contrato: **2.0** (29-11-2026) · **implementado y verificado** en el backend de este repositorio
+
+Este documento es el acuerdo entre el frontend (React + TypeScript) y el backend (Django REST Framework).
+Si alguna de las dos partes necesita cambiar algo de lo que aquí se describe, se actualiza este archivo **antes** de programar, se sube la versión del contrato y se avisa al equipo.
+
+Fuentes de verdad:
+- **Frontend:** tipos en `frontend/src/types/index.ts`, interfaz `ApiService` en `frontend/src/api/types.ts` y adaptador `frontend/src/api/httpApi.ts` (sus pruebas, `httpApi.test.ts`, verifican rutas, métodos y traducción de campos).
+- **Backend:** app `usuarios` (autenticación, empresas, usuarios, estructura documental) y app `operacion` (`backend/operacion/api.py`: carpetas, documentos, formatos, registros, servicios y nómina). Sus pruebas: `manage.py test usuarios operacion`.
+- **Verificación de punta a punta:** el frontend se ejecutó con `VITE_USE_MOCK=false` contra Django y PostgreSQL y se recorrieron los flujos de la sección 6.
+
+---
+
+## 1. Reglas generales
+
+| Tema | Regla |
+|---|---|
+| URL base | `/api` (en desarrollo, Vite redirige `/api` a `http://127.0.0.1:8000`). En producción se configura con `VITE_API_URL`. |
+| Formato | JSON en UTF-8. Encabezado `Content-Type: application/json`. |
+| Nombres de campo | `snake_case`. Autenticación, empresas y usuarios conservan los nombres de Django (`email`, `first_name`, `is_active`, `razon_social`…); el adaptador del frontend los traduce (sección 5.1–5.2). El resto usa los nombres del frontend. |
+| Fechas | Fecha sola: `AAAA-MM-DD`. Fecha y hora: ISO 8601 con zona (`2026-11-15T10:00:00Z`). Hora sola: `HH:MM`. |
+| Identificadores | Números enteros (`id`). Los códigos de formato son texto con el patrón `SC-(PRP\|RRHH\|OPE\|ADM)-XXX-NN`. |
+| Autenticación | JWT (`djangorestframework-simplejwt`). Todas las rutas, salvo login y recuperación de clave, exigen `Authorization: Bearer <access>`. El token de acceso dura 15 minutos; el frontend lo renueva con `POST /api/auth/refresh/` ante un 401. |
+| Errores | Código HTTP adecuado y cuerpo de DRF: `{"detail": "mensaje"}` o errores por campo `{"rut": ["mensaje"]}`. El frontend muestra `detail` o el primer mensaje de campo, por eso deben venir en español. |
+| Respuesta vacía | `204 No Content` sin cuerpo. |
+| Listas | Arreglo JSON simple, sin paginación en esta versión. |
+| CORS | No se usa: frontend y API comparten dominio (Vite en desarrollo y nginx en publicación reenvían `/api` a Django). |
+
+### Códigos HTTP que el frontend espera
+
+| Código | Cuándo |
+|---|---|
+| 200 / 201 | Operación correcta (201 al crear). |
+| 204 | Correcta y sin contenido (recuperar clave). |
+| 400 | Datos inválidos: RUT, código de formato, campos obligatorios, motivo de rechazo vacío, etc. |
+| 401 | Sin token, token vencido o credenciales incorrectas. |
+| 403 | El rol no tiene permiso o el recurso es de otra empresa. |
+| 404 | El recurso no existe. |
+
+---
+
+## 2. Reglas que el backend DEBE cumplir (no basta con el frontend)
+
+El frontend ya aplica estas reglas para dar una buena experiencia, pero **se pueden saltar desde el navegador**, así que el backend también las tiene que hacer cumplir:
+
+1. **Aislamiento por empresa (RNF_02).** Todo lo que se lista o modifica se filtra por la empresa del usuario del token. Solo `SUPER_ADMIN` ve todas las empresas. El frontend nunca envía el usuario: el backend lo obtiene del token.
+2. **Permisos por rol (RF_02).** La matriz de la sección 4 se valida en cada endpoint.
+3. **Revalidación de registros.** Al recibir un registro, el backend vuelve a validar los valores contra la **versión del formato** indicada (obligatorios, rangos, mínimo de fotos y de filas, regla "si es No, exigir foto y observación"). Las reglas están en `src/utils/validacion.ts` y deben replicarse en Python.
+4. **Versiones inmutables.** Una versión de formato nunca se modifica ni se borra. Guardar cambios crea la versión N+1. Los registros guardan el número de versión con que se llenaron.
+5. **La ficha técnica no toca estado ni versiones.** `PATCH /formatos/{id}/` solo actualiza los campos de la ficha (sección 5.4). El estado cambia solo por `/estado/` y las versiones solo por `/versiones/`.
+6. **Datos automáticos.** El backend registra su propia fecha y hora de recepción además de las que envía el dispositivo, para auditoría.
+7. **Contraseñas y secretos.** Nunca viajan en la URL ni se devuelven en respuestas.
+
+---
+
+## 3. Valores fijos (enumeraciones)
+
+| Campo | Valores |
+|---|---|
+| `rol` | `SUPER_ADMIN`, `ADMIN_CLIENTE`, `SUPERVISOR`, `PREVENCIONISTA`, `TRABAJADOR`, `REVISOR`. En Django son grupos: Super administrador, Administrador del cliente, Supervisor, Prevencionista, Trabajador, Revisor (migración 0011). |
+| `departamento` | `PRP`, `RRHH`, `OPE`, `ADM` (en `usuarios.Departamento`: `PREVENCION`, `RRHH`, `OPERACIONES`, `ADMINISTRACION`; la app `operacion` traduce). |
+| `tipo` de campo | `texto`, `texto_largo`, `numero`, `fecha`, `hora`, `lista`, `sna`, `checklist`, `foto`, `firma`, `adjunto`, `trabajador`, `tabla`, `escaneo` |
+| `origen` de documento | `CARGA`, `ESCANEO`, `FORMATO` |
+| `captura` | `F` (formulario), `E` (escaneo), `Fo` (foto), `Fi` (firma) |
+| `frecuencia` | `DIARIA`, `SEMANAL`, `MENSUAL`, `POR_EVENTO`, `POR_TAREA`, `POR_INGRESO`, `POR_SERVICIO`, `SEGUN_PROGRAMA` |
+| `estado` de formato | `SIN_CONFIGURAR`, `BORRADOR`, `PUBLICADO`, `PAUSADO`, `RETIRADO` |
+| `estado` de registro | `ENVIADO`, `APROBADO`, `RECHAZADO` |
+| Respuesta Sí/No/N.A. | `SI`, `NO`, `NA` |
+
+---
+
+## 4. Permisos por rol
+
+| Acción | SUPER_ADMIN | ADMIN_CLIENTE | SUPERVISOR | PREVENCIONISTA | TRABAJADOR | REVISOR |
+|---|:-:|:-:|:-:|:-:|:-:|:-:|
+| Ver y crear clientes | ✔ | solo la propia (vía `/auth/yo/`) | | | | |
+| Ver usuarios | todos | su empresa | | | | |
+| Crear, versionar y publicar formatos | ✔ | ✔ | | | | |
+| Llenar formatos publicados | | | ✔ | ✔ | | |
+| Aprobar o rechazar registros | ✔ | ✔ | | ✔ | | |
+| Ver documentos | todos | su empresa | su empresa | su empresa | solo los suyos | su empresa |
+| Subir documentos escaneados | ✔ | ✔ | ✔ | ✔ | | |
+| Dejar observaciones en documentos | ✔ | ✔ | | ✔ | | ✔ |
+| Ver dashboard | ✔ | ✔ | ✔ | ✔ | | ✔ |
+
+---
+
+## 5. Endpoints
+
+### 5.1 Autenticación (app `usuarios`)
+
+**`POST /api/auth/login/`**
+
+```json
+// Solicitud. Cuentas de clientes: con el RUT de su empresa. Equipo Santi Consultores: sin rut_empresa.
+{ "email": "supervisor@montajes-demo.test", "password": "********", "rut_empresa": "76.111.222-8" }
+// 200
+{ "access": "eyJ...", "refresh": "eyJ..." }
+// 401 { "detail": "Credenciales no válidas." }  ← mismo mensaje para cualquier dato erróneo o cuenta inactiva
+// 401 { "detail": "Cuenta bloqueada temporalmente." }  ← tras 5 intentos fallidos, durante 15 minutos
+```
+
+**`GET /api/auth/yo/`** → el usuario con la forma del frontend, más su empresa:
+
+```json
+{ "id": 5, "nombre": "Sergio Supervisor", "correo": "supervisor@montajes-demo.test", "rol": "SUPERVISOR",
+  "empresa_id": 1, "rut": "18444555-7", "activo": true, "debe_cambiar_clave": false,
+  "empresa": { "id": 1, "razon_social": "Montajes Atacama Demo SpA", "rut": "76111222-8", "contacto": "...",
+               "telefono": "", "activa": true, "fecha_creacion": "..." } }
+```
+
+**`POST /api/auth/refresh/`** `{ "refresh" }` → `{ "access", "refresh" }`.
+**`GET /api/auth/sesion/`** → secciones visibles por rol (usado por la versión anterior del frontend).
+
+**Clave inicial.** Un usuario creado sin contraseña queda con la clave `1234` y `debe_cambiar_clave: true`. El frontend lo envía a la pantalla "Elige tu contraseña" antes de cualquier otra.
+**`POST /api/auth/cambiar-clave/`** `{ "clave_actual", "clave_nueva" }` → `204`. La nueva debe cumplir RNF_04 (8 caracteres, letras y números, no común) y ser distinta de `1234`.
+
+**Recuperación:** `POST /api/auth/recuperar/` `{ "email" }` → responde igual exista o no la cuenta; `verificar-restablecimiento/` y `restablecer/` completan el flujo por correo.
+
+### 5.2 Clientes, usuarios, servicios y nómina
+
+**Empresas** (solo `SUPER_ADMIN`; un cliente obtiene la suya en `/auth/yo/`):
+`GET /api/empresas/`, `POST /api/empresas/` (201), `PATCH /api/empresas/{id}/`.
+Cuerpo: `{ "razon_social", "rut", "contacto", "telefono", "activa" }`. El RUT se valida (módulo 11), es único y se guarda sin puntos (`76111222-8`). El frontend traduce `razon_social→nombre`, `contacto→correo`, `activa→activo`.
+
+**Usuarios** (`SUPER_ADMIN`: todos; `ADMIN_CLIENTE`: su empresa):
+- `GET /api/usuarios/` → `[{ "id", "username", "first_name", "last_name", "email", "is_active", "roles": ["Supervisor"], "capacidades", "vinculo_empresa": { "empresa_id", "rut", ... } }]`
+- `POST /api/usuarios/` `{ "username", "first_name", "last_name", "email", "rol": "Supervisor", "empresa_id", "rut" }` (201). Sin `password` → clave inicial `1234`.
+- `PATCH /api/usuarios/{id}/` mismos campos + `is_active` (desactivar = `false`; no se borra).
+- Reglas: RUT de la persona válido; RUT y correo únicos dentro de la empresa; el `ADMIN_CLIENTE` solo asigna Supervisor, Prevencionista, Trabajador y Revisor (no escala privilegios); nadie se desactiva a sí mismo.
+
+**`GET /api/servicios/`** → `[{ "id", "empresa_id", "nombre", "mandante", "fecha_inicio", "fecha_termino" }]` (de su empresa).
+**`GET /api/trabajadores/?servicio={id}`** → `[{ "id", "empresa_id", "servicio_id", "nombre", "rut", "cargo" }]`.
+
+### 5.3 Carpetas y documentos
+
+**`GET /api/carpetas/?empresa={id}`** → `[{ "id": 1, "departamento": "PRP", "nombre": "Charlas y difusión", "orden": 1, "empresa_id": null }]`
+Devuelve las carpetas de esa empresa: las de la estructura base (`empresa_id: null`) y las propias. **Sin `?empresa`** devuelve la estructura base de la pauta (17 carpetas), que usa el constructor de formatos como `carpeta_id`.
+
+**`POST /api/carpetas/`** `{ "empresa_id", "departamento", "nombre" }` (201) · **`PATCH /api/carpetas/{id}/`** `{ "nombre", "empresa_id" }` · **`DELETE /api/carpetas/{id}/?empresa={id}`** (204) · RF_05
+Reglas: nombre único por departamento y empresa; renombrar actualiza la carpeta de sus documentos; solo se elimina vacía (`409` si tiene documentos). Las carpetas base solo las modifica `SUPER_ADMIN`; las propias, también el `ADMIN_CLIENTE` de esa empresa.
+
+**`GET /api/documentos/?empresa={id}`** · **`GET /api/documentos/{id}/descargar/`** (archivo privado, exige token; `archivos` del documento trae esta ruta)
+
+```json
+[{ "id": 2, "empresa_id": 1, "nombre": "Examen preocupacional", "departamento": "PRP",
+   "carpeta": "Capacitación", "trabajador": "Pedro Rojas",
+   "fecha_carga": "2026-04-29", "fecha_vencimiento": "2026-11-30", "obligatorio": true }]
+```
+
+`fecha_carga = null` significa documento faltante. Campos opcionales: `origen`, `tipo`, `nombre_original`, `tamano_bytes`, `archivos` (arreglo) y `observaciones` (ver abajo).
+
+**`POST /api/documentos/carga-masiva/`** · RF_06 · `multipart/form-data` (campos `empresa_id`, `carpeta_id`, `tipo`, `fecha_vencimiento` y uno o más `archivos`). También acepta el JSON de abajo con archivos en base64.
+
+```json
+// Solicitud
+{ "empresa_id": 1, "carpeta_id": 3, "tipo": "Certificado", "fecha_vencimiento": null,
+  "archivos": [{ "nombre": "f30.pdf", "tipo_mime": "application/pdf", "tamano": 48213, "contenido": "data:application/pdf;base64,..." }] }
+// 200
+{ "recibidos": 3, "guardados": [/* Documento */], "rechazados": [{ "archivo": "foto.pdf", "motivo": "El contenido no corresponde a un archivo .pdf" }] }
+```
+
+Límites: **50 archivos por carga** y **10 MB por archivo**; tipos PDF, JPG, PNG, DOCX y XLSX, validados por extensión **y por firma de contenido** (magic bytes). Los válidos se guardan aunque otros se rechacen. `400` si no llega ningún archivo, son más de 50 o ninguno es válido; `403` rol sin permiso o empresa ajena.
+
+**`POST /api/documentos/`** · subir un documento en papel escaneado (captura E):
+
+```json
+{ "empresa_id": 1, "nombre": "Anexo de contrato", "departamento": "RRHH", "carpeta": "Carpeta de ingreso",
+  "trabajador": "Carlos Soto", "fecha_vencimiento": "2027-06-30", "obligatorio": true,
+  "archivos": ["data:application/pdf;base64,...", "anexo.pdf"] }
+```
+
+Respuesta `201`: el `Documento` con `origen: "ESCANEO"` y `fecha_carga` de hoy. Errores: `400` sin nombre, sin carpeta o sin archivos; `403` si el rol no puede subir o la empresa no es la suya.
+
+**`POST /api/documentos/{id}/observaciones/`** · el revisor deja un comentario condicionante (pedido por la clienta el 23-11-2026):
+
+```json
+// Solicitud
+{ "texto": "Falta firma del trabajador en la hoja 2", "actualizar_hasta": "2026-12-15" }
+// 201 → el Documento con su arreglo "observaciones":
+{ "id": 1, "autor": "Revisor Mandante", "rol": "REVISOR", "texto": "...",
+  "fecha": "2026-11-29T14:00:00Z", "actualizar_hasta": "2026-12-15" }
+```
+
+`actualizar_hasta` es opcional. Errores: `400` texto vacío, `403` rol sin permiso, `404` documento inexistente o de otra empresa. El frontend calcula el estado (vigente, por vencer a 30 días, vencido, faltante). Si el usuario es `TRABAJADOR`, solo se devuelven sus documentos.
+
+### 5.4 Formatos (constructor)
+
+Objeto `Formato`:
+
+```json
+{
+  "id": 1, "codigo": "SC-PRP-CHA-01", "codigo_ref": "REG. CHARLA", "nombre": "Charla diaria de 5 minutos",
+  "departamento": "PRP", "carpeta_id": 1, "ola": 1, "captura": ["F", "Fi", "Fo"],
+  "frecuencia": "DIARIA", "hora_limite": "09:00",
+  "llena": "Supervisor", "firma": "1° cada asistente · 2° supervisor",
+  "valida": "Prevencionista", "evidencia": "1 foto grupal",
+  "estado": "PUBLICADO",
+  "versiones": [
+    { "version": 1, "fecha": "2026-11-10T09:00:00Z", "autor": "Santi Consultores", "campos": [ /* Campo[] */ ] }
+  ]
+}
+```
+
+Objeto `Campo` (la configuración de cada versión se guarda tal cual, por ejemplo en un `JSONField` de PostgreSQL, así un formato nuevo no necesita migraciones):
+
+```json
+{
+  "id": "verificacion", "etiqueta": "Verificación del equipo", "tipo": "sna", "obligatorio": true,
+  "ayuda": "Ítem ★ en NO: el equipo queda fuera de servicio.",
+  "items": ["Guarda de protección instalada", "Cable sin cortes"],
+  "criticos": ["Guarda de protección instalada"],
+  "no_exige_evidencia": true
+}
+```
+
+| Propiedad | Aplica a | Significado |
+|---|---|---|
+| `opciones` | `lista`, `checklist` | Opciones a elegir |
+| `items`, `criticos`, `no_exige_evidencia` | `sna` | Preguntas, preguntas críticas y regla de evidencia si alguna es No |
+| `min`, `max` | `numero` | Rango permitido |
+| `min_fotos` | `foto`, `escaneo` | Mínimo de fotos o de documentos escaneados |
+| `columnas`, `min_filas`, `precargar_nomina` | `tabla` | Columnas (sin tablas anidadas), mínimo de filas y si se carga la nómina |
+
+| Método y ruta | Cuerpo | Respuesta | Errores |
+|---|---|---|---|
+| `GET /api/formatos/` | — | `Formato[]` con todas sus versiones | — |
+| `POST /api/formatos/` | ficha técnica* | `Formato` en `SIN_CONFIGURAR` (201) | 400 código inválido o repetido |
+| `PATCH /api/formatos/{id}/` | ficha técnica* | `Formato` | 400, 404 |
+| `POST /api/formatos/{id}/versiones/` | `{ "campos": Campo[], "autor": "Admin Santi" }` | `Formato` con la versión N+1. Si estaba `SIN_CONFIGURAR`, pasa a `BORRADOR`; si estaba publicado, **sigue publicado** | 400 configuración inválida |
+| `POST /api/formatos/{id}/estado/` | `{ "estado": "PUBLICADO" }` | `Formato` | 400 si se publica sin versiones |
+
+\* Ficha técnica: `codigo`, `codigo_ref` (opcional: código interno del formato original, por ejemplo `CL-HER-05`), `nombre`, `departamento`, `carpeta_id`, `ola`, `captura`, `frecuencia`, `hora_limite`, `llena`, `firma`, `valida`, `evidencia`. Cualquier otro campo que llegue (por ejemplo `estado` o `versiones`) se **ignora**.
+
+Validaciones de una versión (iguales a `src/utils/constructor.ts`): al menos un campo; cada campo con etiqueta; `id` de campo únicos; `lista` y `checklist` con opciones; `sna` con al menos un ítem; `tabla` con columnas; `min` ≤ `max`.
+
+### 5.5 Registros (formatos llenados)
+
+**`POST /api/registros/`**
+
+```json
+{
+  "formato_id": 6, "codigo": "SC-OPE-RDA-01", "version": 1,
+  "empresa_id": 1, "servicio_id": 1, "usuario_id": 3,
+  "valores": {
+    "actividades": "Montaje de pilares eje A",
+    "avance": 40,
+    "incidentes": "No",
+    "fotos": ["data:image/jpeg;base64,..."],
+    "firma_supervisor": "data:image/png;base64,...",
+    "verificacion": { "Guarda de protección instalada": "NO" },
+    "verificacion__obs": "Guarda suelta, se retira el equipo",
+    "verificacion__fotos": ["data:image/jpeg;base64,..."]
+  },
+  "automaticos": {
+    "fecha": "2026-11-15", "hora": "08:12", "usuario": "Supervisor Andinos",
+    "dispositivo": "Móvil · es-CL", "version_formato": 1, "gps": "-33.45694, -70.64827"
+  }
+}
+```
+
+Forma de `valores` por tipo de campo:
+
+| Tipo | Valor |
+|---|---|
+| `texto`, `texto_largo`, `fecha`, `hora`, `lista` | texto (`""` si está vacío) |
+| `numero` | número o `null` |
+| `trabajador` | id del trabajador como texto (`"5"`) |
+| `checklist` | arreglo de opciones marcadas |
+| `sna` | objeto `{ "ítem": "SI" \| "NO" \| "NA" }`; si hay `NO` y la regla está activa, además `<id>__obs` (texto) y `<id>__fotos` (arreglo) |
+| `foto` | arreglo de imágenes en base64 (`data:image/...`) |
+| `adjunto` | arreglo de nombres de archivo |
+| `escaneo` | arreglo: un PDF por escaneo (`data:application/pdf;base64,...`, generado en el navegador con todas las páginas) y/o nombres de PDF ya escaneados |
+| `firma` | imagen PNG en base64 o `null` |
+| `tabla` | arreglo de filas `{ "<id columna>": valor }` |
+
+Respuesta `201`: el `Registro` con `id` y `estado: "ENVIADO"`. El backend además crea el documento en la carpeta del formato.
+Errores: `400` si el formato no está publicado, si la versión no existe o si faltan datos (`{"detail": "El registro tiene campos incompletos"}`).
+
+> En una versión siguiente del contrato, las fotos y firmas deberían subirse como archivos (`multipart/form-data` o almacenamiento S3) y el registro guardar solo la URL. Mientras tanto se aceptan en base64.
+
+**`GET /api/registros/`** → `Registro[]` de la empresa del usuario.
+
+**`POST /api/registros/{id}/validacion/`** → `{ "estado": "APROBADO" | "RECHAZADO", "motivo": "texto" }` → `Registro`.
+`400 { "detail": "Indica el motivo del rechazo" }` si se rechaza sin motivo. Solo roles validadores (sección 4).
+
+---
+
+## 6. Cómo verificar que se cumple
+
+1. **Frontend:** `cd frontend && npm test` · `src/api/httpApi.test.ts` comprueba rutas, métodos, traducción de campos, renovación de token y errores.
+2. **Backend:** `cd backend && python manage.py test usuarios operacion` · `operacion/tests.py` prueba cada endpoint de las secciones 5.2 a 5.5 con las formas de este documento.
+3. **De punta a punta (29-11-2026):** frontend con `VITE_USE_MOCK=false` contra Django + PostgreSQL, recorrido en Chrome automatizado (Playwright). Resultado: 15 de 15 flujos correctos (ver `docs/pruebas/evidencias/integracion_frontend_backend.txt`).
+
+## 7. Historial del contrato
+
+| Versión | Fecha | Cambio |
+|---|---|---|
+| 1.0 | 15-11-2026 | Primera versión: autenticación, clientes, nómina, carpetas, documentos, formatos con versiones y registros con validación. |
+| 1.1 | 29-11-2026 | Reunión con la clienta: subida de documentos escaneados, observaciones con fecha "actualizar hasta", campo `escaneo` y `codigo_ref` en formatos. |
+| 1.2 | 29-11-2026 | RF_01 login con RUT de empresa y bloqueo 5/15 min; RF_04 crear/editar/desactivar usuarios; RF_05 carpetas por empresa (crear, renombrar, eliminar vacía) y filtros; RF_06 carga masiva con validación por archivo. |
+| 2.0 | 29-11-2026 | Contrato implementado en el backend (repositorio SantiApp-final) y verificado de punta a punta. Autenticación JWT con `/auth/yo/`, renovación y clave inicial `1234` con cambio obligatorio; nombres de campos de Django en empresas y usuarios (traducidos por el adaptador); roles de la pauta; app `operacion` con carpetas, documentos, formatos, registros, servicios y nómina; carga masiva en multipart. |
