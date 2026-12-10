@@ -123,3 +123,13 @@ Para explicar al equipo (Joseph, Francisco y Gonzalo)
   Frontend:  176 pruebas correctas.
   Integración real (navegador + frontend + backend): 18 de 18 flujos.
   Evidencias en docs/pruebas/evidencias/.
+
+==== 10-12-2026: RF_07, RF_12 y RF_13 ====
+RF_07  /api/requisitos/ (catálogo por mandante, estado FALTA/VENCIDO/POR_VENCER/VIGENTE) y /api/alertas/.
+       Pantalla "Requisitos y alertas" (admin, prevencionista y revisor; solo administradores definen).
+RF_12  Tabla operacion_bitacora: solo inserción; trigger de PostgreSQL impide UPDATE y DELETE.
+       Registra ingresos, fallos, bloqueos, escaneos, cargas, descargas, observaciones, registros,
+       validaciones, requisitos y tareas. Pantalla "Bitácora" (admin, super admin y revisor).
+RF_13  /api/tareas-programadas/ y /api/calendario/ (diaria, semanal o única; cumplida/pendiente/atrasada).
+       Pantalla "Calendario" semanal (programan admin y prevencionista).
+Pruebas: backend 188 OK; frontend 181 OK.

@@ -1,6 +1,9 @@
 import type { ApiService } from '../types'
 import { ApiError, datosDeFormato } from '../types'
-import type { Carpeta, Documento, Empresa, EmpresaInput, Formato, Registro, Usuario, UsuarioInput } from '../../types'
+import type {
+  Alerta, Carpeta, Documento, Empresa, EmpresaInput, EntradaBitacora, EventoCalendario, Formato, Registro, Requisito, TareaProgramada, Usuario,
+  UsuarioInput,
+} from '../../types'
 import {
   puedeAccederEmpresa, puedeCargarDocumentos, puedeGestionarCarpetas, puedeGestionarUsuarios, puedeObservar, rolesAsignables,
 } from '../../auth/permissions'
@@ -37,6 +40,45 @@ export function crearMockApi(retardoMs = 250): ApiService {
   const documentos: Documento[] = documentosIniciales()
   let formatos: Formato[] = formatosIniciales()
   let registros: Registro[] = []
+
+  // RF_07, RF_12 y RF_13 (datos de la demo sin backend)
+  const usuarioActual = () => usuarios.find((u) => u.id === sesionActual) ?? usuarios[0]
+  const hoyIso = () => new Date().toISOString().slice(0, 10)
+  const sumarDias = (iso: string, n: number) => {
+    const d = new Date(iso + 'T12:00:00Z')
+    d.setUTCDate(d.getUTCDate() + n)
+    return d.toISOString().slice(0, 10)
+  }
+  const lunes = (() => { const d = new Date(); const dia = (d.getDay() + 6) % 7; return sumarDias(d.toISOString().slice(0, 10), -dia) })()
+  const empresaDeServicio = (id: number) => serviciosIniciales.find((s) => s.id === id)?.empresa_id ?? -1
+  const ocurreEl = (t: TareaProgramada, dia: string) => {
+    if (dia < t.fecha_inicio || (t.fecha_fin && dia > t.fecha_fin)) return false
+    if (t.frecuencia === 'UNICA') return dia === t.fecha_inicio
+    if (t.frecuencia === 'SEMANAL') return new Date(dia + 'T12:00:00Z').getUTCDay() === new Date(t.fecha_inicio + 'T12:00:00Z').getUTCDay()
+    return true
+  }
+  const requisitos: Omit<Requisito, 'estado' | 'documento_id' | 'fecha_vencimiento'>[] = [
+    ['Certificado F30 de antecedentes laborales', 'F30'], ['Póliza de seguro de accidentes (Ley 16.744)', 'Seguro'],
+    ['Reglamento interno de orden, higiene y seguridad', 'RIOHS'],
+  ].map(([nombre, tipo], i) => ({ id: i + 1, empresa_id: 1, mandante: 'Minera Andina Demo', nombre, tipo_documento: tipo, dias_aviso: 30, activo: true }))
+  function conEstado(r: Omit<Requisito, 'estado' | 'documento_id' | 'fecha_vencimiento'>): Requisito {
+    const docs = documentos.filter((d) => d.empresa_id === r.empresa_id && (d.tipo ?? '').toLowerCase() === r.tipo_documento.toLowerCase())
+    const d = docs.sort((a, b) => (b.fecha_vencimiento ?? '9999').localeCompare(a.fecha_vencimiento ?? '9999'))[0]
+    const hoy = hoyIso()
+    const estado = !d ? 'FALTA' : !d.fecha_vencimiento ? 'VIGENTE' : d.fecha_vencimiento < hoy ? 'VENCIDO'
+      : d.fecha_vencimiento <= sumarDias(hoy, r.dias_aviso) ? 'POR_VENCER' : 'VIGENTE'
+    return { ...r, estado, documento_id: d?.id ?? null, fecha_vencimiento: d?.fecha_vencimiento ?? null }
+  }
+  const bitacora: EntradaBitacora[] = []
+  function auditar(accion: string, objeto: string, detalle: string, empresaId: number | null) {
+    const u = usuarios.find((x) => x.id === sesionActual)
+    bitacora.push({ id: bitacora.length + 1, fecha: new Date().toISOString(), empresa_id: empresaId, usuario: u?.nombre ?? 'anónimo',
+      rol: u?.rol ?? '', accion, objeto, objeto_id: '', detalle })
+  }
+  const tareas: TareaProgramada[] = formatos.filter((f) => f.estado === 'PUBLICADO').slice(0, 3).map((f, i) => ({
+    id: i + 1, servicio_id: serviciosIniciales[0].id, servicio: serviciosIniciales[0].nombre, formato_id: f.id, codigo: f.codigo,
+    formato: f.nombre, frecuencia: 'DIARIA', fecha_inicio: lunes, fecha_fin: null, hora: f.hora_limite ?? '09:00', responsable: 'SUPERVISOR',
+  }))
 
   const esperar = <T>(valor: T): Promise<T> =>
     new Promise((resolve) => setTimeout(() => resolve(structuredClone(valor)), retardoMs))
@@ -371,7 +413,95 @@ export function crearMockApi(retardoMs = 250): ApiService {
       if (estado === 'RECHAZADO' && !motivo?.trim()) throw new ApiError('Indica el motivo del rechazo', 400)
       const actualizado: Registro = { ...r, estado }
       registros = registros.map((x) => (x.id === id ? actualizado : x))
+      auditar(estado, 'registro', motivo ?? '', r.empresa_id)
       return esperar(actualizado)
+    },
+
+    // RF_07: requisitos por mandante y alertas
+    async listarRequisitos() {
+      const u = usuarioActual()
+      return esperar(requisitos.filter((r) => r.activo && puedeAccederEmpresa(u, r.empresa_id)).map(conEstado))
+    },
+    async crearRequisito(datos) {
+      const u = usuarioActual()
+      if (u.rol !== 'SUPER_ADMIN' && u.rol !== 'ADMIN_CLIENTE') throw new ApiError('Tu rol no puede definir requisitos', 403)
+      if (!puedeAccederEmpresa(u, datos.empresa_id)) throw new ApiError('No tienes acceso a esa empresa', 403)
+      if (!datos.mandante.trim() || !datos.nombre.trim() || !datos.tipo_documento.trim()) throw new ApiError('Indica mandante, nombre y tipo de documento', 400)
+      if (!(datos.dias_aviso >= 1 && datos.dias_aviso <= 365)) throw new ApiError('Los días de aviso deben estar entre 1 y 365', 400)
+      const r = { ...datos, id: Math.max(0, ...requisitos.map((x) => x.id)) + 1, activo: true }
+      requisitos.push(r)
+      auditar('CREAR', 'requisito', r.nombre, r.empresa_id)
+      return esperar(conEstado(r))
+    },
+    async desactivarRequisito(id) {
+      const r = requisitos.find((x) => x.id === id)
+      if (!r) throw new ApiError('Requisito no encontrado', 404)
+      r.activo = false
+      auditar('DESACTIVAR', 'requisito', r.nombre, r.empresa_id)
+      return esperar(undefined)
+    },
+    async listarAlertas() {
+      const u = usuarioActual()
+      const hoy = hoyIso()
+      const limite = sumarDias(hoy, 30)
+      const alertas: Alerta[] = []
+      for (const d of documentos) {
+        if (!puedeAccederEmpresa(u, d.empresa_id) || !d.fecha_vencimiento || d.fecha_vencimiento > limite) continue
+        const vencido = d.fecha_vencimiento < hoy
+        alertas.push({ tipo: vencido ? 'VENCIDO' : 'POR_VENCER', empresa_id: d.empresa_id, documento_id: d.id, titulo: d.nombre,
+          fecha: d.fecha_vencimiento, detalle: vencido ? 'Documento vencido' : 'Documento por vencer' })
+      }
+      for (const r of requisitos.filter((x) => x.activo && puedeAccederEmpresa(u, x.empresa_id)).map(conEstado)) {
+        if (r.estado === 'FALTA') alertas.push({ tipo: 'FALTA', empresa_id: r.empresa_id, documento_id: null, titulo: r.nombre, fecha: null, detalle: `Exigido por ${r.mandante}; sin documento` })
+      }
+      const orden = { VENCIDO: 0, FALTA: 1, OBSERVACION: 2, POR_VENCER: 3 }
+      return esperar(alertas.sort((a, b) => orden[a.tipo] - orden[b.tipo] || (a.fecha ?? '').localeCompare(b.fecha ?? '')))
+    },
+    // RF_12
+    async listarBitacora() {
+      const u = usuarioActual()
+      if (!['SUPER_ADMIN', 'ADMIN_CLIENTE', 'REVISOR'].includes(u.rol)) throw new ApiError('Tu rol no puede consultar la bitácora', 403)
+      return esperar(bitacora.filter((b) => u.rol === 'SUPER_ADMIN' || b.empresa_id === u.empresa_id).slice().reverse())
+    },
+    // RF_13
+    async listarTareasProgramadas() {
+      const u = usuarioActual()
+      return esperar(tareas.filter((t) => puedeAccederEmpresa(u, empresaDeServicio(t.servicio_id))))
+    },
+    async programarTarea(datos) {
+      const u = usuarioActual()
+      if (!['SUPER_ADMIN', 'ADMIN_CLIENTE', 'PREVENCIONISTA'].includes(u.rol)) throw new ApiError('Tu rol no puede programar tareas', 403)
+      const servicio = serviciosIniciales.find((x) => x.id === datos.servicio_id)
+      if (!servicio || !puedeAccederEmpresa(u, servicio.empresa_id)) throw new ApiError('Elige un servicio de tu empresa', 400)
+      const f = formatos.find((x) => x.id === datos.formato_id && x.estado === 'PUBLICADO')
+      if (!f) throw new ApiError('Elige un formato publicado', 400)
+      if (!datos.fecha_inicio) throw new ApiError('Indica la fecha de inicio', 400)
+      if (datos.fecha_fin && datos.fecha_fin < datos.fecha_inicio) throw new ApiError('La fecha de término es anterior al inicio', 400)
+      if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(datos.hora)) throw new ApiError('Hora no válida (HH:MM)', 400)
+      const t: TareaProgramada = { ...datos, fecha_fin: datos.fecha_fin ?? null, id: Math.max(0, ...tareas.map((x) => x.id)) + 1,
+        servicio: servicio.nombre, codigo: f.codigo, formato: f.nombre }
+      tareas.push(t)
+      auditar('PROGRAMAR', 'tarea', `${f.codigo} en ${servicio.nombre}`, servicio.empresa_id)
+      return esperar(t)
+    },
+    async eliminarTareaProgramada(id) {
+      const i = tareas.findIndex((x) => x.id === id)
+      if (i < 0) throw new ApiError('Tarea no encontrada', 404)
+      tareas.splice(i, 1)
+      return esperar(undefined)
+    },
+    async calendario(desde, hasta) {
+      const u = usuarioActual()
+      const hoy = hoyIso()
+      const eventos: EventoCalendario[] = []
+      for (let dia = desde; dia <= hasta; dia = sumarDias(dia, 1)) {
+        for (const t of tareas.filter((x) => puedeAccederEmpresa(u, empresaDeServicio(x.servicio_id)))) {
+          if (!ocurreEl(t, dia)) continue
+          const hecho = registros.some((r) => r.formato_id === t.formato_id && r.servicio_id === t.servicio_id && r.automaticos.fecha === dia)
+          eventos.push({ ...t, tarea_id: t.id, fecha: dia, estado: hecho ? 'CUMPLIDA' : dia < hoy ? 'ATRASADA' : 'PENDIENTE' })
+        }
+      }
+      return esperar(eventos)
     },
   }
 }

@@ -66,12 +66,12 @@ describe('RF_01 · Autenticación de usuarios', () => {
 
 describe('RF_02 · Control de acceso por roles', () => {
   const casos: [string, string[]][] = [
-    ['admin@santi.cl', ['Cumplimiento', 'Formatos', 'Registros', 'Clientes', 'Usuarios', 'Documentos']],
-    ['admin@andinos.cl', ['Cumplimiento', 'Formatos', 'Registros', 'Usuarios', 'Documentos']],
-    ['supervisor@andinos.cl', ['Tareas del día', 'Cumplimiento', 'Registros', 'Documentos']],
-    ['prevencion@andinos.cl', ['Tareas del día', 'Cumplimiento', 'Registros', 'Documentos']],
+    ['admin@santi.cl', ['Cumplimiento', 'Formatos', 'Registros', 'Clientes', 'Usuarios', 'Documentos', 'Requisitos y alertas', 'Calendario', 'Bitácora']],
+    ['admin@andinos.cl', ['Cumplimiento', 'Formatos', 'Registros', 'Usuarios', 'Documentos', 'Requisitos y alertas', 'Calendario', 'Bitácora']],
+    ['supervisor@andinos.cl', ['Tareas del día', 'Cumplimiento', 'Registros', 'Documentos', 'Calendario']],
+    ['prevencion@andinos.cl', ['Tareas del día', 'Cumplimiento', 'Registros', 'Documentos', 'Requisitos y alertas', 'Calendario']],
     ['trabajador@andinos.cl', ['Documentos']],
-    ['revisor@andinos.cl', ['Cumplimiento', 'Documentos']],
+    ['revisor@andinos.cl', ['Cumplimiento', 'Documentos', 'Requisitos y alertas', 'Bitácora']],
   ]
   it.each(casos)('CP-02-01 El menú de %s muestra solo las secciones de su rol', async (correo, esperado) => {
     renderApp()

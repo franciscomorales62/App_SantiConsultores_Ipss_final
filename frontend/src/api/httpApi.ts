@@ -3,6 +3,7 @@ import { ApiError } from './types'
 import type {
   Carpeta, Documento, DocumentoInput, Empresa, EmpresaInput, Formato, Registro, ResumenCarga, Rol, Servicio, Sesion,
   Trabajador, Usuario, UsuarioInput,
+  Alerta, EntradaBitacora, EventoCalendario, Requisito, TareaProgramada,
 } from '../types'
 import { formatearRut } from '../utils/rut'
 
@@ -257,6 +258,15 @@ export function crearHttpApi(baseUrl: string, almacen: AlmacenTokens | (() => st
 
     crearRegistro: (datos) => post<Registro>('/registros/', datos),
     listarRegistros: () => pedir<Registro[]>('/registros/'),
+    listarRequisitos: () => pedir<Requisito[]>('/requisitos/'),
+    crearRequisito: (datos) => post<Requisito>('/requisitos/', datos),
+    desactivarRequisito: (id) => pedir<void>(`/requisitos/${id}/`, { method: 'DELETE' }),
+    listarAlertas: () => pedir<Alerta[]>('/alertas/'),
+    listarBitacora: () => pedir<EntradaBitacora[]>('/bitacora/'),
+    listarTareasProgramadas: () => pedir<TareaProgramada[]>('/tareas-programadas/'),
+    programarTarea: (datos) => post<TareaProgramada>('/tareas-programadas/', datos),
+    eliminarTareaProgramada: (id) => pedir<void>(`/tareas-programadas/${id}/`, { method: 'DELETE' }),
+    calendario: (desde, hasta) => pedir<EventoCalendario[]>(`/calendario/?desde=${desde}&hasta=${hasta}`),
     validarRegistro: (id, estado, motivo) => post<Registro>(`/registros/${id}/validacion/`, { estado, motivo }),
   }
 }

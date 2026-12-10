@@ -125,3 +125,61 @@ class Observacion(models.Model):
 
     class Meta:
         ordering = ('fecha', 'id')
+
+
+class Requisito(models.Model):
+    """RF_07: documento que exige un mandante a la empresa (catálogo de requisitos)."""
+    empresa = models.ForeignKey(Empresa, on_delete=models.PROTECT, related_name='requisitos')
+    mandante = models.CharField(max_length=180)
+    nombre = models.CharField(max_length=180)
+    tipo_documento = models.CharField(max_length=100)
+    dias_aviso = models.PositiveSmallIntegerField(default=30)
+    activo = models.BooleanField(default=True)
+
+    class Meta:
+        ordering = ('mandante', 'nombre', 'id')
+        constraints = [models.UniqueConstraint(fields=('empresa', 'mandante', 'tipo_documento'), name='requisito_unico')]
+
+
+class TareaProgramada(models.Model):
+    """RF_13: calendarización de un formato en un servicio (faena)."""
+    class Frecuencia(models.TextChoices):
+        UNICA = 'UNICA'
+        DIARIA = 'DIARIA'
+        SEMANAL = 'SEMANAL'
+
+    servicio = models.ForeignKey(Servicio, on_delete=models.PROTECT, related_name='tareas')
+    formato = models.ForeignKey(Formato, on_delete=models.PROTECT, related_name='tareas')
+    frecuencia = models.CharField(max_length=7, choices=Frecuencia.choices)
+    fecha_inicio = models.DateField()
+    fecha_fin = models.DateField(null=True, blank=True)
+    hora = models.CharField(max_length=5, default='09:00')
+    responsable = models.CharField(max_length=20, default='SUPERVISOR')
+
+    class Meta:
+        ordering = ('fecha_inicio', 'hora', 'id')
+
+
+class Bitacora(models.Model):
+    """RF_12: registro de auditoría inmodificable (solo inserción; PostgreSQL bloquea UPDATE y DELETE)."""
+    fecha = models.DateTimeField(auto_now_add=True)
+    empresa = models.ForeignKey(Empresa, on_delete=models.PROTECT, null=True, blank=True)
+    usuario = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, blank=True)
+    usuario_nombre = models.CharField(max_length=180)
+    rol = models.CharField(max_length=20, blank=True, default='')
+    accion = models.CharField(max_length=40)
+    objeto = models.CharField(max_length=60)
+    objeto_id = models.CharField(max_length=40, blank=True, default='')
+    detalle = models.TextField(blank=True, default='')
+    ip = models.GenericIPAddressField(null=True, blank=True)
+
+    class Meta:
+        ordering = ('-fecha', '-id')
+
+    def save(self, *args, **kwargs):
+        if self.pk:
+            raise ValueError('La bitácora no se modifica')
+        super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise ValueError('La bitácora no se elimina')

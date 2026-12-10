@@ -136,3 +136,15 @@ urlpatterns += [ruta_empresa('api/auth/yo/', YoView.as_view(), name='yo')]
 from usuarios.acceso_correo import CambiarEmpresaView
 
 urlpatterns += [ruta_empresa('api/auth/cambiar-empresa/', CambiarEmpresaView.as_view(), name='cambiar-empresa')]
+
+from operacion import api_ea3 as ea3
+
+urlpatterns += [
+    ruta_empresa('api/requisitos/', ea3.RequisitosView.as_view(), name='requisitos'),
+    ruta_empresa('api/requisitos/<int:pk>/', ea3.RequisitoDetalleView.as_view(), name='requisito'),
+    ruta_empresa('api/alertas/', ea3.AlertasView.as_view(), name='alertas'),
+    ruta_empresa('api/bitacora/', ea3.BitacoraView.as_view(), name='bitacora'),
+    ruta_empresa('api/tareas-programadas/', ea3.TareasProgramadasView.as_view(), name='tareas-programadas'),
+    ruta_empresa('api/tareas-programadas/<int:pk>/', ea3.TareaProgramadaDetalleView.as_view(), name='tarea-programada'),
+    ruta_empresa('api/calendario/', ea3.CalendarioView.as_view(), name='calendario'),
+]

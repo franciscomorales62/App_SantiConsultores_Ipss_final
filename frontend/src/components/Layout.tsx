@@ -12,6 +12,9 @@ const MENU: { seccion: Seccion; ruta: string; texto: string }[] = [
   { seccion: 'empresas', ruta: '/empresas', texto: 'Clientes' },
   { seccion: 'usuarios', ruta: '/usuarios', texto: 'Usuarios' },
   { seccion: 'documentos', ruta: '/documentos', texto: 'Documentos' },
+  { seccion: 'requisitos', ruta: '/requisitos', texto: 'Requisitos y alertas' },
+  { seccion: 'calendario', ruta: '/calendario', texto: 'Calendario' },
+  { seccion: 'bitacora', ruta: '/bitacora', texto: 'Bitácora' },
 ]
 
 export function Layout() {

@@ -52,5 +52,26 @@ class Command(BaseCommand):
             cuerpo = str(20000000 + i)
             TrabajadorNomina.objects.get_or_create(empresa=servicio.empresa, rut=f'{cuerpo}-{calcular_dv(cuerpo)}',
                                                    defaults={'servicio': servicio, 'nombre': t['nombre'], 'cargo': t['cargo']})
+        # RF_07 y RF_13: requisitos por mandante y calendario de la primera faena de cada empresa.
+        from datetime import date, timedelta
+        from operacion.models import Requisito, TareaProgramada
+        for empresa in empresas:
+            s = Servicio.objects.filter(empresa=empresa).first()
+            mandante = (s.mandante if s and s.mandante else 'Mandante Demo')
+            for nombre, tipo in (('Certificado F30 de antecedentes laborales', 'F30'),
+                                 ('Certificado F30-1 de cumplimiento laboral', 'F30-1'),
+                                 ('Póliza de seguro de accidentes (Ley 16.744)', 'Seguro'),
+                                 ('Reglamento interno de orden, higiene y seguridad', 'RIOHS')):
+                Requisito.objects.get_or_create(empresa=empresa, mandante=mandante, tipo_documento=tipo,
+                                                defaults={'nombre': nombre, 'dias_aviso': 30})
+            if s is None:
+                continue
+            lunes = date.today() - timedelta(days=date.today().weekday())
+            for codigo, frecuencia, hora in (('SC-PRP-CHA-01', 'DIARIA', '08:30'), ('SC-PRP-AST-01', 'DIARIA', '09:00'), ('SC-RRHH-ASI-01', 'DIARIA', '08:00'), ('SC-PRP-EPP-01', 'SEMANAL', '11:00')):
+                formato = Formato.objects.filter(codigo=codigo).first() or \
+                    Formato.objects.filter(estado=Formato.Estado.PUBLICADO).first()
+                if formato and formato.estado == Formato.Estado.PUBLICADO:
+                    TareaProgramada.objects.get_or_create(servicio=s, formato=formato, frecuencia=frecuencia,
+                                                          defaults={'fecha_inicio': lunes, 'hora': hora})
         self.stdout.write(f'Formatos: {Formato.objects.count()} · servicios: {Servicio.objects.count()} · '
                           f'nómina: {TrabajadorNomina.objects.count()}')

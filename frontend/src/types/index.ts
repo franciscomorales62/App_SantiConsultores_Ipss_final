@@ -292,3 +292,68 @@ export interface Sesion {
   refresh?: string
   usuario: Usuario
 }
+
+// RF_07: requisitos por mandante y alertas
+export type EstadoRequisito = 'FALTA' | 'VENCIDO' | 'POR_VENCER' | 'VIGENTE'
+export interface Requisito {
+  id: number
+  empresa_id: number
+  mandante: string
+  nombre: string
+  tipo_documento: string
+  dias_aviso: number
+  activo: boolean
+  estado: EstadoRequisito
+  documento_id: number | null
+  fecha_vencimiento: string | null
+}
+export interface RequisitoInput {
+  empresa_id: number
+  mandante: string
+  nombre: string
+  tipo_documento: string
+  dias_aviso: number
+}
+export interface Alerta {
+  tipo: 'VENCIDO' | 'FALTA' | 'OBSERVACION' | 'POR_VENCER'
+  empresa_id: number
+  documento_id: number | null
+  titulo: string
+  fecha: string | null
+  detalle: string
+}
+
+// RF_12: bitácora de auditoría
+export interface EntradaBitacora {
+  id: number
+  fecha: string
+  empresa_id: number | null
+  usuario: string
+  rol: string
+  accion: string
+  objeto: string
+  objeto_id: string
+  detalle: string
+}
+
+// RF_13: calendario de faena
+export type FrecuenciaTarea = 'UNICA' | 'DIARIA' | 'SEMANAL'
+export interface TareaProgramada {
+  id: number
+  servicio_id: number
+  servicio: string
+  formato_id: number
+  codigo: string
+  formato: string
+  frecuencia: FrecuenciaTarea
+  fecha_inicio: string
+  fecha_fin: string | null
+  hora: string
+  responsable: 'SUPERVISOR' | 'PREVENCIONISTA'
+}
+export type TareaProgramadaInput = Pick<TareaProgramada, 'servicio_id' | 'formato_id' | 'frecuencia' | 'fecha_inicio' | 'hora' | 'responsable'> & { fecha_fin?: string | null }
+export interface EventoCalendario extends TareaProgramada {
+  tarea_id: number
+  fecha: string
+  estado: 'PENDIENTE' | 'CUMPLIDA' | 'ATRASADA'
+}

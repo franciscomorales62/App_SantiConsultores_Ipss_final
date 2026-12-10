@@ -838,3 +838,18 @@ p.vacia { margin: 0.3rem 0 0.8rem 1.6rem; font-size: 0.82rem; color: var(--suave
 .recorte-auto { font-size: 0.72rem; padding: 0.2rem 0.6rem; border-radius: 999px; border: 1.5px solid #111; background: #fff; cursor: pointer; }
 .recorte-auto.activo { background: #087aab; color: #fff; }
 .recorte-auto:disabled { opacity: 0.55; cursor: default; }
+
+/* RF_07 alertas y RF_13 calendario */
+.lista-alertas { list-style: none; padding: 0; display: grid; gap: 0.5rem; margin-bottom: 1.25rem; }
+.alerta { display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap; padding: 0.7rem 1rem; }
+.alerta small { color: var(--suave); }
+.alerta-vencido, .alerta-falta, .alerta-observacion { border-left: 4px solid var(--rojo); }
+.alerta-por_vencer { border-left: 4px solid var(--amarillo); }
+.calendario-nav { align-items: center; }
+.calendario { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 0.6rem; margin-bottom: 1.5rem; }
+.calendario .dia { padding: 0.75rem; min-height: 140px; }
+.calendario .dia.hoy { outline: 2px solid var(--marca); }
+.calendario h3 { margin: 0 0 0.5rem; font-size: 0.95rem; }
+.calendario ul { list-style: none; padding: 0; margin: 0; display: grid; gap: 0.45rem; }
+.calendario li { display: grid; gap: 0.15rem; font-size: 0.82rem; }
+.calendario li small { color: var(--suave); }

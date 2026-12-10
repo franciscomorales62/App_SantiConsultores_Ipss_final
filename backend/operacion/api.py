@@ -42,6 +42,11 @@ CODIGO_ROL = {
 }
 
 
+def _auditar(*args, **kwargs):
+    from .api_ea3 import auditar
+    auditar(*args, **kwargs)
+
+
 def error(mensaje, codigo=400):
     exc = ValidationError if codigo == 400 else PermissionDenied if codigo == 403 else NotFound
     raise exc({'detail': mensaje} if codigo == 400 else mensaje)
@@ -314,6 +319,7 @@ class DocumentosView(APIView):
                 obligatorio=bool(d.get('obligatorio', True)), origen=Documento.Origen.ESCANEO)
         except ValueError as e:
             error(str(e))
+        _auditar(request, 'ESCANEAR', 'documento', documento.id, documento.nombre, empresa)
         return Response(documento_json(documento), status=201)
 
 
@@ -355,6 +361,7 @@ class CargaMasivaView(APIView):
                 rechazados.append({'archivo': nombre, 'motivo': motivo_de(getattr(e, 'detail', str(e)))})
         if not guardados:
             error(f'Ningún archivo es válido: {rechazados[0]["motivo"]}')
+        _auditar(request, 'CARGA_MASIVA', 'documento', '', f'{len(guardados)} guardados, {len(rechazados)} rechazados', empresa)
         return Response({'recibidos': len(archivos), 'guardados': guardados, 'rechazados': rechazados})
 
 
@@ -372,6 +379,7 @@ class ObservacionesView(APIView):
             error('Escribe la observación')
         Observacion.objects.create(documento=documento, autor=request.user, rol=CODIGO_ROL[rol_actual(request.user)],
                                    texto=texto, actualizar_hasta=fecha_o_nada(request.data.get('actualizar_hasta')))
+        _auditar(request, 'OBSERVAR', 'documento', documento.id, texto, documento.carpeta.departamento.empresa)
         return Response(documento_json(Documento.objects.get(pk=pk)), status=201)
 
 
@@ -382,6 +390,7 @@ class DescargaView(APIView):
         documento = documentos_visibles(request.user).filter(pk=pk).first()
         if documento is None:
             raise NotFound('Documento no encontrado')
+        _auditar(request, 'DESCARGAR', 'documento', documento.id, documento.nombre, documento.carpeta.departamento.empresa)
         return descargar_documento(documento)
 
 
@@ -542,6 +551,7 @@ class RegistrosView(APIView):
             registro = Registro.objects.create(formato=formato, version=version.version, empresa=empresa,
                                                servicio=servicio, usuario=usuario, valores=valores,
                                                automaticos=automaticos, documento=documento)
+        _auditar(request, 'ENVIAR', 'registro', registro.id, formato.codigo, empresa)
         return Response(registro_json(registro), status=201)
 
 
@@ -563,4 +573,5 @@ class ValidacionRegistroView(APIView):
         registro.estado, registro.motivo = estado, motivo
         registro.validado_por, registro.fecha_validacion = request.user, timezone.now()
         registro.save(update_fields=['estado', 'motivo', 'validado_por', 'fecha_validacion'])
+        _auditar(request, estado, 'registro', registro.id, motivo, registro.empresa)
         return Response(registro_json(registro))

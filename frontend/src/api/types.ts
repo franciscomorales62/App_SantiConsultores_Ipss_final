@@ -2,6 +2,7 @@ import type {
   ArchivoCarga, CargaMasivaInput, CarpetaInput, ResumenCarga, UsuarioInput,
   Campo, Carpeta, Documento, DocumentoInput, Empresa, EmpresaInput, EstadoFormato, EstadoRegistro, Formato, Registro,
   ObservacionInput, OpcionEmpresa, RegistroInput, Servicio, Sesion, Trabajador, Usuario,
+  Alerta, EntradaBitacora, EventoCalendario, Requisito, RequisitoInput, TareaProgramada, TareaProgramadaInput,
 } from '../types'
 
 /** Datos editables de un formato (la configuración de campos va aparte, como versión). */
@@ -72,6 +73,19 @@ export interface ApiService {
   crearRegistro(datos: RegistroInput): Promise<Registro>
   listarRegistros(usuario: Usuario): Promise<Registro[]>
   validarRegistro(id: number, estado: Exclude<EstadoRegistro, 'ENVIADO'>, motivo?: string): Promise<Registro>
+
+  // RF_07: requisitos por mandante y alertas de vencimiento
+  listarRequisitos(): Promise<Requisito[]>
+  crearRequisito(datos: RequisitoInput): Promise<Requisito>
+  desactivarRequisito(id: number): Promise<void>
+  listarAlertas(): Promise<Alerta[]>
+  // RF_12: bitácora de auditoría (solo lectura)
+  listarBitacora(): Promise<EntradaBitacora[]>
+  // RF_13: calendario de faena
+  listarTareasProgramadas(): Promise<TareaProgramada[]>
+  programarTarea(datos: TareaProgramadaInput): Promise<TareaProgramada>
+  eliminarTareaProgramada(id: number): Promise<void>
+  calendario(desde: string, hasta: string): Promise<EventoCalendario[]>
 }
 
 export class ApiError extends Error {

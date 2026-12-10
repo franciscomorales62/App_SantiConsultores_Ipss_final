@@ -18,6 +18,10 @@ import { Registros } from './pages/Registros'
 import { Tareas } from './pages/Tareas'
 import { Usuarios } from './pages/Usuarios'
 
+import { Requisitos } from './pages/Requisitos'
+import { Calendario } from './pages/Calendario'
+import { Bitacora } from './pages/Bitacora'
+
 export function AppRoutes() {
   return (
     <Routes>
@@ -35,6 +39,9 @@ export function AppRoutes() {
         <Route path="/empresas" element={<RutaProtegida seccion="empresas"><Empresas /></RutaProtegida>} />
         <Route path="/usuarios" element={<RutaProtegida seccion="usuarios"><Usuarios /></RutaProtegida>} />
         <Route path="/documentos" element={<RutaProtegida seccion="documentos"><Documentos /></RutaProtegida>} />
+        <Route path="/requisitos" element={<RutaProtegida seccion="requisitos"><Requisitos /></RutaProtegida>} />
+        <Route path="/calendario" element={<RutaProtegida seccion="calendario"><Calendario /></RutaProtegida>} />
+        <Route path="/bitacora" element={<RutaProtegida seccion="bitacora"><Bitacora /></RutaProtegida>} />
         <Route path="/sin-permiso" element={<section><h1>Sin permiso</h1><p>Tu rol no tiene acceso a esta sección.</p><Link to="/login">Volver</Link></section>} />
       </Route>
       <Route path="*" element={<Navigate to="/login" replace />} />

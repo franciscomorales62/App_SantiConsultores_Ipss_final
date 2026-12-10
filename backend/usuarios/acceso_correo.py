@@ -145,13 +145,16 @@ class AccesoCorreoSerializer(TokenObtainPairSerializer):
                 intentos.save(update_fields=['fallidos', 'bloqueado_hasta'])
 
         if bloqueo_confirmado:
+            _bitacora_acceso(usuario, 'BLOQUEO', self.context.get('request'))
             raise AuthenticationFailed({
                 'detail': 'Cuenta bloqueada temporalmente.',
                 'codigo': 'cuenta_bloqueada',
             })
 
         if tokens is None:
+            _bitacora_acceso(usuario, 'BLOQUEO' if bloqueo_confirmado else 'INGRESO_FALLIDO', self.context.get('request'))
             raise AuthenticationFailed(MENSAJE)
+        _bitacora_acceso(usuario, 'INGRESO', self.context.get('request'))
         # Cuentas de la misma persona (mismo correo y misma contraseña): podrá cambiar de empresa sin reingresar.
         correo = correo_normalizado(attrs.get('email'))
         ids = [usuario.pk]
@@ -179,3 +182,17 @@ class CambiarEmpresaView(APIView):
 
 class AccesoCorreoView(TokenObtainPairView):
     serializer_class = AccesoCorreoSerializer
+
+
+def _bitacora_acceso(usuario, accion, request=None):
+    """RF_12: registra ingresos, fallos y bloqueos en la bitácora inmodificable."""
+    from operacion.models import Bitacora
+    from operacion.api import CODIGO_ROL
+    from usuarios.permisos_empresa import empresa_usuario, rol_de
+    try:
+        Bitacora.objects.create(
+            empresa=empresa_usuario(usuario), usuario=usuario,
+            usuario_nombre=usuario.get_full_name().strip() or usuario.username, rol=CODIGO_ROL.get(rol_de(usuario), ''), accion=accion, objeto='sesion',
+            objeto_id=str(usuario.pk), ip=request.META.get('REMOTE_ADDR') if request else None)
+    except Exception:  # pragma: no cover
+        pass

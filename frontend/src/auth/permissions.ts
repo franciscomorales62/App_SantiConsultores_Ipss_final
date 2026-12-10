@@ -1,7 +1,7 @@
 // Matriz de permisos por rol (RF_02), según la pauta SC-PAU-APP-01, sección 4.
 import type { Rol, Usuario } from '../types'
 
-export type Seccion = 'tareas' | 'dashboard' | 'formatos' | 'registros' | 'empresas' | 'usuarios' | 'documentos'
+export type Seccion = 'tareas' | 'dashboard' | 'formatos' | 'registros' | 'empresas' | 'usuarios' | 'documentos' | 'requisitos' | 'calendario' | 'bitacora'
 
 export const NOMBRE_ROL: Record<Rol, string> = {
   SUPER_ADMIN: 'Super administrador',
@@ -13,12 +13,12 @@ export const NOMBRE_ROL: Record<Rol, string> = {
 }
 
 export const PERMISOS: Record<Rol, Seccion[]> = {
-  SUPER_ADMIN: ['dashboard', 'formatos', 'registros', 'empresas', 'usuarios', 'documentos'],
-  ADMIN_CLIENTE: ['dashboard', 'formatos', 'registros', 'usuarios', 'documentos'],
-  SUPERVISOR: ['tareas', 'dashboard', 'registros', 'documentos'],
-  PREVENCIONISTA: ['tareas', 'dashboard', 'registros', 'documentos'],
+  SUPER_ADMIN: ['dashboard', 'formatos', 'registros', 'empresas', 'usuarios', 'documentos', 'requisitos', 'calendario', 'bitacora'],
+  ADMIN_CLIENTE: ['dashboard', 'formatos', 'registros', 'usuarios', 'documentos', 'requisitos', 'calendario', 'bitacora'],
+  SUPERVISOR: ['tareas', 'dashboard', 'registros', 'documentos', 'calendario'],
+  PREVENCIONISTA: ['tareas', 'dashboard', 'registros', 'documentos', 'requisitos', 'calendario'],
   TRABAJADOR: ['documentos'],
-  REVISOR: ['dashboard', 'documentos'],
+  REVISOR: ['dashboard', 'documentos', 'requisitos', 'bitacora'],
 }
 
 export function puedeVer(rol: Rol, seccion: Seccion): boolean {
@@ -69,4 +69,14 @@ export function rolesAsignables(rol: Rol): Rol[] {
   if (rol === 'SUPER_ADMIN') return ['SUPER_ADMIN', 'ADMIN_CLIENTE', 'SUPERVISOR', 'PREVENCIONISTA', 'TRABAJADOR', 'REVISOR']
   if (rol === 'ADMIN_CLIENTE') return ['SUPERVISOR', 'PREVENCIONISTA', 'TRABAJADOR', 'REVISOR']
   return []
+}
+
+/** RF_07: quién define los requisitos que exige cada mandante. */
+export function puedeDefinirRequisitos(rol: Rol): boolean {
+  return rol === 'SUPER_ADMIN' || rol === 'ADMIN_CLIENTE'
+}
+
+/** RF_13: quién programa tareas en el calendario de faena. */
+export function puedeProgramarTareas(rol: Rol): boolean {
+  return rol === 'SUPER_ADMIN' || rol === 'ADMIN_CLIENTE' || rol === 'PREVENCIONISTA'
 }
