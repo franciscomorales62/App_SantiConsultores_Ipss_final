@@ -391,7 +391,35 @@ class DescargaView(APIView):
         if documento is None:
             raise NotFound('Documento no encontrado')
         _auditar(request, 'DESCARGAR', 'documento', documento.id, documento.nombre, documento.carpeta.departamento.empresa)
+        registro = Registro.objects.filter(documento=documento).first()
+        if registro is not None and not documento.archivo:
+            return respuesta_pdf(registro)
         return descargar_documento(documento)
+
+
+def respuesta_pdf(registro):
+    from django.http import HttpResponse
+    from .pdf_registro import generar_pdf, nombre_archivo
+    resp = HttpResponse(generar_pdf(registro), content_type='application/pdf')
+    resp['Content-Disposition'] = f'attachment; filename="{nombre_archivo(registro)}"'
+    resp['Cache-Control'] = 'no-store'
+    resp['X-Content-Type-Options'] = 'nosniff'
+    return resp
+
+
+class RegistroPdfView(APIView):
+    """Respaldo descargable de un registro (fotos, firmas, trazabilidad y huella SHA-256)."""
+    permission_classes = (IsAuthenticated,)
+
+    def get(self, request, pk):
+        if puede(request.user, TRABAJADOR):
+            error('Tu rol no puede descargar registros', 403)
+        registro = Registro.objects.filter(pk=pk, empresa__in=empresas_visibles(request.user)).select_related(
+            'formato', 'empresa', 'servicio', 'usuario', 'validado_por').first()
+        if registro is None:
+            raise NotFound('Registro no encontrado')
+        _auditar(request, 'DESCARGAR_PDF', 'registro', registro.id, registro.formato.codigo, registro.empresa)
+        return respuesta_pdf(registro)
 
 
 # ---------------------------------------------------------------------------

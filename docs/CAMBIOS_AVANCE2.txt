@@ -133,3 +133,12 @@ RF_12  Tabla operacion_bitacora: solo inserción; trigger de PostgreSQL impide U
 RF_13  /api/tareas-programadas/ y /api/calendario/ (diaria, semanal o única; cumplida/pendiente/atrasada).
        Pantalla "Calendario" semanal (programan admin y prevencionista).
 Pruebas: backend 188 OK; frontend 181 OK.
+
+==== 11-12-2026: observaciones de la reunión con la clienta (10-12) ====
+- Respaldo PDF de cada registro (GET /api/registros/<id>/pdf/ y descarga del documento del registro):
+  ficha (empresa, faena, mandante, fecha del servidor, autor, validación), respuestas, asistentes con firma,
+  fotos, firmas y huella SHA-256. Pensado para entregar a PDI, Sernageomin u otras autoridades. Queda en bitácora.
+- Nuevo formato SC-PRP-BLO-01 "Permiso de bloqueo y etiquetado (LOTO)" (candado por trabajador, energía cero,
+  ningún candado cortado por terceros, foto del punto de bloqueo, firmas del operador y supervisor).
+- Zona horaria America/Santiago e idioma es-cl en el backend.
+Pruebas: backend 191 OK; frontend 181 OK.

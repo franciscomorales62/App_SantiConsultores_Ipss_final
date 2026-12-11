@@ -168,3 +168,66 @@ class CalendarioTests(Base):
         self.assertEqual(self.client.delete(f'/api/tareas-programadas/{tid}/').status_code, 204)
         self.assertFalse(TareaProgramada.objects.exists())
         self.assertTrue(Bitacora.objects.filter(objeto='tarea', accion='ELIMINAR').exists())
+
+
+def _png():
+    import base64
+    import io
+    from PIL import Image
+    b = io.BytesIO()
+    Image.new('RGBA', (40, 20), (11, 118, 168, 255)).save(b, 'PNG')
+    return 'data:image/png;base64,' + base64.b64encode(b.getvalue()).decode()
+
+
+PNG = _png()
+
+
+class PdfRegistroTests(Base):
+    """Respaldo en PDF pedido por la clienta (reunión 10-12-2026) para entregar a las autoridades."""
+
+    def crear_registro(self):
+        formato = Formato.objects.get(codigo='SC-PRP-CHA-01')
+        servicio = Servicio.objects.filter(empresa=self.empresa).first()
+        trabajador = servicio.trabajadores.first() if hasattr(servicio, 'trabajadores') else None
+        dep, _ = Departamento.objects.get_or_create(empresa=self.empresa, codigo='PREVENCION')
+        carpeta, _ = Carpeta.objects.get_or_create(departamento=dep, nombre='Charlas')
+        documento = Documento.objects.create(carpeta=carpeta, nombre='Charla', tipo='Registro', fecha_documento=date.today(),
+                                             origen=Documento.Origen.FORMATO)
+        valores = {'tema': 'Uso de EPP', 'riesgos': 'Golpes <y> caídas', 'medidas': 'Zona segura',
+                   'asistentes': [{'trabajador': str(trabajador.pk) if trabajador else 'Juan', 'firma': PNG}],
+                   'foto': [PNG, 'data:image/png;base64,roto'], 'firma_supervisor': PNG}
+        return Registro.objects.create(formato=formato, version=formato.versiones.order_by('-version').first().version,
+                                       empresa=self.empresa, servicio=servicio, usuario=self.cuentas['Supervisor'],
+                                       valores=valores, automaticos={}, documento=documento)
+
+    def test_descarga_pdf_del_registro_y_queda_en_bitacora(self):
+        r = self.crear_registro()
+        self.como('Prevencionista')
+        resp = self.client.get(f'/api/registros/{r.pk}/pdf/')
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp['Content-Type'], 'application/pdf')
+        self.assertTrue(resp.content.startswith(b'%PDF'))
+        self.assertIn('SC-PRP-CHA-01', resp['Content-Disposition'])
+        self.assertTrue(Bitacora.objects.filter(accion='DESCARGAR_PDF', objeto_id=str(r.pk)).exists())
+        # El documento del registro en su carpeta también se descarga como PDF.
+        resp = self.client.get(f'/api/documentos/{r.documento_id}/descargar/')
+        self.assertEqual(resp.status_code, 200)
+        self.assertTrue(resp.content.startswith(b'%PDF'))
+
+    def test_permisos_y_aislamiento(self):
+        r = self.crear_registro()
+        self.como('Trabajador')
+        self.assertEqual(self.client.get(f'/api/registros/{r.pk}/pdf/').status_code, 403)
+        self.como('admin')
+        self.assertEqual(self.client.get(f'/api/registros/{r.pk}/pdf/').status_code, 200)
+        r.empresa = self.otra
+        r.save()
+        self.como('Prevencionista')
+        self.assertEqual(self.client.get(f'/api/registros/{r.pk}/pdf/').status_code, 404)
+
+    def test_huella_cambia_si_cambian_los_datos(self):
+        from .pdf_registro import huella
+        r = self.crear_registro()
+        antes = huella(r)
+        r.valores['tema'] = 'Otro'
+        self.assertNotEqual(antes, huella(r))

@@ -69,6 +69,15 @@ export function Registros() {
                   </div>
                 )
               )}
+              {usuario.rol !== 'TRABAJADOR' && (
+                <div className="acciones">
+                  <button className="btn btn-sec btn-chico" aria-label={`Descargar PDF del registro ${r.id}`}
+                    onClick={() => api.descargarArchivo(`/api/registros/${r.id}/pdf/`, `${r.codigo}_folio${String(r.id).padStart(6, '0')}.pdf`)
+                      .catch((e) => setErrorAccion((e as Error).message))}>
+                    ⬇ Descargar PDF
+                  </button>
+                </div>
+              )}
             </li>
           )
         })}

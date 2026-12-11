@@ -146,5 +146,6 @@ urlpatterns += [
     ruta_empresa('api/bitacora/', ea3.BitacoraView.as_view(), name='bitacora'),
     ruta_empresa('api/tareas-programadas/', ea3.TareasProgramadasView.as_view(), name='tareas-programadas'),
     ruta_empresa('api/tareas-programadas/<int:pk>/', ea3.TareaProgramadaDetalleView.as_view(), name='tarea-programada'),
+    ruta_empresa('api/registros/<int:pk>/pdf/', __import__('operacion.api', fromlist=['x']).RegistroPdfView.as_view(), name='registro-pdf'),
     ruta_empresa('api/calendario/', ea3.CalendarioView.as_view(), name='calendario'),
 ]

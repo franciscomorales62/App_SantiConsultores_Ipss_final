@@ -1305,6 +1305,135 @@
    "evidencia": "",
    "estado": "SIN_CONFIGURAR",
    "versiones": []
+  },
+  {
+   "id": 25,
+   "codigo": "SC-PRP-BLO-01",
+   "codigo_ref": "LOTO",
+   "nombre": "Permiso de bloqueo y etiquetado (LOTO)",
+   "departamento": "PRP",
+   "carpeta_id": 2,
+   "ola": 1,
+   "captura": [
+    "F",
+    "Fi",
+    "Fo"
+   ],
+   "frecuencia": "POR_EVENTO",
+   "hora_limite": null,
+   "llena": "Supervisor",
+   "firma": "Cada trabajador · operador · supervisor",
+   "valida": "Prevencionista",
+   "evidencia": "Foto del punto de bloqueo con los candados",
+   "estado": "PUBLICADO",
+   "versiones": [
+    {
+     "version": 1,
+     "fecha": "2026-12-11T09:00:00Z",
+     "autor": "Santi Consultores",
+     "campos": [
+      {
+       "id": "equipo",
+       "etiqueta": "Equipo o sistema a intervenir",
+       "tipo": "texto",
+       "obligatorio": true
+      },
+      {
+       "id": "ubicacion",
+       "etiqueta": "Área / ubicación",
+       "tipo": "texto",
+       "obligatorio": true
+      },
+      {
+       "id": "energias",
+       "etiqueta": "Energías peligrosas presentes",
+       "tipo": "checklist",
+       "obligatorio": true,
+       "opciones": [
+        "Eléctrica",
+        "Mecánica (rotación, inercia)",
+        "Hidráulica",
+        "Neumática",
+        "Térmica",
+        "Química",
+        "Gravitacional"
+       ]
+      },
+      {
+       "id": "candados",
+       "etiqueta": "Candados instalados (uno por trabajador)",
+       "tipo": "tabla",
+       "obligatorio": true,
+       "min_filas": 1,
+       "columnas": [
+        {
+         "id": "trabajador",
+         "etiqueta": "Trabajador",
+         "tipo": "trabajador",
+         "obligatorio": true
+        },
+        {
+         "id": "candado",
+         "etiqueta": "N.º de candado / tarjeta",
+         "tipo": "texto",
+         "obligatorio": true
+        },
+        {
+         "id": "firma",
+         "etiqueta": "Firma",
+         "tipo": "firma",
+         "obligatorio": true
+        }
+       ]
+      },
+      {
+       "id": "verificacion",
+       "etiqueta": "Verificación antes de ingresar",
+       "tipo": "sna",
+       "obligatorio": true,
+       "ayuda": "Si alguna respuesta es NO, nadie ingresa al área.",
+       "items": [
+        "El operador detuvo el equipo y fue avisado de la intervención",
+        "Cada trabajador instaló su propio candado y tarjeta",
+        "Energía cero verificada con intento de partida",
+        "Cada dueño conserva la llave de su candado",
+        "Ningún candado fue cortado ni retirado por terceros"
+       ]
+      },
+      {
+       "id": "foto",
+       "etiqueta": "Foto del punto de bloqueo con los candados",
+       "tipo": "foto",
+       "obligatorio": true,
+       "min_fotos": 1
+      },
+      {
+       "id": "hora_retiro",
+       "etiqueta": "Hora de retiro de los bloqueos",
+       "tipo": "hora",
+       "obligatorio": false
+      },
+      {
+       "id": "retiro",
+       "etiqueta": "Retiro: confirmación de que todo el personal salió del área",
+       "tipo": "texto_largo",
+       "obligatorio": false
+      },
+      {
+       "id": "firma_operador",
+       "etiqueta": "Firma del operador del equipo",
+       "tipo": "firma",
+       "obligatorio": true
+      },
+      {
+       "id": "firma_supervisor",
+       "etiqueta": "Firma del supervisor",
+       "tipo": "firma",
+       "obligatorio": true
+      }
+     ]
+    }
+   ]
   }
  ]
 }

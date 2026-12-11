@@ -217,7 +217,7 @@ class FormatosTests(Base):
         self.assertEqual((r.data['nombre'], r.data['estado']), ('Inspección', 'SIN_CONFIGURAR'))
         self.como('Supervisor')
         self.assertEqual(self.client.post('/api/formatos/', self.ficha, format='json').status_code, 403)
-        self.assertEqual(len(self.client.get('/api/formatos/').data), 24)
+        self.assertEqual(len(self.client.get('/api/formatos/').data), 25)
 
 
 class RegistrosTests(Base):
