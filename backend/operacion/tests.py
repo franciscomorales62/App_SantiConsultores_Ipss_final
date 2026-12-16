@@ -10,11 +10,27 @@ from rest_framework.test import APITestCase
 
 from usuarios.models import Documento, Empresa, VinculoEmpresa
 
-from .models import Formato, Registro
-from .reglas import errores_configuracion, validar_registro
+from .models import Bitacora, Formato, Registro, Servicio, TrabajadorNomina
+from .reglas import error_firma, errores_configuracion, validar_registro
 
 PNG = 'data:image/png;base64,' + base64.b64encode(b'\x89PNG\r\n\x1a\n' + b'\x00' * 40).decode()
 PDF = 'data:application/pdf;base64,' + base64.b64encode(b'%PDF-1.4\nficticio\n%%EOF').decode()
+
+
+def lienzo(tinta=True, fondo=(0, 0, 0, 0), formato='PNG', tamano=(520, 160)):
+    """Imagen como la que exporta el canvas de firma: transparente y, si hay tinta, con un trazo."""
+    import io
+    from PIL import Image, ImageDraw
+    img = Image.new('RGBA', tamano, fondo)
+    if tinta:
+        ImageDraw.Draw(img).line((20, 120, 140, 30, 260, 110, 400, 40), fill=(4, 50, 74, 255), width=3)
+    b = io.BytesIO()
+    (img.convert('RGB') if formato == 'JPEG' else img).save(b, formato)
+    tipo = 'jpeg' if formato == 'JPEG' else 'png'
+    return f'data:image/{tipo};base64,' + base64.b64encode(b.getvalue()).decode()
+
+
+FIRMA = lienzo()
 
 
 class Base(APITestCase):
@@ -72,6 +88,27 @@ class ReglasTests(APITestCase):
         e = validar_registro(campos, {'n': 150, 'f': [PNG], 't': [{'x': ''}]})
         self.assertEqual(e, {'n': 'Máximo 100', 'f': 'Se requieren al menos 2 fotos', 't.0.x': 'Campo obligatorio'})
         self.assertEqual(validar_registro(campos, {'n': 'abc', 'f': [PNG, PNG], 't': []})['n'], 'Debe ser un número')
+
+    def test_firma_dibujada_valida_y_rechazos(self):
+        """RF_10 (firma en canvas): un lienzo sin trazo también es un PNG, por eso se mira la tinta."""
+        self.assertIsNone(error_firma(FIRMA))
+        self.assertIn('en blanco', error_firma(lienzo(tinta=False)))
+        self.assertIn('en blanco', error_firma(lienzo(tinta=False, fondo=(255, 255, 255, 255))))
+        self.assertIn('PNG', error_firma(lienzo(formato='JPEG')))
+        self.assertIn('PNG', error_firma('Juan Pérez'))
+        self.assertIn('dañada', error_firma(PNG))
+        self.assertIn('dañada', error_firma('data:image/png;base64,FIRMA'))
+        self.assertIn('PNG', error_firma(lienzo(tamano=(4000, 10))))
+        campos = [{'id': 'f', 'etiqueta': 'Firma', 'tipo': 'firma', 'obligatorio': False}]
+        self.assertEqual(validar_registro(campos, {'f': ''}), {})  # opcional y vacía: válida
+        self.assertIn('en blanco', validar_registro(campos, {'f': lienzo(tinta=False)})['f'])
+
+    def test_trabajador_repetido_en_la_lista_de_asistentes(self):
+        campos = [{'id': 'a', 'etiqueta': 'A', 'tipo': 'tabla', 'obligatorio': True, 'columnas': [
+            {'id': 'trabajador', 'etiqueta': 'T', 'tipo': 'trabajador', 'obligatorio': True},
+            {'id': 'firma', 'etiqueta': 'F', 'tipo': 'firma', 'obligatorio': True}]}]
+        filas = [{'trabajador': '1', 'firma': FIRMA}, {'trabajador': '2', 'firma': FIRMA}, {'trabajador': 1, 'firma': FIRMA}]
+        self.assertEqual(validar_registro(campos, {'a': filas}), {'a.2.trabajador': 'Este trabajador ya está en la lista'})
 
 
 class ServiciosYNominaTests(Base):
@@ -191,7 +228,7 @@ class FormatosTests(Base):
              'valida': 'Prevencionista', 'evidencia': '', 'estado': 'PUBLICADO'}
 
     def test_crear_versionar_publicar_sin_programar(self):
-        self.como('Administrador del cliente')
+        self.como('admin')
         r = self.client.post('/api/formatos/', self.ficha, format='json')
         self.assertEqual(r.status_code, 201, r.data)
         self.assertEqual(r.data['estado'], 'SIN_CONFIGURAR')  # el estado que llega se ignora
@@ -207,7 +244,7 @@ class FormatosTests(Base):
         self.assertEqual(r.data['versiones'][0]['campos'], campos)  # la versión 1 no cambia
 
     def test_validaciones_y_permisos(self):
-        self.como('Administrador del cliente')
+        self.como('admin')
         self.assertEqual(self.client.post('/api/formatos/', {**self.ficha, 'codigo': 'MAL'}, format='json').status_code, 400)
         self.assertEqual(self.client.post('/api/formatos/', {**self.ficha, 'codigo': 'SC-PRP-CHA-01'}, format='json').status_code, 400)
         fid = Formato.objects.get(codigo='SC-PRP-INS-01').pk
@@ -219,11 +256,23 @@ class FormatosTests(Base):
         self.assertEqual(self.client.post('/api/formatos/', self.ficha, format='json').status_code, 403)
         self.assertEqual(len(self.client.get('/api/formatos/').data), 25)
 
+    def test_admin_del_cliente_no_modifica_formatos_comunes(self):
+        """RNF_02: los formatos los usan todas las empresas; un cliente no puede editarlos, versionarlos ni retirarlos."""
+        formato = Formato.objects.get(codigo='SC-PRP-CHA-01')
+        self.como('Administrador del cliente')
+        self.assertEqual(self.client.post('/api/formatos/', self.ficha, format='json').status_code, 403)
+        self.assertEqual(self.client.patch(f'/api/formatos/{formato.pk}/', {'nombre': 'X'}, format='json').status_code, 403)
+        self.assertEqual(self.client.post(f'/api/formatos/{formato.pk}/versiones/', {'campos': [
+            {'id': 'a', 'etiqueta': 'A', 'tipo': 'texto'}]}, format='json').status_code, 403)
+        self.assertEqual(self.client.post(f'/api/formatos/{formato.pk}/estado/', {'estado': 'RETIRADO'}).status_code, 403)
+        formato.refresh_from_db()
+        self.assertEqual((formato.nombre, formato.estado), ('Charla diaria de 5 minutos', 'PUBLICADO'))
+
 
 class RegistrosTests(Base):
     def valores(self):
         return {'actividades': 'Montaje eje A', 'avance': 40, 'dotacion': 8, 'incidentes': 'No', 'fotos': [PNG, PNG],
-                'firma_supervisor': PNG}
+                'firma_supervisor': FIRMA}
 
     def enviar(self, valores, rol='Supervisor', empresa=None):
         self.como(rol)
@@ -260,3 +309,77 @@ class RegistrosTests(Base):
         self.assertEqual((r.data['estado'], r.data['motivo']), ('RECHAZADO', 'Fotos borrosas'))
         self.como('admin')
         self.assertEqual(len(self.client.get('/api/registros/').data), 1)
+
+    def test_firma_en_blanco_no_se_acepta(self):
+        r = self.enviar({**self.valores(), 'firma_supervisor': lienzo(tinta=False)})
+        self.assertEqual(r.status_code, 400)
+        self.assertIn('en blanco', r.data['errores']['firma_supervisor'])
+        self.assertFalse(Registro.objects.exists())
+
+    def test_validacion_es_unica(self):
+        rid = self.enviar(self.valores()).data['id']
+        url = f'/api/registros/{rid}/validacion/'
+        self.como('Prevencionista')
+        self.assertEqual(self.client.post(url, {'estado': 'APROBADO'}).status_code, 200)
+        r = self.client.post(url, {'estado': 'RECHAZADO', 'motivo': 'Cambio de opinión'})
+        self.assertEqual(r.status_code, 409)
+        self.assertEqual(Registro.objects.get(pk=rid).estado, 'APROBADO')
+
+    def test_trabajador_no_recibe_datos_de_toda_la_empresa(self):
+        """RF_02 CA3: el menú oculta estas secciones y la API tampoco las entrega."""
+        self.enviar(self.valores())
+        self.como('Trabajador')
+        for url in ('/api/registros/', '/api/requisitos/', '/api/alertas/', '/api/calendario/', '/api/tareas-programadas/'):
+            self.assertEqual(self.client.get(url).status_code, 403, url)
+        self.assertEqual(self.client.get('/api/trabajadores/').data, [])
+        self.como('Supervisor')
+        self.assertEqual(len(self.client.get('/api/registros/').data), 1)
+        self.assertTrue(self.client.get('/api/trabajadores/').data)
+
+    def test_huella_se_registra_al_enviar_y_detecta_alteraciones(self):
+        """RNF_03: la huella guardada al enviar no cambia; si alguien altera los datos en la base, la verificación falla."""
+        r = self.enviar(self.valores())
+        rid, registrada = r.data['id'], r.data['hash_sha256']
+        self.assertEqual(len(registrada), 64)
+        self.como('Prevencionista')
+        v = self.client.get(f'/api/registros/{rid}/verificar/').data
+        self.assertEqual((v['integro'], v['hash_registrado'], v['hash_actual']), (True, registrada, registrada))
+        Registro.objects.filter(pk=rid).update(valores={**self.valores(), 'avance': 95})
+        v = self.client.get(f'/api/registros/{rid}/verificar/').data
+        self.assertFalse(v['integro'])
+        self.assertEqual(v['hash_registrado'], registrada)
+        self.assertTrue(Bitacora.objects.filter(accion='VERIFICAR', objeto_id=str(rid)).exists())
+        self.como('Trabajador')
+        self.assertEqual(self.client.get(f'/api/registros/{rid}/verificar/').status_code, 403)
+
+
+class NominaEnRegistrosTests(Base):
+    """RNF_02: un registro solo puede nombrar trabajadores de la nómina de su empresa."""
+
+    def setUp(self):
+        super().setUp()
+        self.propio = TrabajadorNomina.objects.filter(empresa=self.empresa).first()
+        servicio = Servicio.objects.create(empresa=self.otra, nombre='Faena ajena', fecha_inicio='2026-12-01')
+        self.ajeno = TrabajadorNomina.objects.create(empresa=self.otra, servicio=servicio, nombre='Persona Ajena',
+                                                     rut='9999999-9', cargo='Soldador')
+
+    def charla(self, *ids):
+        self.como('Supervisor')
+        formato = Formato.objects.get(codigo='SC-PRP-CHA-01')
+        return self.client.post('/api/registros/', {
+            'formato_id': formato.pk, 'version': 1, 'empresa_id': self.empresa.pk, 'servicio_id': None,
+            'valores': {'tema': 'Uso de EPP', 'asistentes': [{'trabajador': str(i), 'firma': FIRMA} for i in ids],
+                        'foto': [PNG], 'firma_supervisor': FIRMA},
+            'automaticos': {},
+        }, format='json')
+
+    def test_trabajador_de_otra_empresa_se_rechaza(self):
+        r = self.charla(self.ajeno.pk)
+        self.assertEqual(r.status_code, 400)
+        self.assertEqual(r.data['errores'], {'asistentes.0.trabajador': 'El trabajador no pertenece a la nómina de la empresa'})
+        self.assertEqual(self.charla('no-es-id').status_code, 400)
+
+    def test_trabajador_repetido_se_rechaza_y_la_nomina_propia_se_acepta(self):
+        r = self.charla(self.propio.pk, self.propio.pk)
+        self.assertEqual(r.data['errores'], {'asistentes.1.trabajador': 'Este trabajador ya está en la lista'})
+        self.assertEqual(self.charla(self.propio.pk).status_code, 201)

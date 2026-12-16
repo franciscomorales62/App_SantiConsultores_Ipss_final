@@ -2,9 +2,18 @@
 
 El servidor vuelve a validar todo: no confía en la validación del navegador.
 """
+import base64
+import binascii
+import io
 import re
 
 PATRON_CODIGO = re.compile(r'^SC-(PRP|RRHH|OPE|ADM)-[A-Z]{3}-\d{2}$')
+
+# Firma dibujada en canvas (RF_10, alcance vigente): PNG en data URL con trazo real.
+PREFIJO_FIRMA = 'data:image/png;base64,'
+MAX_BYTES_FIRMA = 300 * 1024
+MAX_LADO_FIRMA = 3000
+MIN_PIXELES_TINTA = 30
 
 
 def errores_configuracion(campos):
@@ -45,10 +54,42 @@ def esta_vacio(campo, valor):
     return False
 
 
+def error_firma(valor):
+    """None si `valor` es una firma dibujada válida; si no, el motivo.
+
+    Rechaza lo que no sea PNG, imágenes dañadas o desproporcionadas y el lienzo en blanco
+    (un canvas sin trazo también produce un PNG, por eso se cuentan los píxeles con tinta).
+    """
+    if not isinstance(valor, str) or not valor.startswith(PREFIJO_FIRMA):
+        return 'La firma debe ser una imagen PNG dibujada en pantalla'
+    try:
+        crudo = base64.b64decode(valor[len(PREFIJO_FIRMA):], validate=True)
+    except (binascii.Error, ValueError):
+        return 'La firma está dañada'
+    if len(crudo) > MAX_BYTES_FIRMA:
+        return 'La imagen de la firma es demasiado grande'
+    try:
+        from PIL import Image, ImageChops
+        imagen = Image.open(io.BytesIO(crudo))
+        if imagen.format != 'PNG' or max(imagen.size) > MAX_LADO_FIRMA:
+            return 'La firma debe ser una imagen PNG dibujada en pantalla'
+        rgba = imagen.convert('RGBA')
+    except Exception:  # imagen ilegible
+        return 'La firma está dañada'
+    # Tinta = píxel visible (alfa) y oscuro: el canvas vacío es transparente o blanco.
+    visible = rgba.getchannel('A').point(lambda a: 255 if a > 32 else 0)
+    oscuro = rgba.convert('L').point(lambda v: 255 if v < 200 else 0)
+    if ImageChops.multiply(visible, oscuro).histogram()[255] < MIN_PIXELES_TINTA:
+        return 'La firma está en blanco: dibuja la firma'
+    return None
+
+
 def _validar_simple(campo, valor):
     tipo = campo.get('tipo')
     if campo.get('obligatorio') and esta_vacio(campo, valor):
         return 'Responde todos los ítems' if tipo == 'sna' else 'Falta la firma' if tipo == 'firma' else 'Campo obligatorio'
+    if tipo == 'firma' and not esta_vacio(campo, valor):
+        return error_firma(valor)
     if tipo == 'numero' and valor not in (None, ''):
         try:
             n = float(valor)
@@ -82,10 +123,17 @@ def validar_registro(campos, valores):
             minimo = campo.get('min_filas', 1 if campo.get('obligatorio') else 0) or 0
             if len(filas) < minimo:
                 errores[cid] = 'Agrega al menos una fila' if minimo == 1 else f'Agrega al menos {minimo} filas'
+            vistos = set()
             for i, fila in enumerate(filas):
                 fila = fila if isinstance(fila, dict) else {}
                 for col in campo.get('columnas') or []:
-                    e = _validar_simple(col, fila.get(col.get('id')))
+                    valor_celda = fila.get(col.get('id'))
+                    e = _validar_simple(col, valor_celda)
+                    # Cada trabajador firma una sola vez por tabla (lista de asistentes).
+                    if not e and col.get('tipo') == 'trabajador' and valor_celda not in (None, ''):
+                        if (col.get('id'), str(valor_celda)) in vistos:
+                            e = 'Este trabajador ya está en la lista'
+                        vistos.add((col.get('id'), str(valor_celda)))
                     if e:
                         errores[f'{cid}.{i}.{col.get("id")}'] = e
             continue
@@ -100,3 +148,21 @@ def validar_registro(campos, valores):
             if not isinstance(fotos, list) or not fotos:
                 errores[f'{cid}__fotos'] = 'Hay ítems en NO: agrega una foto de evidencia'
     return errores
+
+
+def trabajadores_del_registro(campos, valores):
+    """Pares (clave de error, valor) de cada campo tipo trabajador con valor, incluidas las celdas de tablas."""
+    valores = valores if isinstance(valores, dict) else {}
+    pares = []
+    for campo in campos:
+        cid = campo.get('id')
+        if campo.get('tipo') == 'tabla':
+            filas = valores.get(cid) if isinstance(valores.get(cid), list) else []
+            for i, fila in enumerate(filas):
+                for col in campo.get('columnas') or []:
+                    v = fila.get(col.get('id')) if isinstance(fila, dict) else None
+                    if col.get('tipo') == 'trabajador' and v not in (None, ''):
+                        pares.append((f'{cid}.{i}.{col.get("id")}', v))
+        elif campo.get('tipo') == 'trabajador' and valores.get(cid) not in (None, ''):
+            pares.append((cid, valores[cid]))
+    return pares

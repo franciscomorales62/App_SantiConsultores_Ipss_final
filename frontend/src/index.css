@@ -471,7 +471,8 @@ textarea:focus { outline: none; background: #fff; border-color: var(--marca); bo
   border: 1.5px dashed var(--noche-300); border-radius: 10px; padding: 0 1rem; height: 84px; transition: background 0.2s, border-color 0.2s;
 }
 .foto-agregar:hover { background: var(--noche-50); border-color: var(--marca); }
-.firma-pad canvas { width: 100%; max-width: 520px; height: 160px; background: #fff; border: 1.5px dashed var(--noche-300); border-radius: 10px; touch-action: none; cursor: crosshair; display: block; margin-bottom: 0.5rem; }
+.firma-pad canvas { width: 100%; max-width: 520px; height: auto; aspect-ratio: 520 / 160; background: #fff; border: 1.5px dashed var(--noche-300); border-radius: 10px; touch-action: none; cursor: crosshair; display: block; margin-bottom: 0.5rem; }
+.firma-pad .ayuda { margin-bottom: 0.5rem; }
 .firma-hecha { display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap; }
 .firma-hecha img { height: 54px; background: #fff; border: 1px solid var(--borde); border-radius: 8px; padding: 0.2rem; animation: pop 0.3s both; }
 .barra-envio { position: sticky; bottom: 0; z-index: 5; display: flex; justify-content: flex-end; align-items: center; gap: 0.75rem; flex-wrap: wrap; margin-top: 1rem; padding: 0.85rem 0; background: linear-gradient(transparent, var(--fondo) 30%); }

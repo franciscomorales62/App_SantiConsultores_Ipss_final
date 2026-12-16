@@ -225,6 +225,25 @@ class PdfRegistroTests(Base):
         self.como('Prevencionista')
         self.assertEqual(self.client.get(f'/api/registros/{r.pk}/pdf/').status_code, 404)
 
+    def test_pdf_no_muestra_trabajadores_de_otra_empresa(self):
+        """RNF_02: aunque un registro traiga el id de un trabajador ajeno, el PDF no revela su nombre ni su RUT."""
+        from reportlab import rl_config
+        from .models import TrabajadorNomina
+        from .pdf_registro import generar_pdf
+        ajeno = TrabajadorNomina.objects.create(
+            empresa=self.otra, servicio=Servicio.objects.create(empresa=self.otra, nombre='Ajena', fecha_inicio=date.today()),
+            nombre='Persona Ajena', rut='9999999-9', cargo='Soldador')
+        r = self.crear_registro()
+        r.valores['asistentes'].append({'trabajador': str(ajeno.pk), 'firma': PNG})
+        r.save()
+        compresion = rl_config.pageCompression
+        rl_config.pageCompression = 0
+        self.addCleanup(setattr, rl_config, 'pageCompression', compresion)
+        contenido = generar_pdf(r)
+        self.assertIn(b'Montajes Ficticios', contenido)  # el texto del PDF sí es legible sin compresión
+        self.assertNotIn(b'Persona Ajena', contenido)
+        self.assertNotIn(b'9999999-9', contenido)
+
     def test_huella_cambia_si_cambian_los_datos(self):
         from .pdf_registro import huella
         r = self.crear_registro()

@@ -1,10 +1,15 @@
 import { useEffect, useRef, useState, type PointerEvent } from 'react'
 
-/** Firma en pantalla (captura Fi). Guarda la firma como imagen PNG en base64. */
+/**
+ * Firma manuscrita en pantalla (captura Fi): la persona dibuja con el dedo o el mouse sobre un canvas
+ * y la firma se guarda como imagen PNG en base64. No se acepta un lienzo sin trazo.
+ */
 export function FirmaPad({ valor, onCambio, etiqueta }: { valor: string | null; onCambio(v: string | null): void; etiqueta: string }) {
   const lienzo = useRef<HTMLCanvasElement>(null)
   const dibujando = useRef(false)
+  const movio = useRef(false)
   const [abierta, setAbierta] = useState(false)
+  const [conTrazo, setConTrazo] = useState(false)
 
   useEffect(() => {
     const c = lienzo.current
@@ -12,18 +17,24 @@ export function FirmaPad({ valor, onCambio, etiqueta }: { valor: string | null; 
     if (!c || !ctx) return
     ctx.lineWidth = 2.2
     ctx.lineCap = 'round'
+    ctx.lineJoin = 'round'
     ctx.strokeStyle = '#04324a'
+    ctx.fillStyle = '#04324a'
   }, [abierta])
 
+  /** Coordenadas del puntero en el sistema del canvas: cada eje con su propia escala (el CSS puede deformarlo). */
   function punto(e: PointerEvent<HTMLCanvasElement>) {
-    const r = e.currentTarget.getBoundingClientRect()
-    const escala = e.currentTarget.width / (r.width || e.currentTarget.width)
-    return [(e.clientX - r.left) * escala, (e.clientY - r.top) * escala] as const
+    const c = e.currentTarget
+    const r = c.getBoundingClientRect()
+    const sx = c.width / (r.width || c.width)
+    const sy = c.height / (r.height || c.height)
+    return [(e.clientX - r.left) * sx, (e.clientY - r.top) * sy] as const
   }
   function inicio(e: PointerEvent<HTMLCanvasElement>) {
     const ctx = e.currentTarget.getContext('2d')
     if (!ctx) return
     dibujando.current = true
+    movio.current = false
     e.currentTarget.setPointerCapture?.(e.pointerId)
     ctx.beginPath()
     ctx.moveTo(...punto(e))
@@ -33,13 +44,35 @@ export function FirmaPad({ valor, onCambio, etiqueta }: { valor: string | null; 
     const ctx = e.currentTarget.getContext('2d')
     ctx?.lineTo(...punto(e))
     ctx?.stroke()
+    movio.current = true
+    setConTrazo(true)
   }
-  function fin() {
+  function fin(e: PointerEvent<HTMLCanvasElement>) {
+    if (!dibujando.current) return
     dibujando.current = false
+    // Un toque sin arrastre deja un punto visible (las iniciales con punto, por ejemplo).
+    if (!movio.current) {
+      const ctx = e.currentTarget.getContext('2d')
+      const [x, y] = punto(e)
+      ctx?.beginPath()
+      ctx?.arc?.(x, y, 1.6, 0, Math.PI * 2)
+      ctx?.fill?.()
+    }
+  }
+  function limpiar() {
+    const c = lienzo.current
+    c?.getContext?.('2d')?.clearRect(0, 0, c.width, c.height)
+    setConTrazo(false)
+  }
+  function cerrar() {
+    setConTrazo(false)
+    setAbierta(false)
   }
   function aceptar() {
-    onCambio(lienzo.current?.toDataURL('image/png') ?? null)
-    setAbierta(false)
+    // Sin trazo no hay firma: un lienzo en blanco no se guarda.
+    if (!conTrazo || !lienzo.current) return
+    onCambio(lienzo.current.toDataURL('image/png'))
+    cerrar()
   }
 
   if (valor) {
@@ -57,11 +90,13 @@ export function FirmaPad({ valor, onCambio, etiqueta }: { valor: string | null; 
     <div className="firma-pad">
       <canvas
         ref={lienzo} width={520} height={160} aria-label={`Área de firma: ${etiqueta}`}
-        onPointerDown={inicio} onPointerMove={mover} onPointerUp={fin} onPointerLeave={fin}
+        onPointerDown={inicio} onPointerMove={mover} onPointerUp={fin} onPointerLeave={fin} onPointerCancel={fin}
       />
+      {!conTrazo && <p className="ayuda">Dibuja la firma con el dedo o el mouse dentro del recuadro.</p>}
       <div className="acciones">
-        <button type="button" className="btn btn-chico" onClick={aceptar}>Aceptar firma</button>
-        <button type="button" className="btn btn-sec btn-chico" onClick={() => setAbierta(false)}>Cancelar</button>
+        <button type="button" className="btn btn-chico" onClick={aceptar} disabled={!conTrazo}>Aceptar firma</button>
+        <button type="button" className="btn btn-sec btn-chico" onClick={limpiar} disabled={!conTrazo}>Limpiar</button>
+        <button type="button" className="btn btn-sec btn-chico" onClick={cerrar}>Cancelar</button>
       </div>
     </div>
   )

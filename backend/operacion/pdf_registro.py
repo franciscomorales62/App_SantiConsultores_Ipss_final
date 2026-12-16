@@ -65,21 +65,20 @@ def _imagen(data_url, ancho_max, alto_max):
     return img
 
 
-def _trabajador(valor, cache):
+def _trabajador(valor, nomina):
+    """Nombre, RUT y cargo desde la nómina de la empresa del registro (nunca de otra empresa: RNF_02)."""
     if not valor:
         return '—'
-    if valor not in cache:
-        t = TrabajadorNomina.objects.filter(pk=valor).first() if str(valor).isdigit() else None
-        cache[valor] = f'{t.nombre} · {t.rut} · {t.cargo}' if t else str(valor)
-    return cache[valor]
+    t = nomina.get(str(valor))
+    return f'{t.nombre} · {t.rut} · {t.cargo}' if t else str(valor)
 
 
-def _celda(campo, valor, cache):
+def _celda(campo, valor, nomina):
     tipo = campo.get('tipo')
     if tipo == 'firma':
         return _imagen(valor, 5 * cm, 1.8 * cm) or Paragraph('Sin firma', CHICO)
     if tipo == 'trabajador':
-        return Paragraph(_txt(_trabajador(valor, cache)), N)
+        return Paragraph(_txt(_trabajador(valor, nomina)), N)
     if tipo in ('foto', 'escaneo'):
         imagenes = [i for i in (_imagen(v, 7.5 * cm, 6 * cm) for v in (valor or [])) if i]
         otros = [v for v in (valor or []) if not (isinstance(v, str) and v.startswith('data:image/'))]
@@ -93,9 +92,20 @@ def _celda(campo, valor, cache):
 
 
 def huella(registro):
-    contenido = json.dumps({'valores': registro.valores, 'automaticos': registro.automaticos}, sort_keys=True,
-                           ensure_ascii=False, default=str)
+    """SHA-256 del contenido del registro: qué formato, de quién, de qué empresa y faena, y todos los valores
+    (firmas dibujadas y fotos incluidas). Se guarda al enviar y se recalcula para verificar (RNF_03)."""
+    contenido = json.dumps({
+        'formato': registro.formato.codigo, 'version': registro.version, 'empresa': registro.empresa_id,
+        'servicio': registro.servicio_id, 'usuario': registro.usuario_id,
+        'valores': registro.valores, 'automaticos': registro.automaticos,
+    }, sort_keys=True, ensure_ascii=False, default=str)
     return hashlib.sha256(contenido.encode()).hexdigest()
+
+
+def verificar(registro):
+    """(íntegro, huella registrada, huella actual). Sin huella registrada no se puede afirmar que esté íntegro."""
+    actual = huella(registro)
+    return bool(registro.hash_sha256) and registro.hash_sha256 == actual, registro.hash_sha256, actual
 
 
 def generar_pdf(registro):
@@ -103,7 +113,7 @@ def generar_pdf(registro):
     version = VersionFormato.objects.filter(formato=registro.formato, version=registro.version).first()
     campos = version.campos if version else []
     formato, empresa, servicio = registro.formato, registro.empresa, registro.servicio
-    cache = {}
+    nomina = {str(t.pk): t for t in TrabajadorNomina.objects.filter(empresa=registro.empresa_id)}
     local = timezone.localtime(registro.creado)
 
     h = []
@@ -143,7 +153,7 @@ def generar_pdf(registro):
             cols = campo.get('columnas') or []
             filas = [[Paragraph(f'<b>{_txt(c.get("etiqueta"))}</b>', N) for c in cols]]
             for fila in (valor or []):
-                filas.append([_celda(c, (fila or {}).get(c.get('id')), cache) for c in cols])
+                filas.append([_celda(c, (fila or {}).get(c.get('id')), nomina) for c in cols])
             if len(filas) == 1:
                 filas.append([Paragraph('—', N)] * len(cols))
             tt = Table(filas, colWidths=[16.5 * cm / max(len(cols), 1)] * len(cols), repeatRows=1)
@@ -151,19 +161,27 @@ def generar_pdf(registro):
                                     ('VALIGN', (0, 0), (-1, -1), 'MIDDLE')]))
             bloque.append(tt)
         else:
-            bloque.append(_celda(campo, valor, cache))
+            bloque.append(_celda(campo, valor, nomina))
         obs, fotos = valores.get(f'{cid}__obs'), valores.get(f'{cid}__fotos')
         if obs:
             bloque.append(Paragraph(f'<i>Observación:</i> {_txt(obs)}', N))
         if fotos:
-            bloque.append(_celda({'tipo': 'foto'}, fotos, cache))
+            bloque.append(_celda({'tipo': 'foto'}, fotos, nomina))
         h.append(KeepTogether(bloque))
 
     h.append(Spacer(1, 14))
+    integro, registrada, actual = verificar(registro)
+    if integro:
+        resultado = 'Verificación: el contenido coincide con la huella registrada al enviar (no fue modificado).'
+    elif not registrada:
+        resultado = f'Verificación: el registro no tiene huella registrada. Huella del contenido actual: {actual}'
+    else:
+        resultado = (f'<b>ATENCIÓN: el contenido actual NO coincide con la huella registrada</b> (huella actual: {actual}). '
+                     'Los datos pudieron ser modificados después del envío.')
     h.append(Paragraph(
-        f'Huella SHA-256 del contenido: {huella(registro)}<br/>Documento generado por SantiApp el '
-        f'{timezone.localtime().strftime("%d-%m-%Y %H:%M")}. La huella permite verificar que los datos no fueron '
-        'modificados después del registro; las acciones sobre este registro constan en la bitácora de auditoría.', CHICO))
+        f'Huella SHA-256 registrada al enviar: {registrada or "—"}<br/>{resultado}<br/>Documento generado por SantiApp el '
+        f'{timezone.localtime().strftime("%d-%m-%Y %H:%M")}. Las acciones sobre este registro constan en la bitácora '
+        'de auditoría.', CHICO))
 
     buf = io.BytesIO()
 
@@ -186,4 +204,4 @@ def nombre_archivo(registro):
     return f'{registro.formato.codigo}_{fecha}_folio{registro.id:06d}.pdf'
 
 
-__all__ = ['generar_pdf', 'nombre_archivo', 'huella', 'datetime']
+__all__ = ['generar_pdf', 'nombre_archivo', 'huella', 'verificar', 'datetime']

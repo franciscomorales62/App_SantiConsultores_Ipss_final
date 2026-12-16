@@ -31,7 +31,7 @@ from .models import (
     A_CODIGO_BACKEND, A_CODIGO_PAUTA, CarpetaBase, Formato, Observacion, Registro, Servicio,
     TrabajadorNomina, VersionFormato,
 )
-from .reglas import PATRON_CODIGO, errores_configuracion, validar_registro
+from .reglas import PATRON_CODIGO, errores_configuracion, trabajadores_del_registro, validar_registro
 
 MAX_ARCHIVOS_LOTE = 50
 
@@ -85,6 +85,12 @@ def puede(usuario, *roles):
     return rol_actual(usuario) in roles
 
 
+def negar_trabajador(usuario, mensaje):
+    """RF_02: el trabajador ve solo lo suyo; la API no le entrega datos de toda la empresa."""
+    if puede(usuario, TRABAJADOR):
+        error(mensaje, 403)
+
+
 # ---------------------------------------------------------------------------
 # Servicios y nómina
 # ---------------------------------------------------------------------------
@@ -111,6 +117,9 @@ class TrabajadoresView(APIView):
     permission_classes = (IsAuthenticated,)
 
     def get(self, request):
+        # La nómina tiene RUT y cargo de todos: el trabajador no la necesita (no llena ni carga documentos).
+        if puede(request.user, TRABAJADOR):
+            return Response([])
         qs = TrabajadorNomina.objects.filter(empresa__in=empresas_visibles(request.user))
         if request.query_params.get('servicio'):
             qs = qs.filter(servicio_id=request.query_params['servicio'])
@@ -407,19 +416,37 @@ def respuesta_pdf(registro):
     return resp
 
 
+def registro_consultable(usuario, pk):
+    if puede(usuario, TRABAJADOR):
+        error('Tu rol no puede descargar registros', 403)
+    registro = Registro.objects.filter(pk=pk, empresa__in=empresas_visibles(usuario)).select_related(
+        'formato', 'empresa', 'servicio', 'usuario', 'validado_por').first()
+    if registro is None:
+        raise NotFound('Registro no encontrado')
+    return registro
+
+
 class RegistroPdfView(APIView):
     """Respaldo descargable de un registro (fotos, firmas, trazabilidad y huella SHA-256)."""
     permission_classes = (IsAuthenticated,)
 
     def get(self, request, pk):
-        if puede(request.user, TRABAJADOR):
-            error('Tu rol no puede descargar registros', 403)
-        registro = Registro.objects.filter(pk=pk, empresa__in=empresas_visibles(request.user)).select_related(
-            'formato', 'empresa', 'servicio', 'usuario', 'validado_por').first()
-        if registro is None:
-            raise NotFound('Registro no encontrado')
+        registro = registro_consultable(request.user, pk)
         _auditar(request, 'DESCARGAR_PDF', 'registro', registro.id, registro.formato.codigo, registro.empresa)
         return respuesta_pdf(registro)
+
+
+class RegistroVerificacionView(APIView):
+    """RNF_03: compara la huella SHA-256 registrada al enviar con la del contenido actual."""
+    permission_classes = (IsAuthenticated,)
+
+    def get(self, request, pk):
+        from .pdf_registro import verificar
+        registro = registro_consultable(request.user, pk)
+        integro, registrada, actual = verificar(registro)
+        _auditar(request, 'VERIFICAR', 'registro', registro.id, 'íntegro' if integro else 'NO coincide', registro.empresa)
+        return Response({'id': registro.id, 'integro': integro, 'hash_registrado': registrada or None,
+                         'hash_actual': actual})
 
 
 # ---------------------------------------------------------------------------
@@ -461,8 +488,12 @@ def aplicar_ficha(formato, datos):
 
 
 def solo_editores(usuario):
-    if not puede(usuario, SUPER_ADMIN, GERENTE):
-        error('Solo los administradores modifican formatos', 403)
+    """Los formatos son comunes a todas las empresas: solo Santi Consultores los modifica (RNF_02).
+
+    Si un administrador del cliente pudiera editarlos, pausaría o retiraría formatos que usan otras empresas.
+    """
+    if not puede(usuario, SUPER_ADMIN):
+        error('Solo Santi Consultores modifica los formatos, que son comunes a todas las empresas', 403)
 
 
 class FormatosView(APIView):
@@ -533,13 +564,15 @@ class EstadoFormatoView(APIView):
 def registro_json(r):
     return {'id': r.id, 'formato_id': r.formato_id, 'codigo': r.formato.codigo, 'version': r.version,
             'empresa_id': r.empresa_id, 'servicio_id': r.servicio_id, 'usuario_id': r.usuario_id,
-            'valores': r.valores, 'automaticos': r.automaticos, 'estado': r.estado, 'motivo': r.motivo or None}
+            'valores': r.valores, 'automaticos': r.automaticos, 'estado': r.estado, 'motivo': r.motivo or None,
+            'hash_sha256': r.hash_sha256 or None}
 
 
 class RegistrosView(APIView):
     permission_classes = (IsAuthenticated,)
 
     def get(self, request):
+        negar_trabajador(request.user, 'Tu rol no puede ver los registros de la empresa')
         qs = Registro.objects.filter(empresa__in=empresas_visibles(request.user)).select_related('formato')
         return Response([registro_json(r) for r in qs])
 
@@ -563,6 +596,13 @@ class RegistrosView(APIView):
         valores = d.get('valores') if isinstance(d.get('valores'), dict) else {}
         # El backend vuelve a validar: no confía en la validación del navegador.
         errores = validar_registro(version.campos, valores)
+        # RNF_02: los trabajadores del registro deben ser de la nómina de esta empresa (no de otra).
+        pares = trabajadores_del_registro(version.campos, valores)
+        propios = {str(pk) for pk in TrabajadorNomina.objects.filter(
+            empresa=empresa, pk__in=[int(v) for _, v in pares if str(v).isascii() and str(v).isdigit()]).values_list('pk', flat=True)}
+        for clave, v in pares:
+            if str(v) not in propios and clave not in errores:
+                errores[clave] = 'El trabajador no pertenece a la nómina de la empresa'
         if errores:
             raise ValidationError({'detail': 'El registro tiene campos incompletos', 'errores': errores})
         automaticos = dict(d.get('automaticos') or {})
@@ -579,6 +619,10 @@ class RegistrosView(APIView):
             registro = Registro.objects.create(formato=formato, version=version.version, empresa=empresa,
                                                servicio=servicio, usuario=usuario, valores=valores,
                                                automaticos=automaticos, documento=documento)
+            # RNF_03: la huella se fija al enviar; después solo se recalcula para comparar.
+            from .pdf_registro import huella
+            registro.hash_sha256 = huella(registro)
+            registro.save(update_fields=['hash_sha256'])
         _auditar(request, 'ENVIAR', 'registro', registro.id, formato.codigo, empresa)
         return Response(registro_json(registro), status=201)
 
@@ -598,6 +642,9 @@ class ValidacionRegistroView(APIView):
             error('Estado no válido')
         if estado == Registro.Estado.RECHAZADO and not motivo:
             error('Indica el motivo del rechazo')
+        # Una sola validación por registro: lo aprobado o rechazado no se vuelve a cambiar.
+        if registro.estado != Registro.Estado.ENVIADO:
+            return Response({'detail': 'El registro ya fue validado'}, status=status.HTTP_409_CONFLICT)
         registro.estado, registro.motivo = estado, motivo
         registro.validado_por, registro.fecha_validacion = request.user, timezone.now()
         registro.save(update_fields=['estado', 'motivo', 'validado_por', 'fecha_validacion'])

@@ -59,9 +59,17 @@ export function validarRegistro(campos: Campo[], valores: Valores): Errores {
       const filas = (Array.isArray(valor) ? valor : []) as Record<string, ValorCampo>[]
       const min = campo.min_filas ?? (campo.obligatorio ? 1 : 0)
       if (filas.length < min) errores[campo.id] = min === 1 ? 'Agrega al menos una fila' : `Agrega al menos ${min} filas`
+      const vistos = new Set<string>()
       filas.forEach((fila, i) => {
         for (const col of campo.columnas ?? []) {
-          const e = validarSimple(col, fila[col.id])
+          let e = validarSimple(col, fila[col.id])
+          // Cada trabajador firma una sola vez por tabla (lista de asistentes). Misma regla en el backend.
+          const v = fila[col.id]
+          if (!e && col.tipo === 'trabajador' && v !== null && v !== undefined && v !== '') {
+            const k = `${col.id}:${String(v)}`
+            if (vistos.has(k)) e = 'Este trabajador ya está en la lista'
+            vistos.add(k)
+          }
           if (e) errores[`${campo.id}.${i}.${col.id}`] = e
         }
       })

@@ -195,9 +195,11 @@ export interface Registro {
   valores: Record<string, ValorCampo>
   automaticos: DatosAutomaticos
   estado: EstadoRegistro
+  /** RNF_03: huella SHA-256 que el servidor registra al recibir el registro. */
+  hash_sha256?: string | null
 }
 
-export type RegistroInput = Omit<Registro, 'id' | 'estado'>
+export type RegistroInput = Omit<Registro, 'id' | 'estado' | 'hash_sha256'>
 
 // ---------------------------------------------------------------------------
 // Documentos y cumplimiento

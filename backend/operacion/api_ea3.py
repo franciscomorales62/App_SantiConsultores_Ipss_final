@@ -10,7 +10,9 @@ from rest_framework.views import APIView
 from usuarios.models import Documento
 from usuarios.permisos_empresa import GERENTE, PREVENCIONISTA, REVISOR, SUPER_ADMIN, SUPERVISOR, empresa_usuario
 
-from .api import CODIGO_ROL, empresa_permitida, empresas_visibles, error, fecha_o_nada, nombre_de, puede, rol_actual
+from .api import (
+    CODIGO_ROL, empresa_permitida, empresas_visibles, error, fecha_o_nada, negar_trabajador, nombre_de, puede, rol_actual,
+)
 from .models import Bitacora, Formato, Observacion, Registro, Requisito, Servicio, TareaProgramada
 
 MAX_DIAS_CALENDARIO = 62
@@ -83,6 +85,7 @@ class RequisitosView(APIView):
     permission_classes = (IsAuthenticated,)
 
     def get(self, request):
+        negar_trabajador(request.user, 'Tu rol no puede ver los requisitos de la empresa')
         hoy = date.today()
         qs = Requisito.objects.filter(empresa__in=empresas_visibles(request.user), activo=True)
         if request.query_params.get('empresa'):
@@ -131,6 +134,7 @@ class AlertasView(APIView):
     permission_classes = (IsAuthenticated,)
 
     def get(self, request):
+        negar_trabajador(request.user, 'Tu rol no puede ver las alertas de la empresa')
         hoy = date.today()
         empresas = empresas_visibles(request.user)
         alertas = []
@@ -180,6 +184,7 @@ class TareasProgramadasView(APIView):
     permission_classes = (IsAuthenticated,)
 
     def get(self, request):
+        negar_trabajador(request.user, 'Tu rol no puede ver el calendario de faena')
         qs = TareaProgramada.objects.filter(servicio__empresa__in=empresas_visibles(request.user)).select_related('servicio', 'formato')
         return Response([tarea_json(t) for t in qs])
 
@@ -231,6 +236,7 @@ class CalendarioView(APIView):
     permission_classes = (IsAuthenticated,)
 
     def get(self, request):
+        negar_trabajador(request.user, 'Tu rol no puede ver el calendario de faena')
         hoy = date.today()
         desde = fecha_o_nada(request.query_params.get('desde')) or hoy - timedelta(days=hoy.weekday())
         hasta = fecha_o_nada(request.query_params.get('hasta')) or desde + timedelta(days=6)

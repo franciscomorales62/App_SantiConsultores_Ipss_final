@@ -8,6 +8,7 @@ import userEvent from '@testing-library/user-event'
 import { ingresar } from './login'
 import { crearMockApi } from '../api/mock/mockApi'
 import { renderApp } from './renderApp'
+import { dibujar, firmar } from './firma'
 
 const menu = () => within(screen.getByRole('navigation'))
 const opcionesMenu = () => menu().getAllByRole('link').map((a) => a.textContent)
@@ -352,9 +353,23 @@ describe('RF_10 · Firma en terreno', () => {
     await user.click(await screen.findByRole('button', { name: 'Enviar registro' }))
     const firma = screen.getByText('Firma del supervisor').closest('fieldset') as HTMLElement
     expect(within(firma).getByText('Falta la firma')).toBeInTheDocument()
-    await user.click(within(firma).getByRole('button', { name: /Firmar/ }))
-    await user.click(within(firma).getByRole('button', { name: 'Aceptar firma' }))
+    await firmar(user, firma)
     expect(within(firma).getByAltText('Firma: Firma del supervisor')).toBeInTheDocument()
+  })
+
+  it('CP-10-02 Un lienzo en blanco no se acepta como firma; Limpiar vuelve a dejarlo vacío', async () => {
+    renderApp()
+    const user = await ingresar('supervisor@andinos.cl')
+    await user.click(await screen.findByRole('link', { name: /Reporte diario de actividades/ }))
+    const firma = (await screen.findByText('Firma del supervisor')).closest('fieldset') as HTMLElement
+    await user.click(within(firma).getByRole('button', { name: /Firmar/ }))
+    expect(within(firma).getByRole('button', { name: 'Aceptar firma' })).toBeDisabled()
+    dibujar(within(firma).getByLabelText(/Área de firma/))
+    expect(within(firma).getByRole('button', { name: 'Aceptar firma' })).toBeEnabled()
+    await user.click(within(firma).getByRole('button', { name: 'Limpiar' }))
+    expect(within(firma).getByRole('button', { name: 'Aceptar firma' })).toBeDisabled()
+    await user.click(within(firma).getByRole('button', { name: 'Aceptar firma' }))
+    expect(within(firma).queryByAltText('Firma: Firma del supervisor')).not.toBeInTheDocument()
   })
 })
 

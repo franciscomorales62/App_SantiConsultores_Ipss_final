@@ -30,9 +30,9 @@ export function puedeAccederEmpresa(usuario: Usuario, empresaId: number): boolea
   return usuario.rol === 'SUPER_ADMIN' || usuario.empresa_id === empresaId
 }
 
-/** Solo los administradores modifican formatos (crear, versionar, publicar). */
+/** Los formatos son comunes a todas las empresas: solo Santi Consultores los modifica (crear, versionar, publicar). */
 export function puedeEditarFormatos(rol: Rol): boolean {
-  return rol === 'SUPER_ADMIN' || rol === 'ADMIN_CLIENTE'
+  return rol === 'SUPER_ADMIN'
 }
 
 /** Quién puede validar registros (bandeja de revisión). */

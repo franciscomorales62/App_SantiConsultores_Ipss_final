@@ -83,6 +83,14 @@ export function crearMockApi(retardoMs = 250): ApiService {
   const esperar = <T>(valor: T): Promise<T> =>
     new Promise((resolve) => setTimeout(() => resolve(structuredClone(valor)), retardoMs))
 
+  // Los formatos son comunes a todas las empresas: solo Santi Consultores los modifica (igual que el backend).
+  const soloSanti = () => {
+    if (usuarioActual().rol !== 'SUPER_ADMIN') throw new ApiError('Solo Santi Consultores modifica los formatos, que son comunes a todas las empresas', 403)
+  }
+  // RF_02: el trabajador ve solo lo suyo; no recibe datos de toda la empresa (igual que el backend).
+  const negarTrabajador = (u: Usuario, mensaje: string) => {
+    if (u.rol === 'TRABAJADOR') throw new ApiError(mensaje, 403)
+  }
   const buscarFormato = (id: number) => {
     const f = formatos.find((x) => x.id === id)
     if (!f) throw new ApiError('Formato no encontrado', 404)
@@ -241,6 +249,8 @@ export function crearMockApi(retardoMs = 250): ApiService {
     },
 
     async listarTrabajadores(usuario, servicioId) {
+      // El trabajador no recibe la nómina (RUT y cargo de todos), igual que el backend.
+      if (usuario.rol === 'TRABAJADOR') return esperar([])
       return esperar(
         trabajadoresIniciales.filter(
           (t) => puedeAccederEmpresa(usuario, t.empresa_id) && (!servicioId || t.servicio_id === servicioId),
@@ -355,6 +365,7 @@ export function crearMockApi(retardoMs = 250): ApiService {
     },
 
     async crearFormato(datos) {
+      soloSanti()
       validarCodigo(datos.codigo)
       const nuevo: Formato = {
         ...datosDeFormato(datos), id: Math.max(0, ...formatos.map((f) => f.id)) + 1, estado: 'SIN_CONFIGURAR', versiones: [],
@@ -364,12 +375,14 @@ export function crearMockApi(retardoMs = 250): ApiService {
     },
 
     async actualizarDatosFormato(id, datos) {
+      soloSanti()
       const f = buscarFormato(id)
       validarCodigo(datos.codigo, id)
       return reemplazar({ ...f, ...datosDeFormato(datos) })
     },
 
     async guardarVersion(id, campos, autor) {
+      soloSanti()
       const f = buscarFormato(id)
       const errores = validarConfiguracion(f, campos)
       if (errores.length) throw new ApiError(errores[0], 400)
@@ -377,6 +390,7 @@ export function crearMockApi(retardoMs = 250): ApiService {
     },
 
     async cambiarEstadoFormato(id, estado) {
+      soloSanti()
       const f = buscarFormato(id)
       if (estado === 'PUBLICADO' && !versionActual(f)) throw new ApiError('Configura los campos antes de publicar', 400)
       return reemplazar({ ...f, estado })
@@ -404,6 +418,7 @@ export function crearMockApi(retardoMs = 250): ApiService {
     },
 
     async listarRegistros(usuario) {
+      negarTrabajador(usuario, 'Tu rol no puede ver los registros de la empresa')
       return esperar(registros.filter((r) => puedeAccederEmpresa(usuario, r.empresa_id)))
     },
 
@@ -411,6 +426,7 @@ export function crearMockApi(retardoMs = 250): ApiService {
       const r = registros.find((x) => x.id === id)
       if (!r) throw new ApiError('Registro no encontrado', 404)
       if (estado === 'RECHAZADO' && !motivo?.trim()) throw new ApiError('Indica el motivo del rechazo', 400)
+      if (r.estado !== 'ENVIADO') throw new ApiError('El registro ya fue validado', 409)
       const actualizado: Registro = { ...r, estado }
       registros = registros.map((x) => (x.id === id ? actualizado : x))
       auditar(estado, 'registro', motivo ?? '', r.empresa_id)
@@ -420,6 +436,7 @@ export function crearMockApi(retardoMs = 250): ApiService {
     // RF_07: requisitos por mandante y alertas
     async listarRequisitos() {
       const u = usuarioActual()
+      negarTrabajador(u, 'Tu rol no puede ver los requisitos de la empresa')
       return esperar(requisitos.filter((r) => r.activo && puedeAccederEmpresa(u, r.empresa_id)).map(conEstado))
     },
     async crearRequisito(datos) {
@@ -442,6 +459,7 @@ export function crearMockApi(retardoMs = 250): ApiService {
     },
     async listarAlertas() {
       const u = usuarioActual()
+      negarTrabajador(u, 'Tu rol no puede ver las alertas de la empresa')
       const hoy = hoyIso()
       const limite = sumarDias(hoy, 30)
       const alertas: Alerta[] = []
@@ -466,6 +484,7 @@ export function crearMockApi(retardoMs = 250): ApiService {
     // RF_13
     async listarTareasProgramadas() {
       const u = usuarioActual()
+      negarTrabajador(u, 'Tu rol no puede ver el calendario de faena')
       return esperar(tareas.filter((t) => puedeAccederEmpresa(u, empresaDeServicio(t.servicio_id))))
     },
     async programarTarea(datos) {
@@ -492,6 +511,7 @@ export function crearMockApi(retardoMs = 250): ApiService {
     },
     async calendario(desde, hasta) {
       const u = usuarioActual()
+      negarTrabajador(u, 'Tu rol no puede ver el calendario de faena')
       const hoy = hoyIso()
       const eventos: EventoCalendario[] = []
       for (let dia = desde; dia <= hasta; dia = sumarDias(dia, 1)) {

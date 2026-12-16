@@ -1,6 +1,7 @@
 import { screen, within } from '@testing-library/react'
 import { ingresar } from '../test/login'
 import { renderApp } from '../test/renderApp'
+import { firmar } from '../test/firma'
 import { crearMockApi } from '../api/mock/mockApi'
 
 
@@ -26,16 +27,14 @@ describe('Etapa 3 · el supervisor llena la charla diaria (SC-PRP-CHA-01)', () =
     await user.click(screen.getByRole('button', { name: '+ Agregar fila' }))
     await user.selectOptions(screen.getByLabelText('Trabajador 1'), screen.getByRole('option', { name: /Pedro Rojas/ }))
     const fila = screen.getByLabelText('Trabajador 1').closest('.tabla-fila') as HTMLElement
-    await user.click(within(fila).getByRole('button', { name: /Firmar/ }))
-    await user.click(within(fila).getByRole('button', { name: 'Aceptar firma' }))
+    await firmar(user, fila)
     expect(within(fila).getByAltText('Firma: Firma 1')).toBeInTheDocument()
 
     await user.upload(screen.getByLabelText('Subir foto: Foto grupal de la charla'), foto())
     expect(await screen.findByAltText('Foto grupal de la charla 1')).toBeInTheDocument()
 
     const firmaSup = screen.getByText('Firma del supervisor').closest('fieldset') as HTMLElement
-    await user.click(within(firmaSup).getByRole('button', { name: /Firmar/ }))
-    await user.click(within(firmaSup).getByRole('button', { name: 'Aceptar firma' }))
+    await firmar(user, firmaSup)
 
     await user.click(screen.getByRole('button', { name: 'Enviar registro' }))
     expect(await screen.findByRole('heading', { name: 'Registro enviado' })).toBeInTheDocument()
@@ -188,10 +187,21 @@ describe('Etapa 2 · el administrador arma un formato sin programar (regla de or
     expect(await screen.findByRole('link', { name: /Reporte de hallazgo/ })).toBeInTheDocument()
   })
 
+  it('el administrador del cliente ve los formatos pero no los modifica (son comunes a todas las empresas)', async () => {
+    renderApp('/login')
+    const user = await ingresar('admin@andinos.cl')
+    await user.click(await screen.findByRole('link', { name: 'Formatos' }))
+    expect(screen.queryByRole('link', { name: '+ Nuevo formato' })).not.toBeInTheDocument()
+    await user.click(await screen.findByRole('link', { name: 'Charla diaria de 5 minutos' }))
+    expect((await screen.findAllByRole('heading', { name: 'Charla diaria de 5 minutos' })).length).toBeGreaterThan(0)
+    expect(screen.queryByRole('button', { name: 'Pausar' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Retirar' })).not.toBeInTheDocument()
+  })
+
   it('pausar un formato lo saca de las tareas; el supervisor no entra al constructor', async () => {
     const api = crearMockApi(0)
     renderApp('/formatos/1', api)
-    const user = await ingresar('admin@andinos.cl')
+    const user = await ingresar('admin@santi.cl')
     await user.click(await screen.findByRole('link', { name: 'Formatos' }))
     await user.click(await screen.findByRole('link', { name: 'Charla diaria de 5 minutos' }))
     await user.click(await screen.findByRole('button', { name: 'Pausar' }))

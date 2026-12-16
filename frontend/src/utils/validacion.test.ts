@@ -54,6 +54,11 @@ describe('validarRegistro (reglas del formato)', () => {
     expect(validarRegistro([tabla], { asist: [{ trabajador: '1', firma: 'data:x' }] })).toEqual({})
   })
 
+  it('un trabajador no puede aparecer dos veces en la misma lista de asistentes', () => {
+    const filas = [{ trabajador: '1', firma: 'data:x' }, { trabajador: '2', firma: 'data:x' }, { trabajador: '1', firma: 'data:x' }]
+    expect(validarRegistro([tabla], { asist: filas })).toEqual({ 'asist.2.trabajador': 'Este trabajador ya está en la lista' })
+  })
+
   it('regla de la pauta: si una respuesta es No, exige observación y foto', () => {
     const conNo = { ver: { Guarda: 'SI', Cable: 'NO', Extintor: 'SI' } } as const
     expect(validarRegistro([sna], { ...conNo })).toEqual({
