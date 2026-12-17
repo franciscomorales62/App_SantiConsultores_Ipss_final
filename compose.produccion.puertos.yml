@@ -1,0 +1,7 @@
+# Solo para publicar sin Dokploy: expone nginx en el puerto 80 del servidor.
+#   docker compose -f compose.produccion.yml -f compose.produccion.puertos.yml up -d --build
+# No usar en Dokploy: ahí el puerto 80 lo ocupa su proxy.
+services:
+  frontend:
+    ports:
+      - "80:80"

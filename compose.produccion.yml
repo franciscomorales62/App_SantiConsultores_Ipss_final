@@ -1,7 +1,16 @@
 # Publicación: nginx sirve el frontend compilado y reenvía /api a Django (mismo dominio, sin CORS).
-#   docker compose -f compose.produccion.yml up -d --build
-#   docker compose -f compose.produccion.yml exec backend python manage.py cargar_demo   (solo para la demo)
-# Abrir http://<servidor>/
+#
+# En Dokploy (VPS, despliegue automático con cada push a main):
+#   - Domains: dominio propio -> servicio "frontend", puerto del contenedor 80, HTTPS con Let's Encrypt.
+#     Dokploy agrega las etiquetas de Traefik y su red; aquí no se publica ningún puerto en el host
+#     (el 80 y el 443 del VPS son del proxy de Dokploy).
+#   - Environment: las variables de .env.example. Dokploy las escribe en un .env junto a este archivo.
+#   - Advanced: activar "Isolated Deployments", para que "backend" y "db" no choquen con servicios
+#     de otras aplicaciones del mismo servidor.
+#   - Primera vez: desde la terminal del servicio backend, python manage.py cargar_demo (solo demo).
+#
+# Sin Dokploy (servidor propio con Docker), publicando el puerto 80:
+#   docker compose -f compose.produccion.yml -f compose.produccion.puertos.yml up -d --build
 services:
   db:
     image: postgres:17
@@ -43,8 +52,9 @@ services:
         VITE_USE_MOCK: "false"
         VITE_API_URL: /api
     restart: unless-stopped
-    ports:
-      - "80:80"
+    # Solo dentro de la red de Docker: el proxy de Dokploy (Traefik) entra por el dominio configurado.
+    expose:
+      - "80"
     depends_on:
       - backend
 

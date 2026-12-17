@@ -22,7 +22,7 @@ docker compose exec backend python manage.py migrate
 docker compose exec backend python manage.py cargar_demo
 ```
 
-Abrir http://localhost:5173. Para publicar en un servidor: `docker compose -f compose.produccion.yml up -d --build` (puerto 80, gunicorn, migraciones automáticas).
+Abrir http://localhost:5173. Publicación: Dokploy despliega `compose.produccion.yml` con cada push a `main` (dominio y HTTPS en Dokploy, variables de `.env.example` en su pestaña Environment; ver el encabezado del archivo). En un servidor propio sin Dokploy: `docker compose -f compose.produccion.yml -f compose.produccion.puertos.yml up -d --build` (puerto 80, gunicorn, migraciones automáticas).
 
 Sin backend, el frontend también funciona solo con datos de prueba: `cd frontend && npm install && npm run dev`.
 
