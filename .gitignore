@@ -56,3 +56,6 @@ frontend/respaldos/
 # Configuracion local de correo pendiente de revision
 /compose.correo-pruebas.yml
 media_privada/
+
+# Documentos de auditoría internos (no se publican)
+docs_auditoria/
