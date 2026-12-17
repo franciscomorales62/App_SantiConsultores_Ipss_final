@@ -28,7 +28,7 @@ from usuarios.permisos_empresa import (
 )
 
 from .models import (
-    A_CODIGO_BACKEND, A_CODIGO_PAUTA, CarpetaBase, Formato, Observacion, Registro, Servicio,
+    A_CODIGO_BACKEND, A_CODIGO_PAUTA, AsignacionServicio, CarpetaBase, Formato, Observacion, Registro, Servicio,
     TrabajadorNomina, VersionFormato,
 )
 from .reglas import PATRON_CODIGO, errores_configuracion, trabajadores_del_registro, validar_registro
@@ -95,10 +95,13 @@ def negar_trabajador(usuario, mensaje):
 # Servicios y nómina
 # ---------------------------------------------------------------------------
 
-def servicio_json(s):
-    return {'id': s.id, 'empresa_id': s.empresa_id, 'nombre': s.nombre, 'mandante': s.mandante,
-            'fecha_inicio': s.fecha_inicio.isoformat(),
-            'fecha_termino': s.fecha_termino.isoformat() if s.fecha_termino else None}
+def servicio_json(s, editables=None):
+    datos = {'id': s.id, 'empresa_id': s.empresa_id, 'nombre': s.nombre, 'mandante': s.mandante, 'lugar': s.lugar,
+             'fecha_inicio': s.fecha_inicio.isoformat(),
+             'fecha_termino': s.fecha_termino.isoformat() if s.fecha_termino else None, 'activa': s.activa}
+    if editables is not None:
+        datos['puede_editar'] = editables is True or s.id in editables
+    return datos
 
 
 def trabajador_json(t):
@@ -106,11 +109,92 @@ def trabajador_json(t):
             'rut': t.rut, 'cargo': t.cargo}
 
 
+# RF_13 CA1 (y decisión de la clienta del 17-12-2026): también el supervisor crea faenas.
+ROLES_FAENAS = (SUPER_ADMIN, GERENTE, PREVENCIONISTA, SUPERVISOR)
+LARGO_TEXTO_FAENA = 180
+
+
+def faenas_editables(usuario):
+    """True si edita todas las faenas de sus empresas; si no, el conjunto de IDs que puede editar."""
+    if es_administrador_santi(usuario) or puede(usuario, GERENTE, PREVENCIONISTA):
+        return True
+    if puede(usuario, SUPERVISOR):
+        return set(AsignacionServicio.objects.filter(usuario=usuario).values_list('servicio_id', flat=True))
+    return set()
+
+
+def datos_faena(d, actual=None):
+    """Valida los datos de una faena. Al crear (actual=None) todos son obligatorios; al editar, solo los enviados."""
+    limpios = {}
+    for campo, nombre in (('nombre', 'el nombre'), ('mandante', 'la empresa mandante'), ('lugar', 'el lugar')):
+        if actual is None or campo in d:
+            valor = str(d.get(campo) or '').strip()
+            if not valor:
+                error(f'Indica {nombre} de la faena')
+            if len(valor) > LARGO_TEXTO_FAENA:
+                error(f'El campo {campo} admite hasta {LARGO_TEXTO_FAENA} caracteres')
+            limpios[campo] = valor
+    for campo, nombre in (('fecha_inicio', 'la fecha de inicio'), ('fecha_termino', 'la fecha de término')):
+        if actual is None or campo in d:
+            valor = fecha_o_nada(d.get(campo))
+            if valor is None:
+                error(f'Indica {nombre} de la faena')
+            limpios[campo] = valor
+    if 'activa' in d:
+        if not isinstance(d['activa'], bool):
+            error('El estado de la faena debe ser verdadero o falso')
+        limpios['activa'] = d['activa']
+    inicio = limpios.get('fecha_inicio', actual.fecha_inicio if actual else None)
+    termino = limpios.get('fecha_termino', actual.fecha_termino if actual else None)
+    if inicio and termino and termino < inicio:
+        error('La fecha de término no puede ser anterior a la de inicio')
+    return limpios
+
+
 class ServiciosView(APIView):
     permission_classes = (IsAuthenticated,)
 
     def get(self, request):
-        return Response([servicio_json(s) for s in Servicio.objects.filter(empresa__in=empresas_visibles(request.user))])
+        editables = faenas_editables(request.user)
+        return Response([servicio_json(s, editables)
+                         for s in Servicio.objects.filter(empresa__in=empresas_visibles(request.user))])
+
+    def post(self, request):
+        if not puede(request.user, *ROLES_FAENAS) and not es_administrador_santi(request.user):
+            error('Tu rol no puede crear faenas', 403)
+        empresa = empresa_permitida(request.user, request.data.get('empresa_id'))
+        datos = datos_faena(request.data)
+        datos.pop('activa', None)  # una faena nueva siempre parte activa
+        with transaction.atomic():
+            s = Servicio.objects.create(empresa=empresa, creada_por=request.user, **datos)
+            if puede(request.user, SUPERVISOR):
+                AsignacionServicio.objects.create(usuario=request.user, servicio=s)
+        _auditar(request, 'CREAR', 'faena', s.id, f'{s.nombre} ({s.mandante}, {s.lugar})', empresa)
+        return Response(servicio_json(s, faenas_editables(request.user)), status=201)
+
+
+class ServicioDetalleView(APIView):
+    permission_classes = (IsAuthenticated,)
+
+    def patch(self, request, pk):
+        s = Servicio.objects.filter(pk=pk, empresa__in=empresas_visibles(request.user)).first()
+        if s is None:
+            raise NotFound('Faena no encontrada')
+        editables = faenas_editables(request.user)
+        if editables is not True and s.id not in editables:
+            error('No puedes editar esta faena' if puede(request.user, SUPERVISOR) else 'Tu rol no puede editar faenas', 403)
+        datos = datos_faena(request.data, s)
+        if not datos:
+            error('No hay cambios que guardar')
+        cambios = [f'{k}: {getattr(s, k)} → {v}' for k, v in datos.items() if getattr(s, k) != v]
+        for k, v in datos.items():
+            setattr(s, k, v)
+        s.save(update_fields=list(datos))
+        accion = 'EDITAR'
+        if set(datos) == {'activa'}:
+            accion = 'ACTIVAR' if s.activa else 'DESACTIVAR'
+        _auditar(request, accion, 'faena', s.id, '; '.join(cambios) or 'sin cambios', s.empresa)
+        return Response(servicio_json(s, editables))
 
 
 class TrabajadoresView(APIView):
@@ -593,6 +677,8 @@ class RegistrosView(APIView):
             servicio = Servicio.objects.filter(pk=d['servicio_id'], empresa=empresa).first()
             if servicio is None:
                 error('El servicio no pertenece a la empresa')
+            if not servicio.activa:
+                error('La faena está desactivada: no recibe registros nuevos')
         valores = d.get('valores') if isinstance(d.get('valores'), dict) else {}
         # El backend vuelve a validar: no confía en la validación del navegador.
         errores = validar_registro(version.campos, valores)

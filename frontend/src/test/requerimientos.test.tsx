@@ -67,10 +67,10 @@ describe('RF_01 · Autenticación de usuarios', () => {
 
 describe('RF_02 · Control de acceso por roles', () => {
   const casos: [string, string[]][] = [
-    ['admin@santi.cl', ['Cumplimiento', 'Formatos', 'Registros', 'Clientes', 'Usuarios', 'Documentos', 'Requisitos y alertas', 'Calendario', 'Bitácora']],
-    ['admin@andinos.cl', ['Cumplimiento', 'Formatos', 'Registros', 'Usuarios', 'Documentos', 'Requisitos y alertas', 'Calendario', 'Bitácora']],
-    ['supervisor@andinos.cl', ['Tareas del día', 'Cumplimiento', 'Registros', 'Documentos', 'Calendario']],
-    ['prevencion@andinos.cl', ['Tareas del día', 'Cumplimiento', 'Registros', 'Documentos', 'Requisitos y alertas', 'Calendario']],
+    ['admin@santi.cl', ['Cumplimiento', 'Formatos', 'Registros', 'Clientes', 'Usuarios', 'Documentos', 'Requisitos y alertas', 'Calendario', 'Faenas', 'Bitácora']],
+    ['admin@andinos.cl', ['Cumplimiento', 'Formatos', 'Registros', 'Usuarios', 'Documentos', 'Requisitos y alertas', 'Calendario', 'Faenas', 'Bitácora']],
+    ['supervisor@andinos.cl', ['Tareas del día', 'Cumplimiento', 'Registros', 'Documentos', 'Calendario', 'Faenas']],
+    ['prevencion@andinos.cl', ['Tareas del día', 'Cumplimiento', 'Registros', 'Documentos', 'Requisitos y alertas', 'Calendario', 'Faenas']],
     ['trabajador@andinos.cl', ['Documentos']],
     ['revisor@andinos.cl', ['Cumplimiento', 'Documentos', 'Requisitos y alertas', 'Bitácora']],
   ]

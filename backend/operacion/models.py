@@ -27,14 +27,31 @@ class CarpetaBase(models.Model):
 
 
 class Servicio(models.Model):
+    """Faena (RF_13): servicio de plazo definido en la planta de una empresa mandante."""
     empresa = models.ForeignKey(Empresa, on_delete=models.PROTECT, related_name='servicios')
     nombre = models.CharField(max_length=180)
     mandante = models.CharField(max_length=180, blank=True, default='')
+    lugar = models.CharField(max_length=180, blank=True, default='')
     fecha_inicio = models.DateField()
     fecha_termino = models.DateField(null=True, blank=True)
+    # Una faena no se borra (registros y nómina la referencian con PROTECT): se desactiva.
+    activa = models.BooleanField(default=True)
+    creada_por = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+                                   related_name='faenas_creadas')
 
     class Meta:
         ordering = ('id',)
+
+
+class AsignacionServicio(models.Model):
+    """RF_02 CA4: faenas asignadas a un supervisor. Quien crea una faena siendo supervisor queda asignado."""
+    usuario = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='asignaciones_faena')
+    servicio = models.ForeignKey(Servicio, on_delete=models.CASCADE, related_name='asignaciones')
+    creada = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ('id',)
+        constraints = [models.UniqueConstraint(fields=('usuario', 'servicio'), name='asignacion_faena_unica')]
 
 
 class TrabajadorNomina(models.Model):

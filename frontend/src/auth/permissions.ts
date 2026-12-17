@@ -1,7 +1,7 @@
 // Matriz de permisos por rol (RF_02), según la pauta SC-PAU-APP-01, sección 4.
 import type { Rol, Usuario } from '../types'
 
-export type Seccion = 'tareas' | 'dashboard' | 'formatos' | 'registros' | 'empresas' | 'usuarios' | 'documentos' | 'requisitos' | 'calendario' | 'bitacora'
+export type Seccion = 'tareas' | 'dashboard' | 'formatos' | 'registros' | 'empresas' | 'usuarios' | 'documentos' | 'requisitos' | 'calendario' | 'faenas' | 'bitacora'
 
 export const NOMBRE_ROL: Record<Rol, string> = {
   SUPER_ADMIN: 'Super administrador',
@@ -13,10 +13,10 @@ export const NOMBRE_ROL: Record<Rol, string> = {
 }
 
 export const PERMISOS: Record<Rol, Seccion[]> = {
-  SUPER_ADMIN: ['dashboard', 'formatos', 'registros', 'empresas', 'usuarios', 'documentos', 'requisitos', 'calendario', 'bitacora'],
-  ADMIN_CLIENTE: ['dashboard', 'formatos', 'registros', 'usuarios', 'documentos', 'requisitos', 'calendario', 'bitacora'],
-  SUPERVISOR: ['tareas', 'dashboard', 'registros', 'documentos', 'calendario'],
-  PREVENCIONISTA: ['tareas', 'dashboard', 'registros', 'documentos', 'requisitos', 'calendario'],
+  SUPER_ADMIN: ['dashboard', 'formatos', 'registros', 'empresas', 'usuarios', 'documentos', 'requisitos', 'calendario', 'faenas', 'bitacora'],
+  ADMIN_CLIENTE: ['dashboard', 'formatos', 'registros', 'usuarios', 'documentos', 'requisitos', 'calendario', 'faenas', 'bitacora'],
+  SUPERVISOR: ['tareas', 'dashboard', 'registros', 'documentos', 'calendario', 'faenas'],
+  PREVENCIONISTA: ['tareas', 'dashboard', 'registros', 'documentos', 'requisitos', 'calendario', 'faenas'],
   TRABAJADOR: ['documentos'],
   REVISOR: ['dashboard', 'documentos', 'requisitos', 'bitacora'],
 }
@@ -74,6 +74,11 @@ export function rolesAsignables(rol: Rol): Rol[] {
 /** RF_07: quién define los requisitos que exige cada mandante. */
 export function puedeDefinirRequisitos(rol: Rol): boolean {
   return rol === 'SUPER_ADMIN' || rol === 'ADMIN_CLIENTE'
+}
+
+/** RF_13 CA1: quién crea faenas. El supervisor también, y queda asignado a las que crea (solo edita esas). */
+export function puedeCrearFaenas(rol: Rol): boolean {
+  return rol === 'SUPER_ADMIN' || rol === 'ADMIN_CLIENTE' || rol === 'PREVENCIONISTA' || rol === 'SUPERVISOR'
 }
 
 /** RF_13: quién programa tareas en el calendario de faena. */

@@ -1,8 +1,8 @@
 import type { ApiService } from '../types'
 import { ApiError, datosDeFormato } from '../types'
 import type {
-  Alerta, Carpeta, Documento, Empresa, EmpresaInput, EntradaBitacora, EventoCalendario, Formato, Registro, Requisito, TareaProgramada, Usuario,
-  UsuarioInput,
+  Alerta, Carpeta, Documento, Empresa, EmpresaInput, EntradaBitacora, EventoCalendario, Formato, Registro, Requisito, Servicio, ServicioInput,
+  TareaProgramada, Usuario, UsuarioInput,
 } from '../../types'
 import {
   puedeAccederEmpresa, puedeCargarDocumentos, puedeGestionarCarpetas, puedeGestionarUsuarios, puedeObservar, rolesAsignables,
@@ -34,6 +34,31 @@ export function crearMockApi(retardoMs = 250): ApiService {
     const disponibles = usuarios.filter((x) => cuentasVerificadas.includes(x.id)).map((x) => ({ ...opcionDe(x), actual: x.id === u.id }))
     return { token: `mock-token-${u.id}`, usuario: { ...u, empresas_disponibles: disponibles } }
   }
+  // RF_13: faenas editables y faenas asignadas a cada supervisor (igual que AsignacionServicio del backend).
+  let servicios: Servicio[] = serviciosIniciales.map((s) => ({ ...s }))
+  const asignaciones: { usuario_id: number; servicio_id: number }[] = usuariosIniciales
+    .filter((u) => u.rol === 'SUPERVISOR' && u.servicio_id)
+    .map((u) => ({ usuario_id: u.id, servicio_id: u.servicio_id! }))
+  const puedeEditarFaena = (u: Usuario, s: Servicio) =>
+    puedeAccederEmpresa(u, s.empresa_id) && (['SUPER_ADMIN', 'ADMIN_CLIENTE', 'PREVENCIONISTA'].includes(u.rol)
+      || (u.rol === 'SUPERVISOR' && asignaciones.some((a) => a.usuario_id === u.id && a.servicio_id === s.id)))
+  function validarFaena(d: Partial<ServicioInput>, actual?: Servicio) {
+    const textos: [keyof ServicioInput, string][] = [['nombre', 'el nombre'], ['mandante', 'la empresa mandante'], ['lugar', 'el lugar']]
+    for (const [k, nombre] of textos) {
+      if (actual && !(k in d)) continue
+      const v = String(d[k] ?? '').trim()
+      if (!v) throw new ApiError(`Indica ${nombre} de la faena`, 400)
+      if (v.length > 180) throw new ApiError(`El campo ${k} admite hasta 180 caracteres`, 400)
+    }
+    const fechas: [keyof ServicioInput, string][] = [['fecha_inicio', 'la fecha de inicio'], ['fecha_termino', 'la fecha de término']]
+    for (const [k, nombre] of fechas) {
+      if (actual && !(k in d)) continue
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(String(d[k] ?? ''))) throw new ApiError(`Indica ${nombre} de la faena`, 400)
+    }
+    const inicio = d.fecha_inicio ?? actual?.fecha_inicio
+    const termino = d.fecha_termino ?? actual?.fecha_termino
+    if (inicio && termino && termino < inicio) throw new ApiError('La fecha de término no puede ser anterior a la de inicio', 400)
+  }
   let carpetas: Carpeta[] = carpetasIniciales.map((c) => ({ ...c, empresa_id: null }))
   /** Intentos fallidos de inicio de sesión por usuario (RF_01: bloqueo de 15 min tras 5 fallos). */
   const intentos = new Map<number, { fallidos: number; bloqueadoHasta: number }>()
@@ -50,7 +75,7 @@ export function crearMockApi(retardoMs = 250): ApiService {
     return d.toISOString().slice(0, 10)
   }
   const lunes = (() => { const d = new Date(); const dia = (d.getDay() + 6) % 7; return sumarDias(d.toISOString().slice(0, 10), -dia) })()
-  const empresaDeServicio = (id: number) => serviciosIniciales.find((s) => s.id === id)?.empresa_id ?? -1
+  const empresaDeServicio = (id: number) => servicios.find((s) => s.id === id)?.empresa_id ?? -1
   const ocurreEl = (t: TareaProgramada, dia: string) => {
     if (dia < t.fecha_inicio || (t.fecha_fin && dia > t.fecha_fin)) return false
     if (t.frecuencia === 'UNICA') return dia === t.fecha_inicio
@@ -224,7 +249,37 @@ export function crearMockApi(retardoMs = 250): ApiService {
     },
 
     async listarServicios(usuario) {
-      return esperar(serviciosIniciales.filter((s) => puedeAccederEmpresa(usuario, s.empresa_id)))
+      return esperar(servicios.filter((s) => puedeAccederEmpresa(usuario, s.empresa_id)).map((s) => ({ ...s, puede_editar: puedeEditarFaena(usuario, s) })))
+    },
+
+    async crearServicio(datos) {
+      const u = usuarioActual()
+      if (!['SUPER_ADMIN', 'ADMIN_CLIENTE', 'PREVENCIONISTA', 'SUPERVISOR'].includes(u.rol)) throw new ApiError('Tu rol no puede crear faenas', 403)
+      if (!puedeAccederEmpresa(u, datos.empresa_id)) throw new ApiError('No tienes acceso a esa empresa', 403)
+      validarFaena(datos)
+      const nueva: Servicio = {
+        id: Math.max(0, ...servicios.map((s) => s.id)) + 1, empresa_id: datos.empresa_id, nombre: datos.nombre.trim(),
+        mandante: datos.mandante.trim(), lugar: datos.lugar.trim(), fecha_inicio: datos.fecha_inicio, fecha_termino: datos.fecha_termino, activa: true,
+      }
+      servicios = [...servicios, nueva]
+      if (u.rol === 'SUPERVISOR') asignaciones.push({ usuario_id: u.id, servicio_id: nueva.id })
+      auditar('CREAR', 'faena', `${nueva.nombre} (${nueva.mandante}, ${nueva.lugar})`, nueva.empresa_id)
+      return esperar({ ...nueva, puede_editar: true })
+    },
+
+    async actualizarServicio(id, cambios) {
+      const u = usuarioActual()
+      const actual = servicios.find((s) => s.id === id && puedeAccederEmpresa(u, s.empresa_id))
+      if (!actual) throw new ApiError('Faena no encontrada', 404)
+      if (!puedeEditarFaena(u, actual)) throw new ApiError(u.rol === 'SUPERVISOR' ? 'No puedes editar esta faena' : 'Tu rol no puede editar faenas', 403)
+      if (Object.keys(cambios).length === 0) throw new ApiError('No hay cambios que guardar', 400)
+      validarFaena(cambios, actual)
+      const limpios = Object.fromEntries(Object.entries(cambios).map(([k, v]) => [k, typeof v === 'string' ? v.trim() : v]))
+      const editada: Servicio = { ...actual, ...limpios }
+      servicios = servicios.map((s) => (s.id === id ? editada : s))
+      const accion = Object.keys(cambios).length === 1 && 'activa' in cambios ? (editada.activa ? 'ACTIVAR' : 'DESACTIVAR') : 'EDITAR'
+      auditar(accion, 'faena', editada.nombre, editada.empresa_id)
+      return esperar({ ...editada, puede_editar: true })
     },
 
     async listarUsuarios(usuario) {
@@ -401,6 +456,7 @@ export function crearMockApi(retardoMs = 250): ApiService {
       if (f.estado !== 'PUBLICADO') throw new ApiError('El formato no está publicado', 400)
       const version = f.versiones.find((v) => v.version === datos.version)
       if (!version) throw new ApiError('Versión de formato inexistente', 400)
+      if (servicios.find((s) => s.id === datos.servicio_id)?.activa === false) throw new ApiError('La faena está desactivada: no recibe registros nuevos', 400)
       // El backend vuelve a validar: no confía en la validación del navegador.
       const errores = validarValores(version.campos, datos.valores)
       if (Object.keys(errores).length) throw new ApiError('El registro tiene campos incompletos', 400)
@@ -490,7 +546,7 @@ export function crearMockApi(retardoMs = 250): ApiService {
     async programarTarea(datos) {
       const u = usuarioActual()
       if (!['SUPER_ADMIN', 'ADMIN_CLIENTE', 'PREVENCIONISTA'].includes(u.rol)) throw new ApiError('Tu rol no puede programar tareas', 403)
-      const servicio = serviciosIniciales.find((x) => x.id === datos.servicio_id)
+      const servicio = servicios.find((x) => x.id === datos.servicio_id)
       if (!servicio || !puedeAccederEmpresa(u, servicio.empresa_id)) throw new ApiError('Elige un servicio de tu empresa', 400)
       const f = formatos.find((x) => x.id === datos.formato_id && x.estado === 'PUBLICADO')
       if (!f) throw new ApiError('Elige un formato publicado', 400)

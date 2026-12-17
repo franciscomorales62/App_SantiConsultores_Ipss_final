@@ -19,9 +19,9 @@ export const empresasIniciales: Empresa[] = [
 ]
 
 export const serviciosIniciales: Servicio[] = [
-  { id: 1, empresa_id: 1, nombre: 'Montaje estructural Galpón 3', mandante: 'Minera Ficticia Uno', fecha_inicio: '2026-10-01', fecha_termino: '2027-03-31' },
-  { id: 2, empresa_id: 2, nombre: 'Mantención planta chancado', mandante: 'Minera Ficticia Dos', fecha_inicio: '2026-09-15', fecha_termino: null },
-  { id: 3, empresa_id: 3, nombre: 'Transporte de personal', mandante: 'Minera Ficticia Uno', fecha_inicio: '2026-11-01', fecha_termino: null },
+  { id: 1, empresa_id: 1, nombre: 'Montaje estructural Galpón 3', mandante: 'Minera Ficticia Uno', lugar: 'Planta Aguas Blancas', fecha_inicio: '2026-10-01', fecha_termino: '2027-03-31', activa: true },
+  { id: 2, empresa_id: 2, nombre: 'Mantención planta chancado', mandante: 'Minera Ficticia Dos', lugar: 'Planta concentradora', fecha_inicio: '2026-09-15', fecha_termino: null, activa: true },
+  { id: 3, empresa_id: 3, nombre: 'Transporte de personal', mandante: 'Minera Ficticia Uno', lugar: 'Ruta Calama – faena', fecha_inicio: '2026-11-01', fecha_termino: null, activa: true },
 ]
 
 const NOMBRES = [

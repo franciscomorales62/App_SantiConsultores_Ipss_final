@@ -114,6 +114,7 @@ from operacion import api as op
 
 urlpatterns += [
     ruta_empresa('api/servicios/', op.ServiciosView.as_view(), name='servicios'),
+    ruta_empresa('api/servicios/<int:pk>/', op.ServicioDetalleView.as_view(), name='servicio'),
     ruta_empresa('api/trabajadores/', op.TrabajadoresView.as_view(), name='trabajadores'),
     ruta_empresa('api/carpetas/', op.CarpetasView.as_view(), name='carpetas'),
     ruta_empresa('api/carpetas/<int:pk>/', op.CarpetaDetalleView.as_view(), name='carpeta'),

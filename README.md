@@ -49,8 +49,8 @@ Se ingresa solo con correo y contraseña.
 ## Pruebas
 
 ```bash
-cd backend && python manage.py test usuarios operacion     # 201 pruebas
-cd frontend && npm test                                    # 186 pruebas · casos CP por requerimiento
+cd backend && python manage.py test usuarios operacion     # 209 pruebas
+cd frontend && npm test                                    # 192 pruebas · casos CP por requerimiento
 ```
 
 Evidencias en `docs/pruebas/evidencias/`: ejecución y cobertura del backend, y la prueba de integración de punta a punta (`integracion_frontend_backend.txt`, 18 de 18 flujos correctos con el frontend conectado a Django).

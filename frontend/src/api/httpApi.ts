@@ -208,6 +208,8 @@ export function crearHttpApi(baseUrl: string, almacen: AlmacenTokens | (() => st
     actualizarEmpresa: async (id, datos) =>
       empresaDesdeBackend(await post<EmpresaBackend>(`/empresas/${id}/`, empresaHaciaBackend(datos), 'PATCH')),
     listarServicios: () => pedir<Servicio[]>('/servicios/'),
+    crearServicio: (datos) => post<Servicio>('/servicios/', datos),
+    actualizarServicio: (id, cambios) => post<Servicio>(`/servicios/${id}/`, cambios, 'PATCH'),
     listarUsuarios: async () => (await pedir<UsuarioBackend[]>('/usuarios/')).map(usuarioDesdeBackend),
     async crearUsuario(solicitante, datos) {
       // Sin contraseña: el backend asigna la clave inicial 1234 y obliga a cambiarla en el primer ingreso.

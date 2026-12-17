@@ -155,4 +155,16 @@ describe('httpApi · elegir y cambiar empresa', () => {
     expect(sesion).toMatchObject({ token: 'A2', refresh: 'R2', usuario: { empresa_id: 2 } })
     expect([llamadasDe(fetchMock)[0][0], cuerpo(llamadasDe(fetchMock)[0])]).toEqual(['/api/auth/cambiar-empresa/', { seleccion: '77333444-7' }])
   })
+
+  it('faenas: crea con POST /servicios/ y edita o desactiva con PATCH /servicios/{id}/', async () => {
+    const fetchMock = vi.fn(() => respuesta(200, { id: 4 }))
+    vi.stubGlobal('fetch', fetchMock)
+    const api = crearHttpApi('/api', () => 't')
+    const datos = { empresa_id: 7, nombre: 'Nave 4', mandante: 'M', lugar: 'L', fecha_inicio: '2026-12-01', fecha_termino: '2026-12-31' }
+    await api.crearServicio(datos)
+    await api.actualizarServicio(4, { activa: false })
+    const [crear, editar] = llamadasDe(fetchMock)
+    expect([crear[0], crear[1].method, cuerpo(crear)]).toEqual(['/api/servicios/', 'POST', datos])
+    expect([editar[0], editar[1].method, cuerpo(editar)]).toEqual(['/api/servicios/4/', 'PATCH', { activa: false }])
+  })
 })

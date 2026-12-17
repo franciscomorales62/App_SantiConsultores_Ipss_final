@@ -10,7 +10,7 @@ from rest_framework.test import APITestCase
 
 from usuarios.models import Documento, Empresa, VinculoEmpresa
 
-from .models import Bitacora, Formato, Registro, Servicio, TrabajadorNomina
+from .models import AsignacionServicio, Bitacora, Formato, Registro, Servicio, TrabajadorNomina
 from .reglas import error_firma, errores_configuracion, validar_registro
 
 PNG = 'data:image/png;base64,' + base64.b64encode(b'\x89PNG\r\n\x1a\n' + b'\x00' * 40).decode()
@@ -120,6 +120,100 @@ class ServiciosYNominaTests(Base):
         self.assertTrue(nomina and all(t['servicio_id'] == servicios[0]['id'] for t in nomina))
         self.como('admin')
         self.assertGreater(len(self.client.get('/api/trabajadores/').data), len(nomina))
+
+
+class FaenasTests(Base):
+    """RF_13 CA1: crear y editar faenas desde la app (HR-01)."""
+
+    def faena(self, **cambios):
+        datos = {'empresa_id': self.empresa.pk, 'nombre': 'Montaje nave 4', 'mandante': 'Minera Ficticia Uno',
+                 'lugar': 'Planta Aguas Blancas', 'fecha_inicio': '2026-12-01', 'fecha_termino': '2026-12-30'}
+        datos.update(cambios)
+        return datos
+
+    def crear(self, rol='Administrador del cliente', **cambios):
+        self.como(rol)
+        return self.client.post('/api/servicios/', self.faena(**cambios), format='json')
+
+    def test_administrador_crea_faena_completa_y_queda_en_bitacora(self):
+        r = self.crear()
+        self.assertEqual(r.status_code, 201, r.data)
+        self.assertEqual({k: r.data[k] for k in ('nombre', 'mandante', 'lugar', 'fecha_inicio', 'fecha_termino', 'activa')},
+                         {'nombre': 'Montaje nave 4', 'mandante': 'Minera Ficticia Uno', 'lugar': 'Planta Aguas Blancas',
+                          'fecha_inicio': '2026-12-01', 'fecha_termino': '2026-12-30', 'activa': True})
+        s = Servicio.objects.get(pk=r.data['id'])
+        self.assertEqual((s.empresa, s.creada_por), (self.empresa, self.cuentas['Administrador del cliente']))
+        self.assertTrue(Bitacora.objects.filter(accion='CREAR', objeto='faena', objeto_id=str(s.pk)).exists())
+        self.assertFalse(AsignacionServicio.objects.filter(servicio=s).exists())
+
+    def test_prevencionista_y_super_admin_crean_faenas(self):
+        self.assertEqual(self.crear('Prevencionista').status_code, 201)
+        self.assertEqual(self.crear('admin', empresa_id=self.otra.pk).status_code, 201)
+
+    def test_campos_obligatorios_y_fechas(self):
+        for campo in ('nombre', 'mandante', 'lugar', 'fecha_inicio', 'fecha_termino'):
+            r = self.crear(**{campo: ''})
+            self.assertEqual(r.status_code, 400, campo)
+        r = self.crear(fecha_inicio='2026-12-30', fecha_termino='2026-12-01')
+        self.assertEqual(r.status_code, 400)
+        self.assertIn('anterior', str(r.data))
+        self.assertEqual(self.crear(fecha_inicio='30-12-2026').status_code, 400)
+        self.assertEqual(self.crear(nombre='x' * 181).status_code, 400)
+        self.assertEqual(self.crear(fecha_termino='2026-12-01', fecha_inicio='2026-12-01').status_code, 201)
+
+    def test_supervisor_crea_queda_asignado_y_solo_edita_las_suyas(self):
+        r = self.crear('Supervisor')
+        self.assertEqual(r.status_code, 201, r.data)
+        supervisor = self.cuentas['Supervisor']
+        self.assertTrue(AsignacionServicio.objects.filter(usuario=supervisor, servicio_id=r.data['id']).exists())
+        self.assertTrue(r.data['puede_editar'])
+        propia = self.client.patch(f'/api/servicios/{r.data["id"]}/', {'lugar': 'Patio norte'}, format='json')
+        self.assertEqual((propia.status_code, propia.data['lugar']), (200, 'Patio norte'))
+        ajena = Servicio.objects.filter(empresa=self.empresa).exclude(pk=r.data['id']).first()
+        self.assertEqual(self.client.patch(f'/api/servicios/{ajena.pk}/', {'lugar': 'X'}, format='json').status_code, 403)
+        listado = {s['id']: s['puede_editar'] for s in self.client.get('/api/servicios/').data}
+        self.assertEqual((listado[r.data['id']], listado[ajena.pk]), (True, False))
+
+    def test_trabajador_y_revisor_no_crean_ni_editan(self):
+        s = Servicio.objects.filter(empresa=self.empresa).first()
+        for rol in ('Trabajador', 'Revisor'):
+            self.assertEqual(self.crear(rol).status_code, 403, rol)
+            self.assertEqual(self.client.patch(f'/api/servicios/{s.pk}/', {'lugar': 'X'}, format='json').status_code, 403, rol)
+            self.assertFalse(self.client.get('/api/servicios/').data[0]['puede_editar'])
+
+    def test_aislamiento_entre_empresas(self):
+        self.assertEqual(self.crear(empresa_id=self.otra.pk).status_code, 403)
+        ajena = Servicio.objects.filter(empresa=self.otra).first() or Servicio.objects.create(
+            empresa=self.otra, nombre='Ajena', fecha_inicio='2026-01-01')
+        self.como('Administrador del cliente')
+        self.assertEqual(self.client.patch(f'/api/servicios/{ajena.pk}/', {'lugar': 'X'}, format='json').status_code, 404)
+
+    def test_editar_valida_fechas_contra_lo_guardado_y_desactivar(self):
+        r = self.crear()
+        url = f'/api/servicios/{r.data["id"]}/'
+        self.assertEqual(self.client.patch(url, {'fecha_termino': '2026-11-01'}, format='json').status_code, 400)
+        self.assertEqual(self.client.patch(url, {'nombre': '  '}, format='json').status_code, 400)
+        self.assertEqual(self.client.patch(url, {'activa': 'no'}, format='json').status_code, 400)
+        self.assertEqual(self.client.patch(url, {}, format='json').status_code, 400)
+        r = self.client.patch(url, {'activa': False}, format='json')
+        self.assertEqual((r.status_code, r.data['activa']), (200, False))
+        self.assertTrue(Bitacora.objects.filter(accion='DESACTIVAR', objeto='faena', objeto_id=str(r.data['id'])).exists())
+        r = self.client.patch(url, {'nombre': 'Montaje nave 4B', 'activa': True}, format='json')
+        self.assertEqual((r.data['nombre'], r.data['activa']), ('Montaje nave 4B', True))
+        self.assertIn('Montaje nave 4 → Montaje nave 4B', Bitacora.objects.filter(accion='EDITAR', objeto='faena').last().detalle)
+
+    def test_faena_desactivada_no_recibe_registros(self):
+        r = self.crear()
+        self.client.patch(f'/api/servicios/{r.data["id"]}/', {'activa': False}, format='json')
+        self.como('Supervisor')
+        formato = Formato.objects.get(codigo='SC-OPE-RDA-01')
+        enviado = self.client.post('/api/registros/', {
+            'formato_id': formato.pk, 'version': 1, 'empresa_id': self.empresa.pk, 'servicio_id': r.data['id'],
+            'valores': {'actividades': 'Montaje', 'avance': 40, 'dotacion': 8, 'incidentes': 'No', 'fotos': [PNG, PNG],
+                        'firma_supervisor': FIRMA},
+            'automaticos': {}}, format='json')
+        self.assertEqual(enviado.status_code, 400)
+        self.assertIn('desactivada', str(enviado.data))
 
 
 class CarpetasTests(Base):

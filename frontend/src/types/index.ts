@@ -46,15 +46,33 @@ export interface Empresa {
 
 export type EmpresaInput = Omit<Empresa, 'id' | 'fecha_creacion'>
 
-/** Servicio, faena u orden de trabajo de un cliente. */
+/** Servicio, faena u orden de trabajo de un cliente (RF_13). */
 export interface Servicio {
   id: number
   empresa_id: number
   nombre: string
   mandante: string
+  lugar: string
   fecha_inicio: string
   fecha_termino: string | null
+  /** Una faena no se borra: se desactiva y deja de recibir registros. */
+  activa: boolean
+  /** La cuenta en sesión puede editarla (el supervisor solo edita las faenas que tiene asignadas). */
+  puede_editar?: boolean
 }
+
+/** Datos para crear una faena (RF_13 CA1): todos obligatorios. */
+export interface ServicioInput {
+  empresa_id: number
+  nombre: string
+  mandante: string
+  lugar: string
+  fecha_inicio: string
+  fecha_termino: string
+}
+
+/** Edición parcial de una faena; `activa: false` la desactiva. */
+export type ServicioCambios = Partial<Omit<ServicioInput, 'empresa_id'>> & { activa?: boolean }
 
 /** Trabajador de la nómina de un cliente (se selecciona en los formatos). */
 export interface Trabajador {
