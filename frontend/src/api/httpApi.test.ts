@@ -167,4 +167,19 @@ describe('httpApi · elegir y cambiar empresa', () => {
     expect([crear[0], crear[1].method, cuerpo(crear)]).toEqual(['/api/servicios/', 'POST', datos])
     expect([editar[0], editar[1].method, cuerpo(editar)]).toEqual(['/api/servicios/4/', 'PATCH', { activa: false }])
   })
+
+  it('nómina: lista activa o completa, crea con POST /trabajadores/ y edita con PATCH /trabajadores/{id}/', async () => {
+    const fetchMock = vi.fn(() => respuesta(200, []))
+    vi.stubGlobal('fetch', fetchMock)
+    const api = crearHttpApi('/api', () => 't')
+    await api.listarTrabajadores(admin, 3)
+    await api.listarTrabajadores(admin, undefined, { todos: true })
+    const datos = { empresa_id: 7, nombre: 'Rosa', rut: '12.345.678-5', cargo: 'Rigger', servicio_id: null }
+    await api.crearTrabajador(datos)
+    await api.actualizarTrabajador(9, { servicio_id: 3 })
+    const [activa, completa, crear, editar] = llamadasDe(fetchMock)
+    expect([activa[0], completa[0]]).toEqual(['/api/trabajadores/?servicio=3', '/api/trabajadores/?todos=1'])
+    expect([crear[0], crear[1].method, cuerpo(crear)]).toEqual(['/api/trabajadores/', 'POST', datos])
+    expect([editar[0], editar[1].method, cuerpo(editar)]).toEqual(['/api/trabajadores/9/', 'PATCH', { servicio_id: 3 }])
+  })
 })

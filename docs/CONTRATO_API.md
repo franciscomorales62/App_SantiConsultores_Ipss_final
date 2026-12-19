@@ -78,6 +78,7 @@ El frontend ya aplica estas reglas para dar una buena experiencia, pero **se pue
 | Ver usuarios | todos | su empresa | | | | |
 | Crear, versionar y publicar formatos | ✔ | | | | | |
 | Crear y editar faenas (RF_13) | ✔ | su empresa | las suyas (queda asignado al crearla) | su empresa | | |
+| Administrar la nómina (RF_13) | ✔ | su empresa | trabajadores de sus faenas o sin faena | su empresa | | |
 | Llenar formatos publicados | | | ✔ | ✔ | | |
 | Aprobar o rechazar registros | ✔ | ✔ | | ✔ | | |
 | Ver documentos | todos | su empresa | su empresa | su empresa | solo los suyos | su empresa |
@@ -143,7 +144,10 @@ Cuerpo: `{ "razon_social", "rut", "contacto", "telefono", "activa" }`. El RUT se
 **`GET /api/servicios/`** → `[{ "id", "empresa_id", "nombre", "mandante", "lugar", "fecha_inicio", "fecha_termino", "activa", "puede_editar" }]` (de su empresa). `puede_editar` indica si la cuenta en sesión puede modificar esa faena.
 - `POST /api/servicios/` `{ "empresa_id", "nombre", "mandante", "lugar", "fecha_inicio", "fecha_termino" }` (201). Todos obligatorios; término ≥ inicio; textos de hasta 180 caracteres. Roles: SUPER_ADMIN, ADMIN_CLIENTE, PREVENCIONISTA y SUPERVISOR. Si la crea un supervisor, queda asignado a ella. Bitácora `CREAR faena`.
 - `PATCH /api/servicios/{id}/` cualquiera de los campos anteriores (salvo `empresa_id`) y `activa` (booleano). Una faena no se borra: `activa: false` la desactiva y desde ese momento no recibe registros (`400` al enviar un registro). El supervisor solo edita las faenas que tiene asignadas (`403`). Faena de otra empresa: `404`. Bitácora `EDITAR`, `ACTIVAR` o `DESACTIVAR faena`.
-**`GET /api/trabajadores/?servicio={id}`** → `[{ "id", "empresa_id", "servicio_id", "nombre", "rut", "cargo" }]`.
+**`GET /api/trabajadores/?servicio={id}`** → `[{ "id", "empresa_id", "servicio_id", "nombre", "rut", "cargo", "activo", "puede_editar" }]`. Solo trabajadores activos (son los que se ofrecen al llenar formatos); `?todos=1` incluye a los desactivados. `servicio_id` puede ser `null` (trabajador sin faena). El rol TRABAJADOR recibe `[]`.
+- `POST /api/trabajadores/` `{ "empresa_id", "nombre", "rut", "cargo", "servicio_id" }` (201). Nombre y RUT obligatorios; el RUT se valida (dígito verificador) y se guarda normalizado (`12345678-5`); RUT único dentro de la empresa. La faena debe ser de la misma empresa y estar activa. El supervisor debe indicar una de sus faenas (`403` si es otra). Bitácora `CREAR trabajador`.
+- `PATCH /api/trabajadores/{id}/` cualquiera de los campos anteriores (salvo `empresa_id`) y `activo` (booleano). Un trabajador no se borra: `activo: false` lo desactiva. Cambiar `servicio_id` registra `ASIGNAR_FAENA` en la bitácora (y es el punto donde HR-11 generará los documentos requeridos); otros cambios, `EDITAR`, `ACTIVAR` o `DESACTIVAR trabajador`. Trabajador de otra empresa: `404`.
+- Un registro (`POST /api/registros/`) no acepta trabajadores desactivados.
 
 ### 5.3 Carpetas y documentos
 
@@ -313,5 +317,6 @@ Errores: `400` si el formato no está publicado, si la versión no existe o si f
 | 1.1 | 29-11-2026 | Reunión con la clienta: subida de documentos escaneados, observaciones con fecha "actualizar hasta", campo `escaneo` y `codigo_ref` en formatos. |
 | 1.2 | 29-11-2026 | RF_01 login con RUT de empresa y bloqueo 5/15 min; RF_04 crear/editar/desactivar usuarios; RF_05 carpetas por empresa (crear, renombrar, eliminar vacía) y filtros; RF_06 carga masiva con validación por archivo. |
 | 2.1 | 29-11-2026 | Ingreso solo con correo y contraseña; si la persona está en varias empresas, `409` con la lista para elegir. `POST /api/auth/cambiar-empresa/` y `empresas_disponibles` en `/auth/yo/`. El RUT de empresa ya no se escribe al iniciar sesión. |
+| 2.3 | 19-12-2026 | RF_13 CA1 (HR-02): nómina administrable: `activo`, `servicio_id` opcional, `?todos=1`, `POST /api/trabajadores/` y `PATCH /api/trabajadores/{id}/`. |
 | 2.2 | 17-12-2026 | RF_13 CA1: faenas con `lugar` y `activa`, `POST /api/servicios/` y `PATCH /api/servicios/{id}/`; el supervisor crea faenas y queda asignado (`AsignacionServicio`). Formatos editables solo por SUPER_ADMIN. |
 | 2.0 | 29-11-2026 | Contrato implementado en el backend (repositorio SantiApp-final) y verificado de punta a punta. Autenticación JWT con `/auth/yo/`, renovación y clave inicial `1234` con cambio obligatorio; nombres de campos de Django en empresas y usuarios (traducidos por el adaptador); roles de la pauta; app `operacion` con carpetas, documentos, formatos, registros, servicios y nómina; carga masiva en multipart. |

@@ -222,7 +222,15 @@ export function crearHttpApi(baseUrl: string, almacen: AlmacenTokens | (() => st
       const cuerpo = { ...usuarioHaciaBackend(solicitante, datos, id), is_active: datos.activo }
       return completar(await post<Partial<UsuarioBackend>>(`/usuarios/${id}/`, cuerpo, 'PATCH'), datos)
     },
-    listarTrabajadores: (_u, servicioId) => pedir<Trabajador[]>(`/trabajadores/${servicioId ? `?servicio=${servicioId}` : ''}`),
+    listarTrabajadores(_u, servicioId, opciones) {
+      const params = new URLSearchParams()
+      if (servicioId) params.set('servicio', String(servicioId))
+      if (opciones?.todos) params.set('todos', '1')
+      const query = params.toString()
+      return pedir<Trabajador[]>(`/trabajadores/${query ? `?${query}` : ''}`)
+    },
+    crearTrabajador: (datos) => post<Trabajador>('/trabajadores/', datos),
+    actualizarTrabajador: (id, cambios) => post<Trabajador>(`/trabajadores/${id}/`, cambios, 'PATCH'),
 
     listarCarpetas: (empresaId) => pedir<Carpeta[]>(`/carpetas/${empresaId ? `?empresa=${empresaId}` : ''}`),
     crearCarpeta: (_u, datos) => post<Carpeta>('/carpetas/', datos),

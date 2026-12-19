@@ -2,7 +2,7 @@ import type { ApiService } from '../types'
 import { ApiError, datosDeFormato } from '../types'
 import type {
   Alerta, Carpeta, Documento, Empresa, EmpresaInput, EntradaBitacora, EventoCalendario, Formato, Registro, Requisito, Servicio, ServicioInput,
-  TareaProgramada, Usuario, UsuarioInput,
+  TareaProgramada, Trabajador, TrabajadorCambios, Usuario, UsuarioInput,
 } from '../../types'
 import {
   puedeAccederEmpresa, puedeCargarDocumentos, puedeGestionarCarpetas, puedeGestionarUsuarios, puedeObservar, rolesAsignables,
@@ -58,6 +58,32 @@ export function crearMockApi(retardoMs = 250): ApiService {
     const inicio = d.fecha_inicio ?? actual?.fecha_inicio
     const termino = d.fecha_termino ?? actual?.fecha_termino
     if (inicio && termino && termino < inicio) throw new ApiError('La fecha de término no puede ser anterior a la de inicio', 400)
+  }
+  // RF_13 CA1 (HR-02): nómina editable, con las mismas reglas que TrabajadoresView del backend.
+  let trabajadores: Trabajador[] = trabajadoresIniciales.map((t) => ({ ...t }))
+  const administraNomina = (u: Usuario) => ['SUPER_ADMIN', 'ADMIN_CLIENTE', 'PREVENCIONISTA', 'SUPERVISOR'].includes(u.rol)
+  const puedeEditarTrabajador = (u: Usuario, servicioId: number | null) => administraNomina(u) && (u.rol !== 'SUPERVISOR'
+    || servicioId === null || asignaciones.some((a) => a.usuario_id === u.id && a.servicio_id === servicioId))
+  function validarTrabajador(u: Usuario, empresaId: number, d: TrabajadorCambios, actual?: Trabajador) {
+    if (!actual || 'nombre' in d) {
+      const nombre = String(d.nombre ?? '').trim()
+      if (!nombre) throw new ApiError('Indica el nombre del trabajador', 400)
+      if (nombre.length > 180) throw new ApiError('El nombre admite hasta 180 caracteres', 400)
+    }
+    if (!actual || 'rut' in d) {
+      if (!validarRut(String(d.rut ?? ''))) throw new ApiError('Ingresa un RUT válido.', 400)
+      const rut = formatearRut(String(d.rut))
+      if (trabajadores.some((t) => t.empresa_id === empresaId && t.rut === rut && t.id !== actual?.id)) {
+        throw new ApiError('Ya hay un trabajador con ese RUT en la nómina de la empresa', 400)
+      }
+    }
+    if ('cargo' in d && String(d.cargo ?? '').trim().length > 120) throw new ApiError('El cargo admite hasta 120 caracteres', 400)
+    if ('servicio_id' in d && d.servicio_id != null) {
+      const s = servicios.find((x) => x.id === d.servicio_id && x.empresa_id === empresaId)
+      if (!s) throw new ApiError('La faena no pertenece a la empresa', 400)
+      if (!s.activa && actual?.servicio_id !== s.id) throw new ApiError('La faena está desactivada: no se le asignan trabajadores', 400)
+    }
+    if ('servicio_id' in d && !puedeEditarTrabajador(u, d.servicio_id ?? null)) throw new ApiError('Solo puedes asignar trabajadores a tus faenas', 403)
   }
   let carpetas: Carpeta[] = carpetasIniciales.map((c) => ({ ...c, empresa_id: null }))
   /** Intentos fallidos de inicio de sesión por usuario (RF_01: bloqueo de 15 min tras 5 fallos). */
@@ -303,14 +329,53 @@ export function crearMockApi(retardoMs = 250): ApiService {
       return esperar(editado)
     },
 
-    async listarTrabajadores(usuario, servicioId) {
+    async listarTrabajadores(usuario, servicioId, opciones) {
       // El trabajador no recibe la nómina (RUT y cargo de todos), igual que el backend.
       if (usuario.rol === 'TRABAJADOR') return esperar([])
       return esperar(
-        trabajadoresIniciales.filter(
-          (t) => puedeAccederEmpresa(usuario, t.empresa_id) && (!servicioId || t.servicio_id === servicioId),
-        ),
+        trabajadores
+          .filter((t) => puedeAccederEmpresa(usuario, t.empresa_id) && (!servicioId || t.servicio_id === servicioId) && (opciones?.todos || t.activo))
+          .map((t) => ({ ...t, puede_editar: puedeEditarTrabajador(usuario, t.servicio_id) })),
       )
+    },
+
+    async crearTrabajador(datos) {
+      const u = usuarioActual()
+      if (!administraNomina(u)) throw new ApiError('Tu rol no puede administrar la nómina', 403)
+      if (!puedeAccederEmpresa(u, datos.empresa_id)) throw new ApiError('No tienes acceso a esa empresa', 403)
+      validarTrabajador(u, datos.empresa_id, datos)
+      if (u.rol === 'SUPERVISOR' && datos.servicio_id == null) throw new ApiError('Indica una de tus faenas para el trabajador', 400)
+      const nuevo: Trabajador = {
+        id: Math.max(0, ...trabajadores.map((t) => t.id)) + 1, empresa_id: datos.empresa_id, servicio_id: datos.servicio_id ?? null,
+        nombre: datos.nombre.trim(), rut: formatearRut(datos.rut), cargo: (datos.cargo ?? '').trim(), activo: true,
+      }
+      trabajadores = [...trabajadores, nuevo]
+      const faena = servicios.find((s) => s.id === nuevo.servicio_id)
+      auditar('CREAR', 'trabajador', `${nuevo.nombre} (${nuevo.rut})${faena ? ` en ${faena.nombre}` : ' sin faena'}`, nuevo.empresa_id)
+      return esperar({ ...nuevo, puede_editar: true })
+    },
+
+    async actualizarTrabajador(id, cambios) {
+      const u = usuarioActual()
+      const actual = trabajadores.find((t) => t.id === id && puedeAccederEmpresa(u, t.empresa_id))
+      if (!actual) throw new ApiError('Trabajador no encontrado', 404)
+      if (!administraNomina(u)) throw new ApiError('Tu rol no puede administrar la nómina', 403)
+      if (!puedeEditarTrabajador(u, actual.servicio_id)) throw new ApiError('Solo puedes editar trabajadores de tus faenas', 403)
+      if (Object.keys(cambios).length === 0) throw new ApiError('No hay cambios que guardar', 400)
+      validarTrabajador(u, actual.empresa_id, cambios, actual)
+      const limpios: TrabajadorCambios = { ...cambios }
+      if (limpios.nombre !== undefined) limpios.nombre = limpios.nombre.trim()
+      if (limpios.cargo !== undefined) limpios.cargo = limpios.cargo.trim()
+      if (limpios.rut !== undefined) limpios.rut = formatearRut(limpios.rut)
+      const editado: Trabajador = { ...actual, ...limpios, servicio_id: 'servicio_id' in cambios ? cambios.servicio_id ?? null : actual.servicio_id }
+      trabajadores = trabajadores.map((t) => (t.id === id ? editado : t))
+      const nombreFaena = (sid: number | null) => servicios.find((s) => s.id === sid)?.nombre ?? 'sin faena'
+      if (editado.servicio_id !== actual.servicio_id) {
+        auditar('ASIGNAR_FAENA', 'trabajador', `${editado.nombre}: ${nombreFaena(actual.servicio_id)} → ${nombreFaena(editado.servicio_id)}`, editado.empresa_id)
+      }
+      if (Object.keys(cambios).length === 1 && 'activo' in cambios) auditar(editado.activo ? 'ACTIVAR' : 'DESACTIVAR', 'trabajador', `${editado.nombre} (${editado.rut})`, editado.empresa_id)
+      else if (Object.keys(cambios).some((k) => k !== 'servicio_id')) auditar('EDITAR', 'trabajador', editado.nombre, editado.empresa_id)
+      return esperar({ ...editado, puede_editar: puedeEditarTrabajador(u, editado.servicio_id) })
     },
 
     async listarCarpetas(empresaId) {

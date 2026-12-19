@@ -22,6 +22,7 @@ from rest_framework.views import APIView
 
 from usuarios.estructura_documental import DocumentoCargaSerializer, descargar_documento, guardar_documento
 from usuarios.models import Carpeta, Departamento, Documento, Empresa
+from usuarios.vinculos_empresa import normalizar_rut
 from usuarios.permisos_empresa import (
     GERENTE, PREVENCIONISTA, REVISOR, SUPER_ADMIN, SUPERVISOR, TRABAJADOR,
     empresa_usuario, es_administrador_santi, rol_de,
@@ -104,9 +105,12 @@ def servicio_json(s, editables=None):
     return datos
 
 
-def trabajador_json(t):
-    return {'id': t.id, 'empresa_id': t.empresa_id, 'servicio_id': t.servicio_id, 'nombre': t.nombre,
-            'rut': t.rut, 'cargo': t.cargo}
+def trabajador_json(t, editables=None):
+    datos = {'id': t.id, 'empresa_id': t.empresa_id, 'servicio_id': t.servicio_id, 'nombre': t.nombre,
+             'rut': t.rut, 'cargo': t.cargo, 'activo': t.activo}
+    if editables is not None:
+        datos['puede_editar'] = puede_editar_trabajador(editables, t.servicio_id)
+    return datos
 
 
 # RF_13 CA1 (y decisión de la clienta del 17-12-2026): también el supervisor crea faenas.
@@ -197,6 +201,78 @@ class ServicioDetalleView(APIView):
         return Response(servicio_json(s, editables))
 
 
+# ---------------------------------------------------------------------------
+# Nómina de trabajadores (RF_13 CA1, HR-02). Mismos roles que las faenas.
+# ---------------------------------------------------------------------------
+
+LARGO_NOMBRE_TRABAJADOR = 180
+LARGO_CARGO_TRABAJADOR = 120
+
+
+def puede_editar_trabajador(editables, servicio_id):
+    """El supervisor administra a los trabajadores de sus faenas y a los que aún no tienen faena.
+
+    `editables` es False para los roles que no administran la nómina.
+    """
+    if editables is False:
+        return False
+    return editables is True or servicio_id is None or servicio_id in editables
+
+
+def al_asignar_faena(trabajador, servicio_anterior_id):
+    """Gancho de HR-11: al asignar o cambiar la faena se generarán los documentos requeridos del trabajador.
+
+    Hoy no hace nada; HR-11 lo completa sin tocar las vistas.
+    """
+
+
+def datos_trabajador(d, empresa, editables, actual=None):
+    """Valida los datos de un trabajador. Al crear, nombre y RUT son obligatorios; al editar, solo lo enviado."""
+    limpios = {}
+    if actual is None or 'nombre' in d:
+        nombre = str(d.get('nombre') or '').strip()
+        if not nombre:
+            error('Indica el nombre del trabajador')
+        if len(nombre) > LARGO_NOMBRE_TRABAJADOR:
+            error(f'El nombre admite hasta {LARGO_NOMBRE_TRABAJADOR} caracteres')
+        limpios['nombre'] = nombre
+    if actual is None or 'rut' in d:
+        try:
+            rut = normalizar_rut(str(d.get('rut') or ''))
+        except ValidationError as exc:
+            error(str(exc.detail[0]) if isinstance(exc.detail, list) else 'Ingresa un RUT válido.')
+        otro = TrabajadorNomina.objects.filter(empresa=empresa, rut=rut)
+        if actual is not None:
+            otro = otro.exclude(pk=actual.pk)
+        if otro.exists():
+            error('Ya hay un trabajador con ese RUT en la nómina de la empresa')
+        limpios['rut'] = rut
+    if 'cargo' in d:
+        cargo = str(d.get('cargo') or '').strip()
+        if len(cargo) > LARGO_CARGO_TRABAJADOR:
+            error(f'El cargo admite hasta {LARGO_CARGO_TRABAJADOR} caracteres')
+        limpios['cargo'] = cargo
+    if 'servicio_id' in d:
+        servicio_id = d.get('servicio_id')
+        if servicio_id in (None, ''):
+            limpios['servicio'] = None
+        else:
+            servicio = Servicio.objects.filter(pk=servicio_id, empresa=empresa).first() if str(servicio_id).isdigit() else None
+            if servicio is None:
+                error('La faena no pertenece a la empresa')
+            cambia = actual is None or actual.servicio_id != servicio.id
+            if cambia and not servicio.activa:
+                error('La faena está desactivada: no se le asignan trabajadores')
+            limpios['servicio'] = servicio
+        if not puede_editar_trabajador(editables, limpios['servicio'] and limpios['servicio'].id):
+            error('Solo puedes asignar trabajadores a tus faenas', 403)
+    if 'activo' in d:
+        if not isinstance(d['activo'], bool):
+            error('El estado del trabajador debe ser verdadero o falso')
+        limpios['activo'] = d['activo']
+    return limpios
+
+
 class TrabajadoresView(APIView):
     permission_classes = (IsAuthenticated,)
 
@@ -207,7 +283,67 @@ class TrabajadoresView(APIView):
         qs = TrabajadorNomina.objects.filter(empresa__in=empresas_visibles(request.user))
         if request.query_params.get('servicio'):
             qs = qs.filter(servicio_id=request.query_params['servicio'])
-        return Response([trabajador_json(t) for t in qs])
+        # Al llenar formatos solo se ofrecen trabajadores activos; la administración pide ?todos=1.
+        if request.query_params.get('todos') != '1':
+            qs = qs.filter(activo=True)
+        editables = faenas_editables(request.user) if puede_administrar_nomina(request.user) else False
+        return Response([trabajador_json(t, editables) for t in qs])
+
+    def post(self, request):
+        if not puede_administrar_nomina(request.user):
+            error('Tu rol no puede administrar la nómina', 403)
+        empresa = empresa_permitida(request.user, request.data.get('empresa_id'))
+        editables = faenas_editables(request.user)
+        datos = datos_trabajador(request.data, empresa, editables)
+        datos.pop('activo', None)  # un trabajador nuevo siempre parte activo
+        if editables is not True and datos.get('servicio') is None:
+            error('Indica una de tus faenas para el trabajador')
+        with transaction.atomic():
+            t = TrabajadorNomina.objects.create(empresa=empresa, **datos)
+            if t.servicio_id:
+                al_asignar_faena(t, None)
+        _auditar(request, 'CREAR', 'trabajador', t.id,
+                 f'{t.nombre} ({t.rut})' + (f' en {t.servicio.nombre}' if t.servicio_id else ' sin faena'), empresa)
+        return Response(trabajador_json(t, editables), status=201)
+
+
+def puede_administrar_nomina(usuario):
+    return es_administrador_santi(usuario) or puede(usuario, *ROLES_FAENAS)
+
+
+class TrabajadorDetalleView(APIView):
+    permission_classes = (IsAuthenticated,)
+
+    def patch(self, request, pk):
+        t = TrabajadorNomina.objects.filter(pk=pk, empresa__in=empresas_visibles(request.user)).select_related('servicio').first()
+        if t is None:
+            raise NotFound('Trabajador no encontrado')
+        if not puede_administrar_nomina(request.user):
+            error('Tu rol no puede administrar la nómina', 403)
+        editables = faenas_editables(request.user)
+        if not puede_editar_trabajador(editables, t.servicio_id):
+            error('Solo puedes editar trabajadores de tus faenas', 403)
+        datos = datos_trabajador(request.data, t.empresa, editables, t)
+        if not datos:
+            error('No hay cambios que guardar')
+        anterior = t.servicio
+        cambios = [f'{k}: {getattr(t, k)} → {v}' for k, v in datos.items() if k != 'servicio' and getattr(t, k) != v]
+        cambia_faena = 'servicio' in datos and datos['servicio'] != anterior
+        with transaction.atomic():
+            for k, v in datos.items():
+                setattr(t, k, v)
+            t.save(update_fields=list(datos))
+            if cambia_faena and t.servicio_id:
+                al_asignar_faena(t, anterior.id if anterior else None)
+        if cambia_faena:
+            _auditar(request, 'ASIGNAR_FAENA', 'trabajador', t.id,
+                     f'{t.nombre}: {anterior.nombre if anterior else "sin faena"} → {t.servicio.nombre if t.servicio else "sin faena"}',
+                     t.empresa)
+        if set(datos) == {'activo'}:
+            _auditar(request, 'ACTIVAR' if t.activo else 'DESACTIVAR', 'trabajador', t.id, f'{t.nombre} ({t.rut})', t.empresa)
+        elif cambios:
+            _auditar(request, 'EDITAR', 'trabajador', t.id, '; '.join(cambios), t.empresa)
+        return Response(trabajador_json(t, editables))
 
 
 # ---------------------------------------------------------------------------
@@ -685,7 +821,7 @@ class RegistrosView(APIView):
         # RNF_02: los trabajadores del registro deben ser de la nómina de esta empresa (no de otra).
         pares = trabajadores_del_registro(version.campos, valores)
         propios = {str(pk) for pk in TrabajadorNomina.objects.filter(
-            empresa=empresa, pk__in=[int(v) for _, v in pares if str(v).isascii() and str(v).isdigit()]).values_list('pk', flat=True)}
+            empresa=empresa, activo=True, pk__in=[int(v) for _, v in pares if str(v).isascii() and str(v).isdigit()]).values_list('pk', flat=True)}
         for clave, v in pares:
             if str(v) not in propios and clave not in errores:
                 errores[clave] = 'El trabajador no pertenece a la nómina de la empresa'

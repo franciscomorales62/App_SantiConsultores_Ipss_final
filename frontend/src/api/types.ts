@@ -1,7 +1,8 @@
 import type {
   ArchivoCarga, CargaMasivaInput, CarpetaInput, ResumenCarga, UsuarioInput,
   Campo, Carpeta, Documento, DocumentoInput, Empresa, EmpresaInput, EstadoFormato, EstadoRegistro, Formato, Registro,
-  ObservacionInput, OpcionEmpresa, RegistroInput, Servicio, ServicioCambios, ServicioInput, Sesion, Trabajador, Usuario,
+  ObservacionInput, OpcionEmpresa, RegistroInput, Servicio, ServicioCambios, ServicioInput, Sesion, Trabajador, TrabajadorCambios,
+  TrabajadorInput, Usuario,
   Alerta, EntradaBitacora, EventoCalendario, Requisito, RequisitoInput, TareaProgramada, TareaProgramadaInput,
 } from '../types'
 
@@ -46,7 +47,11 @@ export interface ApiService {
   /** RF_04: crear y editar usuarios (incluye desactivar y reactivar con `activo`). */
   crearUsuario(usuario: Usuario, datos: UsuarioInput): Promise<Usuario>
   actualizarUsuario(usuario: Usuario, id: number, datos: UsuarioInput): Promise<Usuario>
-  listarTrabajadores(usuario: Usuario, servicioId?: number): Promise<Trabajador[]>
+  /** Nómina activa (para llenar formatos); con `todos` incluye a los desactivados (administración de la nómina). */
+  listarTrabajadores(usuario: Usuario, servicioId?: number, opciones?: { todos?: boolean }): Promise<Trabajador[]>
+  /** RF_13 CA1 (HR-02): agregar, editar, cambiar de faena y desactivar trabajadores de la nómina. */
+  crearTrabajador(datos: TrabajadorInput): Promise<Trabajador>
+  actualizarTrabajador(id: number, cambios: TrabajadorCambios): Promise<Trabajador>
 
   /** Carpetas base de la pauta y, si se indica la empresa, también las propias de esa empresa. */
   listarCarpetas(empresaId?: number): Promise<Carpeta[]>

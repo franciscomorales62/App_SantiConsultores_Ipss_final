@@ -74,15 +74,30 @@ export interface ServicioInput {
 /** Edición parcial de una faena; `activa: false` la desactiva. */
 export type ServicioCambios = Partial<Omit<ServicioInput, 'empresa_id'>> & { activa?: boolean }
 
-/** Trabajador de la nómina de un cliente (se selecciona en los formatos). */
+/** Trabajador de la nómina de un cliente (se selecciona en los formatos). Puede estar sin faena. */
 export interface Trabajador {
   id: number
   empresa_id: number
-  servicio_id: number
+  servicio_id: number | null
   nombre: string
   rut: string
   cargo: string
+  /** Un trabajador desactivado no se borra: deja de ofrecerse al llenar formatos. */
+  activo: boolean
+  /** Si la cuenta en sesión puede editarlo (el supervisor, solo los de sus faenas o sin faena). */
+  puede_editar?: boolean
 }
+
+/** RF_13 CA1 (HR-02): datos para agregar un trabajador a la nómina. */
+export interface TrabajadorInput {
+  empresa_id: number
+  nombre: string
+  rut: string
+  cargo: string
+  servicio_id: number | null
+}
+
+export type TrabajadorCambios = Partial<Omit<TrabajadorInput, 'empresa_id'>> & { activo?: boolean }
 
 /** Áreas de la codificación SC-[ÁREA]-[TIPO]-[N°]. */
 export type Departamento = 'PRP' | 'RRHH' | 'OPE' | 'ADM'

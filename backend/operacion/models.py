@@ -55,11 +55,13 @@ class AsignacionServicio(models.Model):
 
 
 class TrabajadorNomina(models.Model):
+    """Trabajador de la nómina de una empresa. Puede estar sin faena; un trabajador desactivado no se borra."""
     empresa = models.ForeignKey(Empresa, on_delete=models.PROTECT, related_name='nomina')
-    servicio = models.ForeignKey(Servicio, on_delete=models.PROTECT, related_name='trabajadores')
+    servicio = models.ForeignKey(Servicio, on_delete=models.PROTECT, related_name='trabajadores', null=True, blank=True)
     nombre = models.CharField(max_length=180)
     rut = models.CharField(max_length=12)
     cargo = models.CharField(max_length=120, blank=True, default='')
+    activo = models.BooleanField(default=True)
 
     class Meta:
         ordering = ('nombre', 'id')

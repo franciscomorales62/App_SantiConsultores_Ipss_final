@@ -216,6 +216,102 @@ class FaenasTests(Base):
         self.assertIn('desactivada', str(enviado.data))
 
 
+
+class NominaTests(Base):
+    """RF_13 CA1: la nómina de trabajadores se administra desde la app (HR-02)."""
+
+    def setUp(self):
+        super().setUp()
+        self.faena = Servicio.objects.filter(empresa=self.empresa).order_by('id').first()
+        self.otra_faena = Servicio.objects.create(empresa=self.empresa, nombre='Faena B', mandante='M', lugar='L',
+                                                  fecha_inicio='2026-12-01', fecha_termino='2026-12-31')
+
+    def crear(self, rol='Administrador del cliente', **cambios):
+        self.como(rol)
+        datos = {'empresa_id': self.empresa.pk, 'nombre': 'Rosa Fuentes', 'rut': '12.345.678-5', 'cargo': 'Rigger',
+                 'servicio_id': self.faena.pk}
+        datos.update(cambios)
+        return self.client.post('/api/trabajadores/', datos, format='json')
+
+    def test_crear_trabajador_normaliza_rut_y_queda_en_bitacora(self):
+        r = self.crear()
+        self.assertEqual(r.status_code, 201, r.data)
+        self.assertEqual({k: r.data[k] for k in ('nombre', 'rut', 'cargo', 'servicio_id', 'activo', 'puede_editar')},
+                         {'nombre': 'Rosa Fuentes', 'rut': '12345678-5', 'cargo': 'Rigger', 'servicio_id': self.faena.pk,
+                          'activo': True, 'puede_editar': True})
+        self.assertTrue(Bitacora.objects.filter(accion='CREAR', objeto='trabajador', objeto_id=str(r.data['id'])).exists())
+        self.assertEqual(self.crear(rut='11.111.111-1', servicio_id=None).data['servicio_id'], None)
+
+    def test_rut_invalido_o_duplicado_y_nombre_obligatorio(self):
+        self.assertEqual(self.crear().status_code, 201)
+        duplicado = self.crear(rut='12345678-5', nombre='Otra')
+        self.assertEqual(duplicado.status_code, 400)
+        self.assertIn('Ya hay un trabajador con ese RUT', duplicado.data['detail'])
+        malo = self.crear(rut='12.345.678-9')
+        self.assertEqual((malo.status_code, malo.data['detail']), (400, 'El dígito verificador del RUT no coincide.'))
+        self.assertEqual(self.crear(rut='abc').data['detail'], 'Ingresa un RUT válido.')
+        self.assertEqual(self.crear(rut='11111111-1', nombre=' ').data['detail'], 'Indica el nombre del trabajador')
+        # El mismo RUT sí puede estar en la nómina de otra empresa.
+        self.assertEqual(self.crear('admin', empresa_id=self.otra.pk, servicio_id=None).status_code, 201)
+
+    def test_inactivo_no_aparece_al_llenar_formatos(self):
+        t = self.crear().data
+        r = self.client.patch(f'/api/trabajadores/{t["id"]}/', {'activo': False}, format='json')
+        self.assertEqual((r.status_code, r.data['activo']), (200, False))
+        self.assertTrue(Bitacora.objects.filter(accion='DESACTIVAR', objeto='trabajador', objeto_id=str(t['id'])).exists())
+        self.assertNotIn(t['id'], [x['id'] for x in self.client.get('/api/trabajadores/').data])
+        self.assertNotIn(t['id'], [x['id'] for x in self.client.get(f'/api/trabajadores/?servicio={self.faena.pk}').data])
+        self.assertIn(t['id'], [x['id'] for x in self.client.get('/api/trabajadores/?todos=1').data])
+
+    def test_cambio_de_faena_queda_en_bitacora(self):
+        t = self.crear().data
+        r = self.client.patch(f'/api/trabajadores/{t["id"]}/', {'servicio_id': self.otra_faena.pk, 'cargo': 'Capataz'},
+                              format='json')
+        self.assertEqual((r.status_code, r.data['servicio_id'], r.data['cargo']), (200, self.otra_faena.pk, 'Capataz'))
+        b = Bitacora.objects.get(accion='ASIGNAR_FAENA', objeto='trabajador', objeto_id=str(t['id']))
+        self.assertIn(f'{self.faena.nombre} → Faena B', b.detalle)
+        self.assertTrue(Bitacora.objects.filter(accion='EDITAR', objeto='trabajador', detalle__contains='Rigger → Capataz').exists())
+        self.otra_faena.activa = False
+        self.otra_faena.save()
+        r = self.client.patch(f'/api/trabajadores/{t["id"]}/', {'servicio_id': self.faena.pk}, format='json')
+        self.assertEqual(r.status_code, 200)
+        r = self.client.patch(f'/api/trabajadores/{t["id"]}/', {'servicio_id': self.otra_faena.pk}, format='json')
+        self.assertEqual(r.status_code, 400)
+        self.assertIn('desactivada', r.data['detail'])
+
+    def test_supervisor_solo_administra_la_nomina_de_sus_faenas(self):
+        sup = self.cuentas['Supervisor']
+        AsignacionServicio.objects.create(usuario=sup, servicio=self.faena)
+        propio = self.crear('Supervisor')
+        self.assertEqual(propio.status_code, 201, propio.data)
+        self.assertEqual(self.crear('Supervisor', rut='11111111-1', servicio_id=self.otra_faena.pk).status_code, 403)
+        self.assertEqual(self.crear('Supervisor', rut='11111111-1', servicio_id=None).status_code, 400)
+        ajeno = self.crear('Prevencionista', rut='22222222-2', servicio_id=self.otra_faena.pk).data
+        self.como('Supervisor')
+        self.assertEqual(self.client.patch(f'/api/trabajadores/{ajeno["id"]}/', {'cargo': 'X'}, format='json').status_code, 403)
+        self.assertEqual(self.client.patch(f'/api/trabajadores/{propio.data["id"]}/', {'servicio_id': self.otra_faena.pk},
+                                           format='json').status_code, 403)
+        lista = {t['id']: t['puede_editar'] for t in self.client.get('/api/trabajadores/?todos=1').data}
+        self.assertEqual((lista[propio.data['id']], lista[ajeno['id']]), (True, False))
+
+    def test_trabajador_y_revisor_no_administran_la_nomina(self):
+        t = self.crear().data
+        for rol in ('Trabajador', 'Revisor'):
+            self.assertEqual(self.crear(rol, rut='11111111-1').status_code, 403)
+            self.assertEqual(self.client.patch(f'/api/trabajadores/{t["id"]}/', {'cargo': 'X'}, format='json').status_code, 403)
+        self.assertEqual(self.client.get('/api/trabajadores/').data[0]['puede_editar'], False)
+
+    def test_aislamiento_entre_empresas(self):
+        self.assertEqual(self.crear(empresa_id=self.otra.pk, servicio_id=None).status_code, 403)
+        ajeno = self.crear('admin', empresa_id=self.otra.pk, servicio_id=None).data
+        self.como('Administrador del cliente')
+        self.assertEqual(self.client.patch(f'/api/trabajadores/{ajeno["id"]}/', {'cargo': 'X'}, format='json').status_code, 404)
+        faena_ajena = Servicio.objects.create(empresa=self.otra, nombre='Ajena', mandante='M', lugar='L',
+                                              fecha_inicio='2026-12-01', fecha_termino='2026-12-31')
+        r = self.crear(rut='11111111-1', servicio_id=faena_ajena.pk)
+        self.assertEqual((r.status_code, r.data['detail']), (400, 'La faena no pertenece a la empresa'))
+        self.assertTrue(all(t['empresa_id'] == self.empresa.pk for t in self.client.get('/api/trabajadores/?todos=1').data))
+
 class CarpetasTests(Base):
     def test_base_sin_empresa_y_materializada_por_empresa(self):
         self.como('Supervisor')

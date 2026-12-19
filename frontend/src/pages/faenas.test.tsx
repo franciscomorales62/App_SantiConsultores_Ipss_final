@@ -9,7 +9,7 @@ describe('RF_13 CA1 · faenas creadas desde la app (HR-01)', () => {
     const user = await ingresar('admin@andinos.cl')
     await user.click(await screen.findByRole('link', { name: 'Faenas' }))
     expect(await screen.findByRole('heading', { name: 'Faenas' })).toBeInTheDocument()
-    expect(screen.getByText('Montaje estructural Galpón 3')).toBeInTheDocument()
+    expect(within(screen.getByRole('table', { name: 'Faenas' })).getByText('Montaje estructural Galpón 3')).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Nueva faena' }))
     const form = screen.getByRole('form', { name: 'Nueva faena' })
     await user.click(within(form).getByRole('button', { name: 'Crear faena' }))
@@ -25,7 +25,7 @@ describe('RF_13 CA1 · faenas creadas desde la app (HR-01)', () => {
     await user.type(within(form).getByLabelText('Fecha de término'), '2027-01-30')
     await user.click(within(form).getByRole('button', { name: 'Crear faena' }))
     expect(await screen.findByRole('status')).toHaveTextContent('Faena creada.')
-    const fila = (await screen.findByText('Montaje nave 4')).closest('tr')!
+    const fila = (await within(screen.getByRole('table', { name: 'Faenas' })).findByText('Montaje nave 4')).closest('tr')!
     expect(within(fila).getByText('Aguas Blancas')).toBeInTheDocument()
     expect(within(fila).getByText('Activa')).toBeInTheDocument()
   })
@@ -37,7 +37,8 @@ describe('RF_13 CA1 · faenas creadas desde la app (HR-01)', () => {
     await user.click(await screen.findByRole('link', { name: 'Faenas' }))
     await user.click(await screen.findByRole('button', { name: 'Desactivar Montaje estructural Galpón 3' }))
     expect(await screen.findByRole('status')).toHaveTextContent('desactivada')
-    expect(within(screen.getByText('Montaje estructural Galpón 3').closest('tr')!).getByText('Inactiva')).toBeInTheDocument()
+    const tabla = screen.getByRole('table', { name: 'Faenas' })
+    expect(within(within(tabla).getByText('Montaje estructural Galpón 3').closest('tr')!).getByText('Inactiva')).toBeInTheDocument()
     const formato = (await api.listarFormatos()).find((f) => f.estado === 'PUBLICADO')!
     const version = formato.versiones.at(-1)!.version
     await expect(api.crearRegistro({ formato_id: formato.id, codigo: formato.codigo, version, empresa_id: 1, servicio_id: 1, usuario_id: 4, valores: {},
@@ -51,7 +52,7 @@ describe('RF_13 CA1 · faenas creadas desde la app (HR-01)', () => {
     renderApp('/login', api)
     const user = await ingresar('supervisor@andinos.cl')
     await user.click(await screen.findByRole('link', { name: 'Faenas' }))
-    expect(await screen.findByText('Montaje estructural Galpón 3')).toBeInTheDocument()
+    expect(await within(await screen.findByRole('table', { name: 'Faenas' })).findByText('Montaje estructural Galpón 3')).toBeInTheDocument()
     expect(screen.queryByText('Faena ajena')).not.toBeInTheDocument()
     await expect(api.actualizarServicio(ajena.id, { lugar: 'X' })).rejects.toThrow('No puedes editar esta faena')
     await user.click(screen.getByRole('button', { name: 'Nueva faena' }))
@@ -68,7 +69,7 @@ describe('RF_13 CA1 · faenas creadas desde la app (HR-01)', () => {
     await user.clear(within(edicion).getByLabelText('Lugar'))
     await user.type(within(edicion).getByLabelText('Lugar'), 'Correa 3')
     await user.click(within(edicion).getByRole('button', { name: 'Guardar cambios' }))
-    expect(await screen.findByText('Correa 3')).toBeInTheDocument()
+    expect(await within(screen.getByRole('table', { name: 'Faenas' })).findByText('Correa 3')).toBeInTheDocument()
   })
 
   it.each(['trabajador@andinos.cl', 'revisor@andinos.cl'])('%s no tiene la sección Faenas', async (correo) => {

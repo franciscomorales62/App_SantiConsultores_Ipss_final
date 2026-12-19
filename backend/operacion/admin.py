@@ -37,7 +37,7 @@ class AsignacionServicioAdmin(admin.ModelAdmin):
 
 @admin.register(TrabajadorNomina)
 class TrabajadorNominaAdmin(admin.ModelAdmin):
-    list_display = ('nombre', 'rut', 'cargo', 'empresa', 'servicio')
+    list_display = ('nombre', 'rut', 'cargo', 'empresa', 'servicio', 'activo')
     list_filter = ('empresa',)
     search_fields = ('nombre', 'rut')
 
