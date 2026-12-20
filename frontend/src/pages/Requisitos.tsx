@@ -6,8 +6,11 @@ import { useCarga } from '../hooks/useCarga'
 import type { Alerta, EstadoRequisito, RequisitoInput } from '../types'
 import { CatalogoTipos } from './CatalogoTipos'
 
-const TEXTO_ESTADO: Record<EstadoRequisito, string> = { FALTA: 'Falta', VENCIDO: 'Vencido', POR_VENCER: 'Por vencer', VIGENTE: 'Vigente' }
-const CLASE_ESTADO: Record<EstadoRequisito, string> = { FALTA: 'vencido', VENCIDO: 'vencido', POR_VENCER: 'por_vencer', VIGENTE: 'vigente' }
+const TEXTO_ESTADO: Record<EstadoRequisito, string> = { FALTA: 'Falta', PENDIENTE: 'Pendiente', VENCIDO: 'Vencido', POR_VENCER: 'Por vencer', VIGENTE: 'Vigente' }
+// HR-09: PENDIENTE usa la clase existente de los registros enviados, igual que el estado de los documentos.
+const CLASE_ESTADO: Record<EstadoRequisito, string> = {
+  FALTA: 'badge-vencido', PENDIENTE: 'reg-enviado', VENCIDO: 'badge-vencido', POR_VENCER: 'badge-por_vencer', VIGENTE: 'badge-vigente',
+}
 const TEXTO_ALERTA: Record<Alerta['tipo'], string> = { VENCIDO: 'Vencido', FALTA: 'Falta documento', OBSERVACION: 'Observación vencida', POR_VENCER: 'Por vencer' }
 
 /** RF_07: catálogo de requisitos por mandante, su estado y las alertas de vencimiento. */
@@ -25,7 +28,7 @@ export function Requisitos() {
     [api, usuario, esSanti],
   )
   const { datos, error, cargando, recargar } = useCarga(cargar)
-  const vacio: RequisitoInput = { empresa_id: usuario.empresa_id ?? 0, mandante: '', nombre: '', tipo_id: 0, dias_aviso: 30 }
+  const vacio: RequisitoInput = { empresa_id: usuario.empresa_id ?? 0, mandante: '', nombre: '', tipo_id: 0, dias_aviso: 15 }
   const [form, setForm] = useState<RequisitoInput | null>(null)
   const [errorForm, setErrorForm] = useState<string | null>(null)
 
@@ -113,7 +116,7 @@ export function Requisitos() {
                 <td>{r.nombre}</td>
                 <td>{r.tipo_documento}</td>
                 <td>{r.fecha_vencimiento ?? '—'}</td>
-                <td><span className={`badge badge-${CLASE_ESTADO[r.estado]}`}>{TEXTO_ESTADO[r.estado]}</span></td>
+                <td><span className={`badge ${CLASE_ESTADO[r.estado]}`}>{TEXTO_ESTADO[r.estado]}</span></td>
                 {define && <td><button className="btn btn-sec btn-chico" onClick={() => quitar(r.id)}>Quitar</button></td>}
               </tr>
             ))}

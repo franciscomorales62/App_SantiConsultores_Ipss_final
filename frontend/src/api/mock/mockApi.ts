@@ -1,11 +1,11 @@
 import type { ApiService } from '../types'
 import { ApiError, datosDeFormato } from '../types'
 import type {
-  Alerta, Campo, Carpeta, Documento, Empresa, EmpresaInput, EntradaBitacora, EventoCalendario, Formato, Registro, Requisito, Servicio, ServicioInput,
+  Alerta, Campo, Carpeta, Documento, Empresa, EstadoDocumento, EstadoRequisito, EmpresaInput, EntradaBitacora, EventoCalendario, Formato, Registro, Requisito, Servicio, ServicioInput,
   SupervisorFaena, TareaProgramada, TipoDocumento, Trabajador, TrabajadorCambios, Usuario, UsuarioInput, ValorCampo,
 } from '../../types'
 import {
-  puedeAccederEmpresa, puedeCargarDocumentos, puedeGestionarCarpetas, puedeGestionarUsuarios, puedeObservar, rolesAsignables,
+  puedeAccederEmpresa, puedeCargarDocumentos, puedeGestionarCarpetas, puedeGestionarUsuarios, puedeObservar, puedeValidar, rolesAsignables,
 } from '../../auth/permissions'
 import { MAX_ARCHIVOS_LOTE, validarArchivo } from '../../utils/archivos'
 import { formatearRut, limpiarRut, validarRut } from '../../utils/rut'
@@ -130,12 +130,14 @@ export function crearMockApi(retardoMs = 250): MockApi {
   let tiposDocumento: TipoDocumento[] = tiposDocumentoIniciales()
   const tipoPorNombre = (nombre?: string) => tiposDocumento.find((t) => t.nombre.toLowerCase() === (nombre ?? '').trim().toLowerCase())
   /** HR-08 (igual que la migración 0017): el texto `trabajador` se enlaza con la nómina si el nombre es único en la empresa. */
-  const enlazarPorNombre = (d: Documento) => {
+  const enlazarPorNombre = (d: Omit<Documento, 'estado'>) => {
     const clave = (x: string) => x.trim().replace(/\s+/g, ' ').toLowerCase()
     const candidatos = trabajadoresIniciales.filter((t) => t.empresa_id === d.empresa_id && clave(t.nombre) === clave(d.trabajador))
     return candidatos.length === 1 ? [{ id: candidatos[0].id, nombre: candidatos[0].nombre }] : []
   }
-  const documentos: Documento[] = documentosIniciales().map((d) => ({
+  /** Documento guardado en la demo: el `estado` se calcula al leerlo, como lo guarda el servidor (HR-09). */
+  type DocMock = Omit<Documento, 'estado'>
+  const documentos: DocMock[] = documentosIniciales().map((d) => ({
     ...d, tipo_documento_id: tipoPorNombre(d.tipo)?.id ?? null, servicio_id: d.servicio_id ?? null,
     servicio: serviciosIniciales.find((s) => s.id === d.servicio_id)?.nombre ?? null, trabajadores: enlazarPorNombre(d),
   }))
@@ -163,7 +165,7 @@ export function crearMockApi(retardoMs = 250): MockApi {
    * RF_02 CA3 y CA4: el trabajador ve solo los documentos asociados a su ficha de nómina (HR-08) o de los registros
    * donde participa; el supervisor, los de sus faenas y los de la empresa sin faena.
    */
-  const documentoVisible = (u: Usuario, d: Documento) => {
+  const documentoVisible = (u: Usuario, d: DocMock) => {
     if (u.rol === 'TRABAJADOR') {
       const ficha = nominaDe(u)
       return !!ficha && !!d.trabajadores?.some((t) => t.id === ficha.id)
@@ -198,6 +200,19 @@ export function crearMockApi(retardoMs = 250): MockApi {
     d.setUTCDate(d.getUTCDate() + n)
     return d.toISOString().slice(0, 10)
   }
+  /** RF_07 (HR-09): mismas reglas que `operacion/estados.py`; "por vencer" a 15 días. */
+  const DIAS_AVISO = 15
+  const estadoPorFecha = (vence: string | null, hoy: string, dias = DIAS_AVISO): 'VIGENTE' | 'POR_VENCER' | 'VENCIDO' =>
+    !vence ? 'VIGENTE' : vence < hoy ? 'VENCIDO' : vence <= sumarDias(hoy, dias) ? 'POR_VENCER' : 'VIGENTE'
+  const registroDe = (d: DocMock) => registros.find((x) => x.id === registroDeDocumento.get(d.id))
+  const estadoDoc = (d: DocMock): EstadoDocumento => {
+    const registro = registroDe(d)?.estado
+    if (registro === 'RECHAZADO' || d.validacion === 'RECHAZADO') return 'RECHAZADO'
+    // Espera validación, o es un documento requerido aún sin cargar (en la demo, sin fecha de carga).
+    if (!d.fecha_carga || registro === 'ENVIADO' || d.validacion === 'POR_VALIDAR') return 'PENDIENTE'
+    return estadoPorFecha(d.fecha_vencimiento, hoyIso())
+  }
+  const conEstadoDoc = (d: DocMock): Documento => ({ ...d, estado: estadoDoc(d) })
   const lunes = (() => { const d = new Date(); const dia = (d.getDay() + 6) % 7; return sumarDias(d.toISOString().slice(0, 10), -dia) })()
   const empresaDeServicio = (id: number) => servicios.find((s) => s.id === id)?.empresa_id ?? -1
   const ocurreEl = (t: TareaProgramada, dia: string) => {
@@ -210,15 +225,14 @@ export function crearMockApi(retardoMs = 250): MockApi {
     ['Certificado F30 de antecedentes laborales', 'F30'], ['Póliza de seguro de accidentes (Ley 16.744)', 'Seguro'],
     ['Reglamento interno de orden, higiene y seguridad', 'RIOHS'],
   ].map(([nombre, tipo], i) => ({ id: i + 1, empresa_id: 1, mandante: 'Minera Andina Demo', nombre, tipo_documento: tipo,
-    tipo_id: tipoPorNombre(tipo)?.id ?? null, dias_aviso: 30, activo: true }))
+    tipo_id: tipoPorNombre(tipo)?.id ?? null, dias_aviso: 15, activo: true }))
   function conEstado(r: Omit<Requisito, 'estado' | 'documento_id' | 'fecha_vencimiento'>): Requisito {
-    // HR-07: el cruce usa el tipo del catálogo, no el texto; un registro de formato cuenta solo si está APROBADO.
-    const aprobado = (d: Documento) => d.origen !== 'FORMATO' || registros.find((x) => x.id === registroDeDocumento.get(d.id))?.estado === 'APROBADO'
-    const docs = documentos.filter((d) => d.empresa_id === r.empresa_id && r.tipo_id !== null && d.tipo_documento_id === r.tipo_id && aprobado(d))
-    const d = docs.sort((a, b) => (b.fecha_vencimiento ?? '9999').localeCompare(a.fecha_vencimiento ?? '9999'))[0]
-    const hoy = hoyIso()
-    const estado = !d ? 'FALTA' : !d.fecha_vencimiento ? 'VIGENTE' : d.fecha_vencimiento < hoy ? 'VENCIDO'
-      : d.fecha_vencimiento <= sumarDias(hoy, r.dias_aviso) ? 'POR_VENCER' : 'VIGENTE'
+    // HR-07: el cruce usa el tipo del catálogo, no el texto. HR-09: PENDIENTE y RECHAZADO no cumplen.
+    const docs = documentos.filter((d) => d.empresa_id === r.empresa_id && r.tipo_id !== null && d.tipo_documento_id === r.tipo_id)
+    const d = docs.filter((x) => ['VIGENTE', 'POR_VENCER', 'VENCIDO'].includes(estadoDoc(x)))
+      .sort((a, b) => (b.fecha_vencimiento ?? '9999').localeCompare(a.fecha_vencimiento ?? '9999'))[0]
+    const estado: EstadoRequisito = d ? estadoPorFecha(d.fecha_vencimiento, hoyIso(), r.dias_aviso)
+      : docs.some((x) => estadoDoc(x) === 'PENDIENTE') ? 'PENDIENTE' : 'FALTA'
     return { ...r, estado, documento_id: d?.id ?? null, fecha_vencimiento: d?.fecha_vencimiento ?? null }
   }
   const bitacora: EntradaBitacora[] = []
@@ -587,7 +601,7 @@ export function crearMockApi(retardoMs = 250): MockApi {
     async listarDocumentos(usuario, empresaId) {
       const visibles = documentos.filter((d) => puedeAccederEmpresa(usuario, d.empresa_id))
       const propios = visibles.filter((d) => documentoVisible(usuario, d))
-      return esperar(empresaId ? propios.filter((d) => d.empresa_id === empresaId) : propios)
+      return esperar((empresaId ? propios.filter((d) => d.empresa_id === empresaId) : propios).map(conEstadoDoc))
     },
 
     async cargarDocumento(usuario, datos) {
@@ -600,14 +614,16 @@ export function crearMockApi(retardoMs = 250): MockApi {
       const asociacion = faenaYTrabajadores(usuario, datos.empresa_id, datos.servicio_id, datos.trabajadores)
       const hoy = hoyIso()
       const { tipo_id: _tipo, servicio_id: _faena, trabajadores: _trab, ...resto } = datos
-      const doc: Documento = {
+      const doc: DocMock = {
         ...resto, id: Math.max(0, ...documentos.map((d) => d.id)) + 1, nombre: datos.nombre.trim(),
         tipo: tipo?.nombre ?? 'Escaneo', tipo_documento_id: tipo?.id ?? null,
         fecha_vencimiento: vencimiento(tipo, hoy, datos.fecha_vencimiento),
         fecha_carga: hoy, origen: 'ESCANEO', observaciones: [], ...asociacion,
+        // HR-09: si el tipo exige aprobación, el documento queda esperando validación.
+        validacion: tipo?.requiere_aprobacion ? 'POR_VALIDAR' : null,
       }
       documentos.push(doc)
-      return esperar(doc)
+      return esperar(conEstadoDoc(doc))
     },
 
     async cargarDocumentosMasivo(usuario, datos, archivos) {
@@ -625,15 +641,16 @@ export function crearMockApi(retardoMs = 250): MockApi {
       for (const a of archivos) {
         const motivo = validarArchivo(a)
         if (motivo) { rechazados.push({ archivo: a.nombre, motivo }); continue }
-        const doc: Documento = {
+        const doc: DocMock = {
           id: Math.max(0, ...documentos.map((d) => d.id)) + 1, empresa_id: datos.empresa_id,
           nombre: a.nombre.replace(/\.[^.]+$/, ''), nombre_original: a.nombre, tamano_bytes: a.tamano,
           departamento: carpeta.departamento, carpeta: carpeta.nombre, trabajador: '—', tipo: tipo.nombre, tipo_documento_id: tipo.id,
           fecha_carga: hoy, fecha_vencimiento: vencimiento(tipo, hoy, datos.fecha_vencimiento),
           obligatorio: true, origen: 'CARGA', archivos: [a.contenido], observaciones: [], ...asociacion,
+          validacion: tipo.requiere_aprobacion ? 'POR_VALIDAR' : null,
         }
         documentos.push(doc)
-        guardados.push(doc)
+        guardados.push(conEstadoDoc(doc))
       }
       if (!guardados.length) throw new ApiError(`Ningún archivo es válido: ${rechazados[0].motivo}`, 400)
       return esperar({ recibidos: archivos.length, guardados, rechazados })
@@ -657,7 +674,22 @@ export function crearMockApi(retardoMs = 250): MockApi {
         fecha: new Date().toISOString(), actualizar_hasta: datos.actualizar_hasta || null,
       }
       doc.observaciones = [...(doc.observaciones ?? []), obs]
-      return esperar(doc)
+      return esperar(conEstadoDoc(doc))
+    },
+
+    async validarDocumento(id, estado, motivo) {
+      const u = usuarioActual()
+      if (!puedeValidar(u.rol)) throw new ApiError('Tu rol no puede validar documentos', 403)
+      const doc = documentos.find((d) => d.id === id)
+      if (!doc || !puedeAccederEmpresa(u, doc.empresa_id) || !documentoVisible(u, doc)) throw new ApiError('Documento no encontrado', 404)
+      if (estado !== 'APROBADO' && estado !== 'RECHAZADO') throw new ApiError('Estado no válido', 400)
+      if (estado === 'RECHAZADO' && !motivo?.trim()) throw new ApiError('Indica el motivo del rechazo', 400)
+      if (registroDeDocumento.has(doc.id)) throw new ApiError('Este documento se valida desde su registro', 409)
+      if (doc.validacion !== 'POR_VALIDAR') throw new ApiError('El documento no espera validación', 409)
+      doc.validacion = estado
+      doc.motivo_rechazo = estado === 'RECHAZADO' ? motivo!.trim() : null
+      auditar(estado, 'documento', motivo?.trim() || doc.nombre, doc.empresa_id)
+      return esperar(conEstadoDoc(doc))
     },
 
     async listarFormatos() {
@@ -755,6 +787,9 @@ export function crearMockApi(retardoMs = 250): MockApi {
       if (r.estado !== 'ENVIADO') throw new ApiError('El registro ya fue validado', 409)
       const actualizado: Registro = { ...r, estado }
       registros = registros.map((x) => (x.id === id ? actualizado : x))
+      // HR-09: el documento del registro sigue su validación; si se rechaza, guarda el motivo.
+      const doc = documentos.find((d) => registroDeDocumento.get(d.id) === id)
+      if (doc) doc.motivo_rechazo = estado === 'RECHAZADO' ? motivo!.trim() : null
       auditar(estado, 'registro', motivo ?? '', r.empresa_id)
       return esperar(actualizado)
     },
@@ -811,14 +846,13 @@ export function crearMockApi(retardoMs = 250): MockApi {
     async listarAlertas() {
       const u = usuarioActual()
       negarTrabajador(u, 'Tu rol no puede ver las alertas de la empresa')
-      const hoy = hoyIso()
-      const limite = sumarDias(hoy, 30)
       const alertas: Alerta[] = []
       for (const d of documentos) {
-        if (!puedeAccederEmpresa(u, d.empresa_id) || !documentoVisible(u, d) || !d.fecha_vencimiento || d.fecha_vencimiento > limite) continue
-        const vencido = d.fecha_vencimiento < hoy
-        alertas.push({ tipo: vencido ? 'VENCIDO' : 'POR_VENCER', empresa_id: d.empresa_id, documento_id: d.id, titulo: d.nombre,
-          fecha: d.fecha_vencimiento, detalle: vencido ? 'Documento vencido' : 'Documento por vencer' })
+        // HR-09: el estado manda ("por vencer" a 15 días); lo que espera validación no genera alerta de vencimiento.
+        const estado = estadoDoc(d)
+        if (!puedeAccederEmpresa(u, d.empresa_id) || !documentoVisible(u, d) || (estado !== 'VENCIDO' && estado !== 'POR_VENCER')) continue
+        alertas.push({ tipo: estado, empresa_id: d.empresa_id, documento_id: d.id, titulo: d.nombre,
+          fecha: d.fecha_vencimiento, detalle: estado === 'VENCIDO' ? 'Documento vencido' : 'Documento por vencer' })
       }
       // El supervisor ve los requisitos de los mandantes de sus faenas.
       const asignadas = asignadasDe(u)

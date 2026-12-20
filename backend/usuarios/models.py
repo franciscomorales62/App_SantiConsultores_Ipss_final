@@ -229,6 +229,30 @@ class Documento(models.Model):
                                  related_name='documentos')
     trabajadores = models.ManyToManyField('operacion.TrabajadorNomina', blank=True, related_name='documentos')
 
+    # RF_07 CA3, CA4, CA6-CA8 y CA10 (HR-09): estado guardado, calculado solo en `operacion/estados.py`.
+    class Estado(models.TextChoices):
+        PENDIENTE = 'PENDIENTE'
+        VIGENTE = 'VIGENTE'
+        POR_VENCER = 'POR_VENCER'
+        VENCIDO = 'VENCIDO'
+        RECHAZADO = 'RECHAZADO'
+
+    estado = models.CharField(max_length=10, choices=Estado.choices, default=Estado.VIGENTE, db_index=True)
+
+    # HR-09: si el tipo `requiere_aprobacion` al cargar, el documento espera validación (queda fijado al cargarlo).
+    class Validacion(models.TextChoices):
+        NO_REQUIERE = '', 'No requiere'
+        POR_VALIDAR = 'POR_VALIDAR'
+        APROBADO = 'APROBADO'
+        RECHAZADO = 'RECHAZADO'
+
+    validacion = models.CharField(max_length=11, choices=Validacion.choices, blank=True, default='')
+    validado_por = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+                                     related_name='documentos_validados')
+    fecha_validacion = models.DateTimeField(null=True, blank=True)
+    # Motivo del rechazo del documento o de su registro de formato.
+    motivo_rechazo = models.TextField(blank=True, default='')
+
     class Meta:
         ordering = ('-fecha_documento', 'id')
 

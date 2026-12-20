@@ -70,7 +70,7 @@ class Command(BaseCommand):
                                  ('Póliza de seguro de accidentes (Ley 16.744)', 'Seguro'),
                                  ('Reglamento interno de orden, higiene y seguridad', 'RIOHS')):
                 Requisito.objects.get_or_create(empresa=empresa, mandante=mandante, tipo=catalogo[tipo], activo=True,
-                                                defaults={'nombre': nombre, 'dias_aviso': 30,
+                                                defaults={'nombre': nombre, 'dias_aviso': 15,
                                                           'tipo_documento': catalogo[tipo].nombre})
             if s is None:
                 continue

@@ -33,6 +33,7 @@ from .models import (
     A_CODIGO_BACKEND, A_CODIGO_PAUTA, AsignacionServicio, CarpetaBase, Formato, Observacion, Registro, Servicio,
     TrabajadorNomina, VersionFormato,
 )
+from .estados import actualizar_por_fecha, recalcular
 from .reglas import PATRON_CODIGO, errores_configuracion, trabajadores_del_registro, validar_registro
 
 MAX_ARCHIVOS_LOTE = 50
@@ -551,6 +552,8 @@ def documento_json(d):
         'nombre_original': d.nombre_original or None, 'tamano_bytes': d.tamano_bytes,
         'archivos': [f'/api/documentos/{d.id}/descargar/'] if d.archivo else [],
         'observaciones': [observacion_json(o) for o in d.observaciones.all()],
+        # RF_07 (HR-09): estado calculado en el servidor y validación del documento (si su tipo la requería).
+        'estado': d.estado, 'validacion': d.validacion or None, 'motivo_rechazo': d.motivo_rechazo or None,
     }
 
 
@@ -614,11 +617,11 @@ def asociar(documento, servicio, trabajadores):
     documento.trabajadores.set(trabajadores)
 
 
-ESTADOS_BUSQUEDA = ('VIGENTE', 'POR_VENCER', 'VENCIDO')
-
-
 def filtrar_documentos(qs, p):
-    """RF_05 CA3 (HR-08): búsqueda por faena (`servicio`, o `sin` para los de la empresa), trabajador y estado."""
+    """RF_05 CA3 (HR-08): búsqueda por faena (`servicio`, o `sin` para los de la empresa) y trabajador.
+
+    RF_07 CA6 (HR-09): `estado` usa el estado guardado; admite varios separados por coma.
+    """
     if p.get('empresa'):
         qs = qs.filter(carpeta__departamento__empresa_id=p['empresa'])
     servicio = p.get('servicio')
@@ -634,17 +637,11 @@ def filtrar_documentos(qs, p):
         if not trabajador.isdigit():
             error('Trabajador no válido')
         qs = qs.filter(Q(trabajadores=trabajador) | Q(registro__trabajadores=trabajador)).distinct()
-    estado = p.get('estado')
-    if estado:
-        if estado not in ESTADOS_BUSQUEDA:
+    estados = [e for e in str(p.get('estado') or '').split(',') if e]
+    if estados:
+        if any(e not in Documento.Estado.values for e in estados):
             error('Estado no válido')
-        hoy = date.today()
-        limite = hoy + timedelta(days=30)
-        qs = qs.filter({
-            'VENCIDO': Q(fecha_vencimiento__lt=hoy),
-            'POR_VENCER': Q(fecha_vencimiento__gte=hoy, fecha_vencimiento__lte=limite),
-            'VIGENTE': Q(fecha_vencimiento__isnull=True) | Q(fecha_vencimiento__gt=limite),
-        }[estado])
+        qs = qs.filter(estado__in=estados)
     return qs
 
 
@@ -680,7 +677,12 @@ def guardar_archivo(usuario, carpeta, nombre, tipo, archivo, **extra):
                                   carpetas_autorizadas=carpeta.departamento.carpetas.all(), usuario=usuario)
     for campo, valor in extra.items():
         setattr(documento, campo, valor)
-    documento.save(update_fields=list(extra))
+    # RF_07 (HR-09): si el tipo exige aprobación, el documento queda esperando validación.
+    tipo = extra.get('tipo_documento')
+    if tipo is not None and tipo.requiere_aprobacion:
+        documento.validacion = Documento.Validacion.POR_VALIDAR
+    documento.save(update_fields=[*extra, 'validacion'])
+    recalcular(documento)
     return documento
 
 
@@ -720,6 +722,7 @@ class DocumentosView(APIView):
     permission_classes = (IsAuthenticated,)
 
     def get(self, request):
+        actualizar_por_fecha()
         qs = filtrar_documentos(documentos_visibles(request.user), request.query_params)
         return Response([documento_json(d) for d in qs])
 
@@ -1078,6 +1081,8 @@ class RegistrosView(APIView):
             registro = Registro.objects.create(formato=formato, version=version.version, empresa=empresa,
                                                servicio=servicio, usuario=usuario, valores=valores,
                                                automaticos=automaticos, documento=documento)
+            # HR-09: el documento de un registro enviado queda PENDIENTE hasta que se valide.
+            recalcular(documento)
             # RNF_03: la huella se fija al enviar; después solo se recalcula para comparar.
             from .pdf_registro import huella
             registro.hash_sha256 = huella(registro)
@@ -1111,5 +1116,45 @@ class ValidacionRegistroView(APIView):
         registro.estado, registro.motivo = estado, motivo
         registro.validado_por, registro.fecha_validacion = request.user, timezone.now()
         registro.save(update_fields=['estado', 'motivo', 'validado_por', 'fecha_validacion'])
+        documento = registro.documento
+        if documento is not None:
+            # HR-09: aprobado pasa a su estado por fecha; rechazado queda RECHAZADO con el motivo.
+            documento.motivo_rechazo = motivo if estado == Registro.Estado.RECHAZADO else ''
+            documento.save(update_fields=['motivo_rechazo'])
+            recalcular(documento)
         _auditar(request, estado, 'registro', registro.id, motivo, registro.empresa)
         return Response(registro_json(registro))
+
+
+class ValidacionDocumentoView(APIView):
+    """RF_07 (HR-09): aprobar o rechazar un documento cargado cuyo tipo requiere aprobación.
+
+    Lo hacen los mismos roles que validan registros. Los documentos de un registro se validan desde el registro.
+    """
+    permission_classes = (IsAuthenticated,)
+
+    def post(self, request, pk):
+        if not puede(request.user, SUPER_ADMIN, GERENTE, PREVENCIONISTA):
+            error('Tu rol no puede validar documentos', 403)
+        documento = documentos_visibles(request.user).filter(pk=pk).first()
+        if documento is None:
+            raise NotFound('Documento no encontrado')
+        estado = request.data.get('estado')
+        motivo = str(request.data.get('motivo') or '').strip()
+        if estado not in (Documento.Validacion.APROBADO, Documento.Validacion.RECHAZADO):
+            error('Estado no válido')
+        if estado == Documento.Validacion.RECHAZADO and not motivo:
+            error('Indica el motivo del rechazo')
+        if Registro.objects.filter(documento=documento).exists():
+            return Response({'detail': 'Este documento se valida desde su registro'}, status=status.HTTP_409_CONFLICT)
+        # Una sola validación: la actualización condicionada evita que dos personas validen a la vez.
+        validado = Documento.objects.filter(pk=pk, validacion=Documento.Validacion.POR_VALIDAR).update(
+            validacion=estado, motivo_rechazo=motivo if estado == Documento.Validacion.RECHAZADO else '',
+            validado_por=request.user, fecha_validacion=timezone.now())
+        if not validado:
+            return Response({'detail': 'El documento no espera validación'}, status=status.HTTP_409_CONFLICT)
+        documento.refresh_from_db()
+        recalcular(documento)
+        _auditar(request, estado, 'documento', documento.id, motivo or documento.nombre,
+                 documento.carpeta.departamento.empresa)
+        return Response(documento_json(documento))

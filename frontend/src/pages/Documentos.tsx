@@ -1,14 +1,14 @@
 import { useCallback, useMemo, useState, type FormEvent } from 'react'
 import { useApi } from '../api/ApiContext'
 import { useUsuario } from '../auth/AuthContext'
-import { NOMBRE_ROL, puedeCargarDocumentos, puedeGestionarCarpetas, puedeObservar } from '../auth/permissions'
+import { NOMBRE_ROL, puedeCargarDocumentos, puedeGestionarCarpetas, puedeObservar, puedeValidar } from '../auth/permissions'
 import { FotoInput } from '../components/campos/FotoInput'
 import { EstadoBadge } from '../components/EstadoBadge'
 import { useCarga } from '../hooks/useCarga'
-import type { ArchivoCarga, Carpeta, Departamento, Documento, ResumenCarga, Servicio, TipoDocumento, Trabajador } from '../types'
+import type { ArchivoCarga, Carpeta, Departamento, Documento, EstadoDocumento, ResumenCarga, Servicio, TipoDocumento, Trabajador } from '../types'
 import { agruparDocumentos, filtrarDocumentos, NOMBRE_DEPTO, tiposDocumento } from '../utils/documentos'
 import { formatearTamano, MAX_ARCHIVO_BYTES, MAX_ARCHIVOS_LOTE } from '../utils/archivos'
-import { estadoDocumento } from '../utils/cumplimiento'
+import { ESTADOS_DOCUMENTO } from '../utils/cumplimiento'
 
 interface Asociacion { servicioId: number | ''; trabajadores: number[] }
 
@@ -135,6 +135,45 @@ function CargaEscaneo({ carpetas, nomina, faenas, tipos, empresaId, onListo, onC
         <button className="btn btn-sec" type="button" onClick={onCancelar}>Cancelar</button>
       </div>
     </form>
+  )
+}
+
+/** RF_07 (HR-09): aprobar o rechazar, con motivo, un documento cuyo tipo requiere aprobación. Mismos roles que validan registros. */
+function Validacion({ doc, onCambio }: { doc: Documento; onCambio(): void }) {
+  const api = useApi()
+  const usuario = useUsuario()
+  const [rechazando, setRechazando] = useState(false)
+  const [motivo, setMotivo] = useState('')
+  const [error, setError] = useState<string | null>(null)
+  if (!puedeValidar(usuario.rol) || doc.validacion !== 'POR_VALIDAR') return null
+
+  async function validar(estado: 'APROBADO' | 'RECHAZADO') {
+    try {
+      await api.validarDocumento(doc.id, estado, motivo)
+      setError(null)
+      onCambio()
+    } catch (e) {
+      setError((e as Error).message)
+    }
+  }
+
+  return rechazando ? (
+    <div className="rechazo">
+      <label htmlFor={`rechazo-${doc.id}`}>Motivo del rechazo</label>
+      <textarea id={`rechazo-${doc.id}`} rows={2} value={motivo} onChange={(e) => setMotivo(e.target.value)} />
+      {error && <span className="error" role="alert">{error}</span>}
+      <div className="acciones">
+        <button type="button" className="btn btn-chico btn-peligro" onClick={() => validar('RECHAZADO')}>Confirmar rechazo</button>
+        <button type="button" className="btn btn-sec btn-chico" onClick={() => setRechazando(false)}>Cancelar</button>
+      </div>
+    </div>
+  ) : (
+    <div className="acciones">
+      {error && <span className="error" role="alert">{error}</span>}
+      <button type="button" className="btn btn-chico" onClick={() => validar('APROBADO')} aria-label={`Aprobar ${doc.nombre}`}>Aprobar</button>
+      <button type="button" className="btn btn-sec btn-chico" onClick={() => { setRechazando(true); setMotivo('') }}
+        aria-label={`Rechazar ${doc.nombre}`}>Rechazar</button>
+    </div>
   )
 }
 
@@ -334,6 +373,7 @@ export function Documentos() {
   const [depto, setDepto] = useState<Departamento | ''>('')
   const [tipo, setTipo] = useState('')
   const [faena, setFaena] = useState('')
+  const [estados, setEstados] = useState<EstadoDocumento[]>([])
   const [desde, setDesde] = useState('')
   const [hasta, setHasta] = useState('')
   const [panel, setPanel] = useState<Panel>(null)
@@ -341,13 +381,13 @@ export function Documentos() {
   const [resumen, setResumen] = useState<ResumenCarga | null>(null)
 
   const docsEmpresa = useMemo(() => (datos?.[0] ?? []).filter((d) => empresaSel === '' || d.empresa_id === empresaSel), [datos, empresaSel])
-  const hayFiltro = !!(texto.trim() || tipo || faena || desde || hasta)
+  const hayFiltro = !!(texto.trim() || tipo || faena || estados.length || desde || hasta)
   const grupos = useMemo(() => {
-    const filtrados = filtrarDocumentos(docsEmpresa, texto, depto, { tipo, faena, desde, hasta })
+    const filtrados = filtrarDocumentos(docsEmpresa, texto, depto, { tipo, faena, estados, desde, hasta })
     // Sin filtros de contenido se muestra la estructura completa, incluidas las carpetas vacías.
     const carpetas = !hayFiltro && empresaSel !== '' ? (datos?.[1] ?? []).filter((c) => !depto || c.departamento === depto) : []
     return agruparDocumentos(filtrados, carpetas)
-  }, [docsEmpresa, datos, texto, depto, tipo, faena, desde, hasta, hayFiltro, empresaSel])
+  }, [docsEmpresa, datos, texto, depto, tipo, faena, estados, desde, hasta, hayFiltro, empresaSel])
 
   const carpetas = datos?.[1] ?? []
   const gestiona = puedeGestionarCarpetas(usuario.rol) && empresaSel !== ''
@@ -449,6 +489,18 @@ export function Documentos() {
         </select>
         <label className="filtro-fecha">Cargado desde<input type="date" value={desde} onChange={(e) => setDesde(e.target.value)} /></label>
         <label className="filtro-fecha">Cargado hasta<input type="date" value={hasta} onChange={(e) => setHasta(e.target.value)} /></label>
+        {/* RF_07 CA6 (HR-09): filtro por el estado que calcula el servidor. */}
+        <div className="checklist" role="group" aria-label="Estado">
+          {ESTADOS_DOCUMENTO.map((e) => {
+            const activo = estados.includes(e)
+            return (
+              <label key={e} className={`check-op${activo ? ' activo' : ''}`}>
+                <input type="checkbox" checked={activo} onChange={() => setEstados(activo ? estados.filter((x) => x !== e) : [...estados, e])} />
+                <EstadoBadge estado={e} />
+              </label>
+            )
+          })}
+        </div>
       </div>
 
       {cargando && <p>Cargando…</p>}
@@ -485,6 +537,7 @@ export function Documentos() {
                               {d.origen === 'ESCANEO' && ' · escaneado'}
                               {d.fecha_carga ? ` · cargado ${d.fecha_carga}` : ''}
                               {d.tamano_bytes ? ` · ${formatearTamano(d.tamano_bytes)}` : ''}
+                              {d.motivo_rechazo ? ` · rechazado: ${d.motivo_rechazo}` : ''}
                             </small>
                           </span>
                           <span className="doc-estados">
@@ -498,9 +551,10 @@ export function Documentos() {
                               </button>
                             )}
                             {(d.observaciones?.length ?? 0) > 0 && <span className="badge badge-obs">Observado</span>}
-                            <EstadoBadge estado={estadoDocumento(d)} />
+                            <EstadoBadge estado={d.estado} />
                           </span>
                         </div>
+                        <Validacion doc={d} onCambio={recargar} />
                         <Observaciones doc={d} onCambio={recargar} />
                       </li>
                     ))}

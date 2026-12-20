@@ -11,6 +11,7 @@ from rest_framework.views import APIView
 from usuarios.models import Documento, TipoDocumento
 from usuarios.permisos_empresa import GERENTE, PREVENCIONISTA, REVISOR, SUPER_ADMIN, SUPERVISOR, empresa_usuario
 
+from .estados import DIAS_AVISO, POR_FECHA, actualizar_por_fecha, estado_por_fecha
 from .api import (
     CODIGO_ROL, documentos_visibles, empresa_permitida, empresas_visibles, error, faenas_asignadas, fecha_o_nada, negar_trabajador, nombre_de,
     puede, rol_actual, tipo_del_catalogo,
@@ -64,16 +65,6 @@ class BitacoraView(APIView):
 # ---------------------------------------------------------------------------
 # RF_07: requisitos por mandante y alertas de vencimiento
 # ---------------------------------------------------------------------------
-
-def estado_documento(d, hoy, dias_aviso=30):
-    if d.fecha_vencimiento is None:
-        return 'VIGENTE'
-    if d.fecha_vencimiento < hoy:
-        return 'VENCIDO'
-    if d.fecha_vencimiento <= hoy + timedelta(days=dias_aviso):
-        return 'POR_VENCER'
-    return 'VIGENTE'
-
 
 # ---------------------------------------------------------------------------
 # RF_07 CA1 (HR-07): catálogo global de tipos de documento
@@ -160,20 +151,24 @@ class TipoDocumentoDetalleView(APIView):
 
 
 def documentos_del_requisito(r):
-    """HR-07: documentos de la empresa con el tipo del requisito (por la FK, ya no por texto).
-
-    Un documento que viene de un registro de formato solo cuenta si el registro está APROBADO.
-    """
+    """HR-07: documentos de la empresa con el tipo del requisito (por la FK, ya no por texto)."""
     if r.tipo_id is None:
         return Documento.objects.none()
-    return Documento.objects.filter(carpeta__departamento__empresa=r.empresa_id, tipo_documento_id=r.tipo_id).filter(
-        Q(registro__isnull=True) | Q(registro__estado=Registro.Estado.APROBADO))
+    return Documento.objects.filter(carpeta__departamento__empresa=r.empresa_id, tipo_documento_id=r.tipo_id)
 
 
 def requisito_json(r, hoy):
+    """HR-09: cumplen los documentos con estado por fecha; PENDIENTE y RECHAZADO no cuentan.
+
+    El requisito toma el documento que vence más tarde y aplica sus propios `dias_aviso`. Si solo hay documentos
+    esperando validación, el requisito queda PENDIENTE; sin ninguno, FALTA.
+    """
     docs = documentos_del_requisito(r)
-    vigente = max(docs, key=lambda d: d.fecha_vencimiento or date.max, default=None)
-    estado = 'FALTA' if vigente is None else estado_documento(vigente, hoy, r.dias_aviso)
+    vigente = max(docs.filter(estado__in=POR_FECHA), key=lambda d: d.fecha_vencimiento or date.max, default=None)
+    if vigente is not None:
+        estado = estado_por_fecha(vigente.fecha_vencimiento, hoy, r.dias_aviso)
+    else:
+        estado = 'PENDIENTE' if docs.filter(estado=Documento.Estado.PENDIENTE).exists() else 'FALTA'
     return {'id': r.id, 'empresa_id': r.empresa_id, 'mandante': r.mandante, 'nombre': r.nombre,
             'tipo_documento': r.tipo.nombre if r.tipo else r.tipo_documento, 'tipo_id': r.tipo_id, 'dias_aviso': r.dias_aviso, 'activo': r.activo, 'estado': estado,
             'documento_id': vigente.id if vigente else None,
@@ -203,7 +198,7 @@ class RequisitosView(APIView):
         tipo = tipo_del_catalogo(d.get('tipo_id'))
         campos.update(tipo=tipo, tipo_documento=tipo.nombre)
         try:
-            dias = int(d.get('dias_aviso', 30))
+            dias = int(d.get('dias_aviso', DIAS_AVISO))
         except (TypeError, ValueError):
             dias = -1
         if not 1 <= dias <= 365:
@@ -244,8 +239,10 @@ class AlertasView(APIView):
         alertas = []
         # RF_02 CA4 (HR-08): al supervisor, los documentos de sus faenas y los de la empresa sin faena.
         documentos = documentos_visibles(request.user)
-        for d in documentos.filter(fecha_vencimiento__isnull=False, fecha_vencimiento__lte=hoy + timedelta(days=30)):
-            estado = estado_documento(d, hoy)
+        # HR-09: el estado guardado manda ("por vencer" a 15 días); antes se aplica el paso del tiempo.
+        actualizar_por_fecha(hoy)
+        for d in documentos.filter(estado__in=(Documento.Estado.VENCIDO, Documento.Estado.POR_VENCER)):
+            estado = d.estado
             alertas.append({'tipo': estado, 'empresa_id': d.carpeta.departamento.empresa_id, 'documento_id': d.id,
                             'titulo': d.nombre, 'fecha': d.fecha_vencimiento.isoformat(),
                             'detalle': 'Documento vencido' if estado == 'VENCIDO' else 'Documento por vencer'})

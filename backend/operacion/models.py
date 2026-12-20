@@ -161,7 +161,8 @@ class Requisito(models.Model):
     # Etiqueta: el nombre del tipo al crearse. El cruce con los documentos usa `tipo` (HR-07).
     tipo_documento = models.CharField(max_length=100)
     tipo = models.ForeignKey(TipoDocumento, on_delete=models.PROTECT, null=True, related_name='requisitos')
-    dias_aviso = models.PositiveSmallIntegerField(default=30)
+    # HR-09: 15 días por defecto, igual que el "por vencer" de los documentos.
+    dias_aviso = models.PositiveSmallIntegerField(default=15)
     activo = models.BooleanField(default=True)
 
     class Meta:

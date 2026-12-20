@@ -1,6 +1,6 @@
 # Contrato de API entre frontend y backend · SantiApp
 
-Versión del contrato: **2.9** (20-12-2026) · **implementado y verificado** en el backend de este repositorio
+Versión del contrato: **2.10** (20-12-2026) · **implementado y verificado** en el backend de este repositorio
 
 Este documento es el acuerdo entre el frontend (React + TypeScript) y el backend (Django REST Framework).
 Si alguna de las dos partes necesita cambiar algo de lo que aquí se describe, se actualiza este archivo **antes** de programar, se sube la versión del contrato y se avisa al equipo.
@@ -66,6 +66,7 @@ El frontend ya aplica estas reglas para dar una buena experiencia, pero **se pue
 | `frecuencia` | `DIARIA`, `SEMANAL`, `MENSUAL`, `POR_EVENTO`, `POR_TAREA`, `POR_INGRESO`, `POR_SERVICIO`, `SEGUN_PROGRAMA` |
 | `estado` de formato | `SIN_CONFIGURAR`, `BORRADOR`, `PUBLICADO`, `PAUSADO`, `RETIRADO` |
 | `estado` de registro | `ENVIADO`, `APROBADO`, `RECHAZADO` |
+| `estado` de documento (HR-09) | `PENDIENTE`, `VIGENTE`, `POR_VENCER`, `VENCIDO`, `RECHAZADO` |
 | Respuesta Sí/No/N.A. | `SI`, `NO`, `NA` |
 
 ---
@@ -177,10 +178,11 @@ Reglas: nombre único por departamento y empresa; renombrar actualiza la carpeta
 ```json
 [{ "id": 2, "empresa_id": 1, "nombre": "Examen preocupacional", "departamento": "PRP",
    "carpeta": "Capacitación", "trabajador": "Pedro Rojas",
-   "fecha_carga": "2026-04-29", "fecha_vencimiento": "2026-11-30", "obligatorio": true }]
+   "fecha_carga": "2026-04-29", "fecha_vencimiento": "2026-11-30", "obligatorio": true,
+   "estado": "POR_VENCER", "validacion": null, "motivo_rechazo": null }]
 ```
 
-`fecha_carga = null` significa documento faltante. Campos opcionales: `origen`, `tipo` (etiqueta), `tipo_documento_id` (tipo del catálogo, HR-07), `servicio_id` y `servicio` (faena, o `null` si es de la empresa), `trabajadores` (`[{ "id", "nombre" }]` de la nómina, HR-08), `nombre_original`, `tamano_bytes`, `archivos` (arreglo) y `observaciones` (ver abajo).
+`estado`, `validacion` y `motivo_rechazo` los calcula el servidor (HR-09, ver "Estado del documento"). Campos opcionales: `origen`, `tipo` (etiqueta), `tipo_documento_id` (tipo del catálogo, HR-07), `servicio_id` y `servicio` (faena, o `null` si es de la empresa), `trabajadores` (`[{ "id", "nombre" }]` de la nómina, HR-08), `nombre_original`, `tamano_bytes`, `archivos` (arreglo) y `observaciones` (ver abajo).
 
 **`POST /api/documentos/carga-masiva/`** · RF_06 · `multipart/form-data` (campos `empresa_id`, `carpeta_id`, `tipo_id` (obligatorio, del catálogo), `fecha_vencimiento`, `servicio_id` y `trabajadores` (opcionales; en multipart, un campo `trabajadores` por ID) y uno o más `archivos`). También acepta el JSON de abajo con archivos en base64.
 
@@ -210,9 +212,23 @@ Acepta además `tipo_id` (opcional, del catálogo). Respuesta `201`: el `Documen
   - El SUPERVISOR carga siempre en una de sus faenas: sin faena, `400 "Elige una de tus faenas para el documento"`; otra faena, `403`.
   - Con trabajadores, `trabajador` (texto) muestra sus nombres separados por coma.
   - El documento de un registro de formato toma la faena y los trabajadores del registro.
-- **Búsqueda:** `GET /api/documentos/` acepta además `?servicio={id}` (o `?servicio=sin` para los de la empresa), `?trabajador_id={id}` y `?estado=VIGENTE|POR_VENCER|VENCIDO` (a 30 días). Un valor no válido da `400`.
+- **Búsqueda:** `GET /api/documentos/` acepta además `?servicio={id}` (o `?servicio=sin` para los de la empresa), `?trabajador_id={id}` y `?estado=` (HR-09, abajo). Un valor no válido da `400`.
 - **Alcance:** el SUPERVISOR ve los documentos de sus faenas y los de la empresa sin faena, en `/api/documentos/`, la descarga y `/api/alertas/`.
 - **Migración `0017` (backfill):** enlaza el texto `trabajador` con la nómina de la empresa cuando el nombre coincide (sin distinguir mayúsculas ni espacios) con **un solo** trabajador; con homónimos no se enlaza. Los documentos de registros toman la faena y los trabajadores del registro. El texto se conserva.
+
+**Estado del documento (RF_07 CA3, CA4, CA6-CA8 y CA10, HR-09)**
+- Un solo cálculo, en el servidor (`operacion/estados.py`); el estado se **guarda** en el documento y sale en todas las respuestas como `estado`:
+  - `RECHAZADO`: se rechazó el documento o el registro de formato que lo generó. No cuenta como vigente. `motivo_rechazo` trae el motivo.
+  - `PENDIENTE`: espera validación (su tipo tenía `requiere_aprobacion` al cargarlo) o viene de un registro `ENVIADO`.
+  - Por fecha: `VENCIDO` si `fecha_vencimiento` es anterior a hoy; `POR_VENCER` si vence dentro de **15 días**; `VIGENTE` en el resto. Sin `fecha_vencimiento` nunca vence (CA10).
+- Se recalcula en cada carga, aprobación o rechazo. El paso del tiempo se aplica al leer documentos y alertas (y lo aplicará el comando diario de HR-10).
+- `validacion`: `null` (no la requiere), `POR_VALIDAR`, `APROBADO` o `RECHAZADO`. La exigencia queda fijada **al cargar**: activar `requiere_aprobacion` en un tipo no cambia los documentos ya cargados.
+- **Búsqueda (CA6):** `?estado=PENDIENTE|VIGENTE|POR_VENCER|VENCIDO|RECHAZADO`, o varios separados por coma (`?estado=VENCIDO,POR_VENCER`).
+- **`POST /api/documentos/{id}/validacion/`** `{ "estado": "APROBADO" | "RECHAZADO", "motivo": "texto" }` → `Documento`.
+  - Mismos roles que validan registros: SUPER_ADMIN, ADMIN_CLIENTE y PREVENCIONISTA (`403` para el resto). `404` si el documento no es visible para el usuario.
+  - `400` estado no válido o rechazo sin motivo. `409 "El documento no espera validación"` si no la requiere o ya se validó; `409 "Este documento se valida desde su registro"` para los documentos de un registro.
+  - Bitácora `APROBADO` o `RECHAZADO documento`.
+- **Migración `0019` (backfill):** calcula el estado de los documentos existentes (los de registros según el registro, con el motivo del rechazo). Ningún documento ya cargado queda esperando aprobación.
 
 **Catálogo de tipos de documento (RF_07 CA1, HR-07)**
 - **`GET /api/tipos-documento/`** → `[{ "id", "nombre", "departamento", "obligatorio", "vigencia_dias", "base_legal", "requiere_aprobacion", "activo" }]`.
@@ -231,9 +247,9 @@ Acepta además `tipo_id` (opcional, del catálogo). Respuesta `201`: el `Documen
 **Requisitos por mandante (RF_07):**
 - **`GET /api/requisitos/`** → `[{ "id", "empresa_id", "mandante", "nombre", "tipo_documento", "tipo_id", "dias_aviso", "activo", "estado", "documento_id", "fecha_vencimiento" }]`.
   - `tipo_documento` es el nombre del tipo.
-  - `estado` sale del documento más reciente de la empresa **con ese `tipo_id`**. El cruce es por la FK y ya no por texto (HR-07).
-  - Un documento que viene de un registro de formato solo cuenta si el registro está **APROBADO**.
-- **`POST /api/requisitos/`** `{ "empresa_id", "mandante", "nombre", "tipo_id", "dias_aviso" }` (201): SUPER_ADMIN o ADMIN_CLIENTE.
+  - `estado` sale del documento de la empresa **con ese `tipo_id`** que vence más tarde. El cruce es por la FK y ya no por texto (HR-07).
+  - HR-09: cuentan solo los documentos `VIGENTE`, `POR_VENCER` o `VENCIDO` (un registro, solo si está aprobado); el "por vencer" usa los `dias_aviso` del requisito. Si solo hay documentos `PENDIENTE`, el requisito queda `PENDIENTE`; sin ninguno, `FALTA`.
+- **`POST /api/requisitos/`** `{ "empresa_id", "mandante", "nombre", "tipo_id", "dias_aviso" }` (201): SUPER_ADMIN o ADMIN_CLIENTE. `dias_aviso` vale 15 si no se envía (HR-09).
   - `tipo_id` es obligatorio y viene del catálogo. El texto libre se rechaza (`400 "Elige el tipo de documento del catálogo"`).
   - Un mandante exige cada tipo una sola vez entre los requisitos activos. Un requisito desactivado (`DELETE /api/requisitos/{id}/`) se puede volver a crear.
 - **Migración `0009` (backfill):**
@@ -252,7 +268,7 @@ Acepta además `tipo_id` (opcional, del catálogo). Respuesta `201`: el `Documen
   "fecha": "2026-11-29T14:00:00Z", "actualizar_hasta": "2026-12-15" }
 ```
 
-`actualizar_hasta` es opcional. Errores: `400` texto vacío, `403` rol sin permiso, `404` documento inexistente o de otra empresa. El frontend calcula el estado (vigente, por vencer a 30 días, vencido, faltante). Si el usuario es `TRABAJADOR`, solo se devuelven sus documentos (RF_02 CA3, HR-04). Su cuenta se vincula con su **ficha de nómina** por el RUT de su vínculo con la empresa. Ve:
+`actualizar_hasta` es opcional. Errores: `400` texto vacío, `403` rol sin permiso, `404` documento inexistente o de otra empresa. El estado lo calcula el servidor (HR-09). Si el usuario es `TRABAJADOR`, solo se devuelven sus documentos (RF_02 CA3, HR-04). Su cuenta se vincula con su **ficha de nómina** por el RUT de su vínculo con la empresa. Ve:
 - los documentos asociados a su ficha (`Documento.trabajadores`, HR-08);
 - los documentos de los registros donde participa (asistentes, firmantes…), por la relación `Registro.trabajadores`.
 
@@ -364,10 +380,10 @@ Errores: `400` si el formato no está publicado, si la versión no existe o si f
 
 **`GET /api/registros/`** → `Registro[]` de la empresa del usuario. Al SUPERVISOR, solo los de sus faenas asignadas y los que él mismo envió; con el mismo alcance, `GET /api/registros/{id}/pdf/` y `/verificar/` dan `404` para los demás. El PDF muestra la faena del registro.
 
-**Alcance del SUPERVISOR en el calendario y las alertas (RF_02 CA4):** `GET /api/tareas-programadas/` y `GET /api/calendario/` solo incluyen las tareas de sus faenas asignadas. Un día queda `CUMPLIDA` cuando hay un registro de ese formato **en esa faena** ese día. En `GET /api/alertas/`, los requisitos sin documento (`FALTA`) son solo los de los mandantes de sus faenas, y las alertas de documentos, las de sus faenas y las de la empresa sin faena (HR-08). El ADMIN_CLIENTE y el PREVENCIONISTA siguen viendo toda su empresa.
+**Alcance del SUPERVISOR en el calendario y las alertas (RF_02 CA4):** `GET /api/tareas-programadas/` y `GET /api/calendario/` solo incluyen las tareas de sus faenas asignadas. Un día queda `CUMPLIDA` cuando hay un registro de ese formato **en esa faena** ese día. En `GET /api/alertas/`, los requisitos sin documento (`FALTA`) son solo los de los mandantes de sus faenas, y las alertas de documentos, las de sus faenas y las de la empresa sin faena (HR-08). Las alertas de documentos son los `VENCIDO` y `POR_VENCER` según el estado guardado (15 días, HR-09); lo que espera validación no genera alerta de vencimiento. El ADMIN_CLIENTE y el PREVENCIONISTA siguen viendo toda su empresa.
 
 **`POST /api/registros/{id}/validacion/`** → `{ "estado": "APROBADO" | "RECHAZADO", "motivo": "texto" }` → `Registro`.
-`400 { "detail": "Indica el motivo del rechazo" }` si se rechaza sin motivo. Solo roles validadores (sección 4).
+`400 { "detail": "Indica el motivo del rechazo" }` si se rechaza sin motivo. Solo roles validadores (sección 4). HR-09: el documento del registro pasa de `PENDIENTE` a su estado por fecha al aprobarse, o a `RECHAZADO` (con el motivo) al rechazarse.
 
 ---
 
@@ -385,6 +401,7 @@ Errores: `400` si el formato no está publicado, si la versión no existe o si f
 | 1.1 | 29-11-2026 | Reunión con la clienta: subida de documentos escaneados, observaciones con fecha "actualizar hasta", campo `escaneo` y `codigo_ref` en formatos. |
 | 1.2 | 29-11-2026 | RF_01 login con RUT de empresa y bloqueo 5/15 min; RF_04 crear/editar/desactivar usuarios; RF_05 carpetas por empresa (crear, renombrar, eliminar vacía) y filtros; RF_06 carga masiva con validación por archivo. |
 | 2.1 | 29-11-2026 | Ingreso solo con correo y contraseña; si la persona está en varias empresas, `409` con la lista para elegir. `POST /api/auth/cambiar-empresa/` y `empresas_disponibles` en `/auth/yo/`. El RUT de empresa ya no se escribe al iniciar sesión. |
+| 2.10 | 20-12-2026 | RF_07 (HR-09): `estado` del documento calculado y guardado en el servidor (`PENDIENTE`, `VIGENTE`, `POR_VENCER` a 15 días, `VENCIDO`, `RECHAZADO`); `validacion` y `motivo_rechazo`; `POST /api/documentos/{id}/validacion/` para tipos que requieren aprobación; `?estado=` con varios valores; requisitos `PENDIENTE` y `dias_aviso` 15 por defecto; alertas según el estado. |
 | 2.9 | 20-12-2026 | RF_05 CA3 y CA4 (HR-08): documentos con `servicio_id` y `trabajadores` (nómina); búsqueda por `servicio`, `trabajador_id` y `estado`; el trabajador ve sus documentos por la relación, ya no por el nombre; el supervisor ve los de sus faenas y los de la empresa; backfill por nombre único. |
 | 2.8 | 20-12-2026 | RF_07 CA1 (HR-07): catálogo global `/api/tipos-documento/` (SUPER_ADMIN escribe); requisitos, cargas y formatos usan `tipo_id`/`tipo_documento_id`; el cruce requisito ↔ documento es por FK y un registro solo cuenta aprobado; vencimiento por vigencia del tipo; backfill desde los textos existentes. |
 | 2.7 | 20-12-2026 | RF_01 (HR-06): `POST /api/auth/logout/` revoca el refresh (lista negra de simplejwt, bitácora `LOGOUT`); cada refresh sirve una sola vez al renovar. |

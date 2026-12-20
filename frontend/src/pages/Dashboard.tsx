@@ -3,7 +3,7 @@ import { useApi } from '../api/ApiContext'
 import { useUsuario } from '../auth/AuthContext'
 import { EstadoBadge } from '../components/EstadoBadge'
 import { useCarga } from '../hooks/useCarga'
-import { estadoDocumento, resumirCumplimiento, type ResumenCumplimiento } from '../utils/cumplimiento'
+import { resumirCumplimiento, type ResumenCumplimiento } from '../utils/cumplimiento'
 
 const TEXTO_SEMAFORO = { VERDE: 'Al día', AMARILLO: 'Con alertas', ROJO: 'Crítico' }
 
@@ -20,7 +20,8 @@ function Indicador({ titulo, r, i }: { titulo: string; r: ResumenCumplimiento; i
         <li><b>{r.vigentes}</b> vigentes</li>
         <li><b>{r.porVencer}</b> por vencer</li>
         <li><b>{r.vencidos}</b> vencidos</li>
-        <li><b>{r.faltantes}</b> faltantes</li>
+        <li><b>{r.pendientes}</b> pendientes</li>
+        <li><b>{r.rechazados}</b> rechazados</li>
       </ul>
     </div>
   )
@@ -41,7 +42,7 @@ export function Dashboard() {
   const [empresas, documentos] = datos!
 
   const pendientes = documentos
-    .filter((d) => d.obligatorio && estadoDocumento(d) !== 'VIGENTE')
+    .filter((d) => d.obligatorio && d.estado !== 'VIGENTE')
     .sort((a, b) => (a.fecha_vencimiento ?? '').localeCompare(b.fecha_vencimiento ?? ''))
   const nombreEmpresa = (id: number) => empresas.find((e) => e.id === id)?.nombre ?? '—'
 
@@ -70,7 +71,7 @@ export function Dashboard() {
                   <td>{d.trabajador}</td>
                   {usuario.rol === 'SUPER_ADMIN' && <td>{nombreEmpresa(d.empresa_id)}</td>}
                   <td>{d.fecha_vencimiento ?? '—'}</td>
-                  <td><EstadoBadge estado={estadoDocumento(d)} /></td>
+                  <td><EstadoBadge estado={d.estado} /></td>
                 </tr>
               ))}
             </tbody>

@@ -132,13 +132,15 @@ class VencimientoYCruceTests(Base):
         documento = Registro.objects.get(pk=aprobado).documento
         self.assertEqual((documento.tipo_documento, documento.tipo, documento.fecha_vencimiento),
                          (reporte, reporte.nombre, date.today() + timedelta(days=30)))
-        self.assertEqual(self.estado_requisito(), 'FALTA')  # enviados, sin aprobar
+        self.assertEqual(self.estado_requisito(), 'PENDIENTE')  # HR-09: enviados, esperan validación
         self.como('Prevencionista')
         self.client.post(f'/api/registros/{rechazado}/validacion/', {'estado': 'RECHAZADO', 'motivo': 'Incompleto'})
-        self.assertEqual(self.estado_requisito(), 'FALTA')  # un rechazado no cumple
+        self.assertEqual(self.estado_requisito(), 'PENDIENTE')  # un rechazado no cumple; el otro sigue esperando
         self.como('Prevencionista')
         self.client.post(f'/api/registros/{aprobado}/validacion/', {'estado': 'APROBADO'})
-        self.assertEqual(self.estado_requisito(), 'POR_VENCER')  # vence en 30 días y el aviso es de 30
+        self.assertEqual(self.estado_requisito(), 'VIGENTE')  # vence en 30 días y el aviso por defecto es de 15
+        Requisito.objects.update(dias_aviso=30)
+        self.assertEqual(self.estado_requisito(), 'POR_VENCER')  # los días de aviso del requisito mandan
 
 
 class BackfillCatalogoTests(Base):

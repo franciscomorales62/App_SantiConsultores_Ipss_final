@@ -1,4 +1,4 @@
-import type { Carpeta, Departamento, Documento } from '../types'
+import type { Carpeta, Departamento, Documento, EstadoDocumento } from '../types'
 
 export const NOMBRE_DEPTO: Record<Departamento, string> = {
   PRP: 'Prevención de Riesgos',
@@ -27,6 +27,8 @@ export interface FiltrosExtra {
   tipo?: string
   /** RF_05 CA3 (HR-08): id de la faena, o `sin` para los documentos de la empresa sin faena. */
   faena?: string
+  /** RF_07 CA6 (HR-09): estados elegidos (vacío: todos). */
+  estados?: EstadoDocumento[]
   /** Rango de fecha de carga, en formato AAAA-MM-DD (ambos extremos incluidos). */
   desde?: string
   hasta?: string
@@ -40,6 +42,7 @@ export function filtrarDocumentos(docs: Documento[], texto: string, depto: Depar
       (!t || `${d.nombre} ${d.trabajador} ${d.carpeta} ${d.tipo ?? ''}`.toLowerCase().includes(t)) &&
       (!extra.tipo || d.tipo === extra.tipo) &&
       (!extra.faena || (extra.faena === 'sin' ? d.servicio_id == null : d.servicio_id === Number(extra.faena))) &&
+      (!extra.estados?.length || extra.estados.includes(d.estado)) &&
       (!extra.desde || (!!d.fecha_carga && d.fecha_carga >= extra.desde)) &&
       (!extra.hasta || (!!d.fecha_carga && d.fecha_carga <= extra.hasta)),
   )

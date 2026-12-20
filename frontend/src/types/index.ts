@@ -289,6 +289,12 @@ export interface Documento {
   /** Archivos del documento escaneado (imágenes en base64 o nombres de PDF). */
   archivos?: string[]
   observaciones?: Observacion[]
+  /** RF_07 (HR-09): estado calculado en el servidor. */
+  estado: EstadoDocumento
+  /** HR-09: validación del documento si su tipo requería aprobación al cargarlo (null: no la requiere). */
+  validacion?: ValidacionDocumento | null
+  /** Motivo del rechazo del documento o de su registro de formato. */
+  motivo_rechazo?: string | null
 }
 
 /** Datos para cargar un documento escaneado en una carpeta. */
@@ -339,7 +345,9 @@ export interface ObservacionInput {
   actualizar_hasta: string | null
 }
 
-export type EstadoDocumento = 'VIGENTE' | 'POR_VENCER' | 'VENCIDO' | 'FALTANTE'
+/** RF_07 (HR-09): PENDIENTE espera validación (o es un requerido sin cargar); RECHAZADO no cuenta como vigente. */
+export type EstadoDocumento = 'PENDIENTE' | 'VIGENTE' | 'POR_VENCER' | 'VENCIDO' | 'RECHAZADO'
+export type ValidacionDocumento = 'POR_VALIDAR' | 'APROBADO' | 'RECHAZADO'
 
 /** Empresa a la que una persona puede ingresar. `seleccion` es el RUT de la empresa o "SANTI". */
 export interface OpcionEmpresa {
@@ -357,7 +365,8 @@ export interface Sesion {
 }
 
 // RF_07: requisitos por mandante y alertas
-export type EstadoRequisito = 'FALTA' | 'VENCIDO' | 'POR_VENCER' | 'VIGENTE'
+/** HR-09: PENDIENTE cuando solo hay documentos del tipo esperando validación. */
+export type EstadoRequisito = 'FALTA' | 'PENDIENTE' | 'VENCIDO' | 'POR_VENCER' | 'VIGENTE'
 export interface Requisito {
   id: number
   empresa_id: number

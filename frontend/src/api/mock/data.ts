@@ -81,7 +81,8 @@ export function tiposDocumentoIniciales(): TipoDocumento[] {
   }))
 }
 
-export function documentosIniciales(): Documento[] {
+/** Sin `estado`: lo calcula el mock en cada lectura, como el servidor (HR-09). */
+export function documentosIniciales(): Omit<Documento, 'estado'>[] {
   return [
     { id: 1, empresa_id: 1, nombre: 'Contrato de trabajo', departamento: 'RRHH', tipo: 'Contrato', carpeta: 'Carpeta de ingreso', trabajador: 'Pedro Rojas', fecha_carga: enDias(-120), fecha_vencimiento: null, obligatorio: true },
     { id: 2, empresa_id: 1, nombre: 'Examen preocupacional', tipo: 'Examen', departamento: 'PRP', carpeta: 'Capacitación', trabajador: 'Pedro Rojas', fecha_carga: enDias(-200), fecha_vencimiento: enDias(15), obligatorio: true },

@@ -83,7 +83,8 @@ describe('RF_07 CA1 · catálogo de tipos de documento (HR-07)', () => {
     const registro = await api.crearRegistro({ formato_id: formato.id, codigo: formato.codigo, version: 1, empresa_id: 1, servicio_id: 1, usuario_id: 3,
       automaticos: auto, valores })
     await api.login('prevencion@andinos.cl', CLAVE_DEMO, '76.543.210-3')
-    expect((await api.listarRequisitos()).find((x) => x.id === req.id)?.estado).toBe('FALTA')
+    // HR-09: enviado y sin aprobar, el requisito queda PENDIENTE.
+    expect((await api.listarRequisitos()).find((x) => x.id === req.id)?.estado).toBe('PENDIENTE')
     await api.validarRegistro(registro.id, 'APROBADO')
     expect((await api.listarRequisitos()).find((x) => x.id === req.id)?.estado).toBe('VIGENTE')
   })

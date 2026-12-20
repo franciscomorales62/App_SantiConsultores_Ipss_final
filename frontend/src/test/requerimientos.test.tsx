@@ -287,11 +287,16 @@ describe('RF_06 · Carga de documentos (escaneo y carga masiva)', () => {
 })
 
 describe('RF_07 · Requisitos, estados y vencimientos', () => {
-  it('CP-07-01 Cada documento muestra su estado: vigente, por vencer, vencido o faltante', async () => {
+  it('CP-07-01 Cada documento muestra su estado: vigente, por vencer, vencido o pendiente', async () => {
     renderApp()
     const user = await ingresar('admin@andinos.cl')
     await user.click(await screen.findByRole('link', { name: 'Documentos' }))
-    for (const e of ['Vigente', 'Por vencer', 'Vencido', 'Faltante']) expect((await screen.findAllByText(e)).length).toBeGreaterThan(0)
+    await screen.findByText('Liquidación de sueldo')
+    const estadoDe = (nombre: string) => within(screen.getAllByText(nombre)[0].closest('li')!)
+    expect(estadoDe('Contrato de trabajo').getByText('Vigente')).toBeInTheDocument()
+    expect(estadoDe('Examen preocupacional').getByText('Por vencer')).toBeInTheDocument() // vence en 15 días
+    expect(estadoDe('Inducción ODI / Derecho a Saber').getByText('Vencido')).toBeInTheDocument()
+    expect(estadoDe('Liquidación de sueldo').getByText('Pendiente')).toBeInTheDocument() // requerido sin cargar
   })
   it('CP-07-02 El revisor deja una observación condicionante "actualizar hasta"', async () => {
     renderApp()

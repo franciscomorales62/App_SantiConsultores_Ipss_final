@@ -265,6 +265,7 @@ export function crearHttpApi(baseUrl: string, almacen: AlmacenTokens | (() => st
     listarDocumentos: (_u, empresaId) => pedir<Documento[]>(`/documentos/${empresaId ? `?empresa=${empresaId}` : ''}`),
     cargarDocumento: (_u, datos: DocumentoInput) => post<Documento>('/documentos/', datos),
     agregarObservacion: (_u, id, datos) => post<Documento>(`/documentos/${id}/observaciones/`, datos),
+    validarDocumento: (id, estado, motivo) => post<Documento>(`/documentos/${id}/validacion/`, { estado, motivo }),
     async descargarArchivo(ruta, nombre) {
       // La descarga está protegida: se pide con el token y se entrega como archivo local.
       const resp = await respuesta(ruta.replace(/^\/api/, ''))

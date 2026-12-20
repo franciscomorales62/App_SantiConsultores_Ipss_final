@@ -164,7 +164,8 @@ describe('Usuarios, documentos y dashboard', () => {
     renderApp()
     await ingresar('revisor@andinos.cl')
     expect(await screen.findByText('Montajes Andinos SpA')).toBeInTheDocument()
-    expect(screen.getByRole('heading', { name: /Pendientes \(4\)/ })).toBeInTheDocument()
+    // HR-09: "por vencer" a 15 días; el F30 (vence en 20) ya no está pendiente.
+    expect(screen.getByRole('heading', { name: /Pendientes \(3\)/ })).toBeInTheDocument()
     expect(screen.getByText('Liquidación de sueldo')).toBeInTheDocument()
   })
 })
