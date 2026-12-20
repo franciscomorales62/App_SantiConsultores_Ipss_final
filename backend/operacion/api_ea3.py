@@ -277,18 +277,55 @@ class AlertasView(APIView):
 # RF_13: calendario de faena
 # ---------------------------------------------------------------------------
 
-def tarea_json(t):
+ROLES_PROGRAMAN = (SUPER_ADMIN, GERENTE, PREVENCIONISTA, SUPERVISOR)
+MAX_CARGOS = 20
+
+
+def puede_eliminar_tarea(usuario, t):
+    """HR-27: el supervisor elimina solo las tareas que creó; los demás roles que programan, cualquiera."""
+    if puede(usuario, SUPERVISOR):
+        return t.creada_por_id == usuario.id
+    return puede(usuario, SUPER_ADMIN, GERENTE, PREVENCIONISTA)
+
+
+def tarea_json(t, usuario=None):
+    p = t.procedimiento
     return {'id': t.id, 'servicio_id': t.servicio_id, 'servicio': t.servicio.nombre, 'formato_id': t.formato_id,
             'codigo': t.formato.codigo, 'formato': t.formato.nombre, 'frecuencia': t.frecuencia,
             'fecha_inicio': t.fecha_inicio.isoformat(), 'fecha_fin': t.fecha_fin.isoformat() if t.fecha_fin else None,
-            'hora': t.hora, 'responsable': t.responsable}
+            'hora': t.hora, 'responsable': t.responsable,
+            # RF_13 CA2 (HR-27)
+            'nombre': t.nombre, 'cargos': list(t.cargos or []),
+            'procedimiento_id': p.id if p else None, 'procedimiento': p.nombre if p else None,
+            'documentos_requeridos': [{'id': x.id, 'nombre': x.nombre} for x in t.documentos_requeridos.all()],
+            'creada_por_id': t.creada_por_id, 'creada_por': nombre_de(t.creada_por) if t.creada_por else None,
+            'puede_eliminar': bool(usuario) and puede_eliminar_tarea(usuario, t)}
 
 
 def tareas_visibles(usuario):
     """Tareas programadas de sus empresas; el supervisor, solo las de sus faenas asignadas (RF_02 CA4)."""
-    qs = TareaProgramada.objects.filter(servicio__empresa__in=empresas_visibles(usuario)).select_related('servicio', 'formato')
+    qs = TareaProgramada.objects.filter(servicio__empresa__in=empresas_visibles(usuario)).select_related(
+        'servicio', 'formato', 'creada_por', 'procedimiento').prefetch_related('documentos_requeridos')
     asignadas = faenas_asignadas(usuario)
     return qs if asignadas is None else qs.filter(servicio_id__in=asignadas)
+
+
+def cargos_de(valor):
+    """Lista de cargos (texto libre, sugeridos desde la nómina): sin vacíos ni repetidos."""
+    if valor in (None, ''):
+        return []
+    if not isinstance(valor, list) or not all(isinstance(c, str) for c in valor):
+        error('Los cargos deben ser una lista de textos')
+    cargos = []
+    for c in valor:
+        c = ' '.join(c.split())
+        if len(c) > 120:
+            error('Cada cargo admite hasta 120 caracteres')
+        if c and c.lower() not in {x.lower() for x in cargos}:
+            cargos.append(c)
+    if len(cargos) > MAX_CARGOS:
+        error(f'Máximo {MAX_CARGOS} cargos por tarea')
+    return cargos
 
 
 def ocurre(t, dia):
@@ -306,15 +343,19 @@ class TareasProgramadasView(APIView):
 
     def get(self, request):
         negar_trabajador(request.user, 'Tu rol no puede ver el calendario de faena')
-        return Response([tarea_json(t) for t in tareas_visibles(request.user)])
+        return Response([tarea_json(t, request.user) for t in tareas_visibles(request.user)])
 
     def post(self, request):
-        if not puede(request.user, SUPER_ADMIN, GERENTE, PREVENCIONISTA):
+        # HR-27 (decisión de la clienta, 17-12-2026): el supervisor también programa, en sus faenas asignadas.
+        if not puede(request.user, *ROLES_PROGRAMAN):
             error('Tu rol no puede programar tareas', 403)
         d = request.data
         servicio = Servicio.objects.filter(pk=d.get('servicio_id'), empresa__in=empresas_visibles(request.user)).first()
         if servicio is None:
             error('Elige un servicio de tu empresa')
+        asignadas = faenas_asignadas(request.user)
+        if asignadas is not None and servicio.id not in asignadas:
+            error('Solo puedes programar tareas en tus faenas', 403)
         formato = Formato.objects.filter(pk=d.get('formato_id'), estado=Formato.Estado.PUBLICADO).first()
         if formato is None:
             error('Elige un formato publicado')
@@ -331,21 +372,47 @@ class TareasProgramadasView(APIView):
         responsable = d.get('responsable') or 'SUPERVISOR'
         if responsable not in ('SUPERVISOR', 'PREVENCIONISTA'):
             error('Responsable no válido')
-        t = TareaProgramada.objects.create(servicio=servicio, formato=formato, frecuencia=d['frecuencia'],
-                                           fecha_inicio=inicio, fecha_fin=fin, hora=hora, responsable=responsable)
-        auditar(request, 'PROGRAMAR', 'tarea', t.id, f'{formato.codigo} en {servicio.nombre}', servicio.empresa)
-        return Response(tarea_json(t), status=201)
+        nombre = ' '.join(str(d.get('nombre') or '').split())
+        if len(nombre) > 180:
+            error('El nombre de la tarea admite hasta 180 caracteres')
+        cargos = cargos_de(d.get('cargos'))
+        procedimiento = None
+        if d.get('procedimiento_id') not in (None, '', 0):
+            # El procedimiento es un documento que la cuenta ve, de la empresa de la faena.
+            procedimiento = documentos_visibles(request.user).filter(
+                pk=d.get('procedimiento_id') if str(d.get('procedimiento_id')).isdigit() else 0,
+                carpeta__departamento__empresa=servicio.empresa).first()
+            if procedimiento is None:
+                error('El procedimiento debe ser un documento de la empresa de la faena')
+        ids = d.get('documentos_requeridos') or []
+        if not isinstance(ids, list):
+            error('Los documentos requeridos deben ser una lista de tipos')
+        tipos = {}
+        for i in ids:
+            tipo = tipo_del_catalogo(i)
+            tipos[tipo.pk] = tipo
+        with transaction.atomic():
+            t = TareaProgramada.objects.create(servicio=servicio, formato=formato, frecuencia=d['frecuencia'],
+                                               fecha_inicio=inicio, fecha_fin=fin, hora=hora, responsable=responsable,
+                                               nombre=nombre, cargos=cargos, procedimiento=procedimiento,
+                                               creada_por=request.user)
+            t.documentos_requeridos.set(tipos.values())
+        auditar(request, 'PROGRAMAR', 'tarea', t.id, f'{nombre or formato.codigo} ({formato.codigo}) en {servicio.nombre}',
+                servicio.empresa)
+        return Response(tarea_json(t, request.user), status=201)
 
 
 class TareaProgramadaDetalleView(APIView):
     permission_classes = (IsAuthenticated,)
 
     def delete(self, request, pk):
-        if not puede(request.user, SUPER_ADMIN, GERENTE, PREVENCIONISTA):
+        if not puede(request.user, *ROLES_PROGRAMAN):
             error('Tu rol no puede programar tareas', 403)
-        t = TareaProgramada.objects.filter(pk=pk, servicio__empresa__in=empresas_visibles(request.user)).first()
+        t = tareas_visibles(request.user).filter(pk=pk).first()
         if t is None:
             raise NotFound('Tarea no encontrada')
+        if not puede_eliminar_tarea(request.user, t):
+            error('Solo puedes eliminar las tareas que creaste', 403)
         auditar(request, 'ELIMINAR', 'tarea', t.id, t.formato.codigo, t.servicio.empresa)
         t.delete()
         return Response(status=204)
@@ -373,6 +440,7 @@ class CalendarioView(APIView):
                 if ocurre(t, dia):
                     cumplida = (t.formato_id, t.servicio_id, dia) in hechos
                     estado = 'CUMPLIDA' if cumplida else 'ATRASADA' if dia < hoy else 'PENDIENTE'
-                    eventos.append({**tarea_json(t), 'tarea_id': t.id, 'fecha': dia.isoformat(), 'estado': estado})
+                    eventos.append({**tarea_json(t, request.user), 'tarea_id': t.id, 'fecha': dia.isoformat(),
+                                    'estado': estado})
             dia += timedelta(days=1)
         return Response(eventos)

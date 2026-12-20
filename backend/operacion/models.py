@@ -186,6 +186,15 @@ class TareaProgramada(models.Model):
     fecha_fin = models.DateField(null=True, blank=True)
     hora = models.CharField(max_length=5, default='09:00')
     responsable = models.CharField(max_length=20, default='SUPERVISOR')
+    # RF_13 CA2 (HR-27): quién la programó (recibe el aviso de vencimiento de HR-12), cargos que la ejecutan,
+    # procedimiento de trabajo (p. ej. el PTS cargado en Prevención) y tipos de documento que exige.
+    creada_por = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, blank=True,
+                                   related_name='tareas_creadas')
+    nombre = models.CharField(max_length=180, blank=True, default='')
+    cargos = models.JSONField(default=list, blank=True)
+    procedimiento = models.ForeignKey(Documento, on_delete=models.SET_NULL, null=True, blank=True,
+                                      related_name='tareas_procedimiento')
+    documentos_requeridos = models.ManyToManyField(TipoDocumento, blank=True, related_name='tareas')
 
     class Meta:
         ordering = ('fecha_inicio', 'hora', 'id')

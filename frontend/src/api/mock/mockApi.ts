@@ -234,7 +234,7 @@ export function crearMockApi(retardoMs = 250): MockApi {
   }
   const lunes = (() => { const d = new Date(); const dia = (d.getDay() + 6) % 7; return sumarDias(d.toISOString().slice(0, 10), -dia) })()
   const empresaDeServicio = (id: number) => servicios.find((s) => s.id === id)?.empresa_id ?? -1
-  const ocurreEl = (t: TareaProgramada, dia: string) => {
+  const ocurreEl = (t: Pick<TareaProgramada, 'fecha_inicio' | 'fecha_fin' | 'frecuencia'>, dia: string) => {
     if (dia < t.fecha_inicio || (t.fecha_fin && dia > t.fecha_fin)) return false
     if (t.frecuencia === 'UNICA') return dia === t.fecha_inicio
     if (t.frecuencia === 'SEMANAL') return new Date(dia + 'T12:00:00Z').getUTCDay() === new Date(t.fecha_inicio + 'T12:00:00Z').getUTCDay()
@@ -308,10 +308,19 @@ export function crearMockApi(retardoMs = 250): MockApi {
     bitacora.push({ id: bitacora.length + 1, fecha: new Date().toISOString(), empresa_id: empresaId, usuario: u?.nombre ?? 'anónimo',
       rol: u?.rol ?? '', accion, objeto, objeto_id: '', detalle })
   }
-  const tareas: TareaProgramada[] = formatos.filter((f) => f.estado === 'PUBLICADO').slice(0, 3).map((f, i) => ({
+  /** Tarea guardada; `puede_eliminar` depende de quién la consulta (HR-27). */
+  type TareaMock = Omit<TareaProgramada, 'puede_eliminar'>
+  const tareas: TareaMock[] = formatos.filter((f) => f.estado === 'PUBLICADO').slice(0, 3).map((f, i) => ({
     id: i + 1, servicio_id: serviciosIniciales[0].id, servicio: serviciosIniciales[0].nombre, formato_id: f.id, codigo: f.codigo,
     formato: f.nombre, frecuencia: 'DIARIA', fecha_inicio: lunes, fecha_fin: null, hora: f.hora_limite ?? '09:00', responsable: 'SUPERVISOR',
+    nombre: '', cargos: [], procedimiento_id: null, procedimiento: null, documentos_requeridos: [], creada_por_id: null, creada_por: null,
   }))
+  const ROLES_PROGRAMAN = ['SUPER_ADMIN', 'ADMIN_CLIENTE', 'PREVENCIONISTA', 'SUPERVISOR']
+  /** HR-27: el supervisor elimina solo las tareas que creó; los demás roles que programan, cualquiera. */
+  const conPermiso = (u: Usuario, t: TareaMock): TareaProgramada => ({
+    ...t, puede_eliminar: u.rol === 'SUPERVISOR' ? t.creada_por_id === u.id : ROLES_PROGRAMAN.includes(u.rol),
+  })
+  const tareasVisibles = (u: Usuario) => tareas.filter((t) => puedeAccederEmpresa(u, empresaDeServicio(t.servicio_id)) && enSusFaenas(u, t.servicio_id))
 
   const esperar = <T>(valor: T): Promise<T> =>
     new Promise((resolve) => setTimeout(() => resolve(structuredClone(valor)), retardoMs))
@@ -983,28 +992,52 @@ export function crearMockApi(retardoMs = 250): MockApi {
     async listarTareasProgramadas() {
       const u = usuarioActual()
       negarTrabajador(u, 'Tu rol no puede ver el calendario de faena')
-      return esperar(tareas.filter((t) => puedeAccederEmpresa(u, empresaDeServicio(t.servicio_id)) && enSusFaenas(u, t.servicio_id)))
+      return esperar(tareasVisibles(u).map((t) => conPermiso(u, t)))
     },
     async programarTarea(datos) {
       const u = usuarioActual()
-      if (!['SUPER_ADMIN', 'ADMIN_CLIENTE', 'PREVENCIONISTA'].includes(u.rol)) throw new ApiError('Tu rol no puede programar tareas', 403)
+      if (!ROLES_PROGRAMAN.includes(u.rol)) throw new ApiError('Tu rol no puede programar tareas', 403)
       const servicio = servicios.find((x) => x.id === datos.servicio_id)
       if (!servicio || !puedeAccederEmpresa(u, servicio.empresa_id)) throw new ApiError('Elige un servicio de tu empresa', 400)
+      if (!enSusFaenas(u, servicio.id)) throw new ApiError('Solo puedes programar tareas en tus faenas', 403)
       const f = formatos.find((x) => x.id === datos.formato_id && x.estado === 'PUBLICADO')
       if (!f) throw new ApiError('Elige un formato publicado', 400)
       if (!datos.fecha_inicio) throw new ApiError('Indica la fecha de inicio', 400)
       if (datos.fecha_fin && datos.fecha_fin < datos.fecha_inicio) throw new ApiError('La fecha de término es anterior al inicio', 400)
       if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(datos.hora)) throw new ApiError('Hora no válida (HH:MM)', 400)
-      const t: TareaProgramada = { ...datos, fecha_fin: datos.fecha_fin ?? null, id: Math.max(0, ...tareas.map((x) => x.id)) + 1,
-        servicio: servicio.nombre, codigo: f.codigo, formato: f.nombre }
+      // RF_13 CA2 (HR-27): nombre, cargos, procedimiento y documentos requeridos.
+      const nombre = (datos.nombre ?? '').trim().replace(/\s+/g, ' ')
+      if (nombre.length > 180) throw new ApiError('El nombre de la tarea admite hasta 180 caracteres', 400)
+      const cargos: string[] = []
+      for (const c of (datos.cargos ?? []).map((x) => x.trim().replace(/\s+/g, ' '))) {
+        if (c.length > 120) throw new ApiError('Cada cargo admite hasta 120 caracteres', 400)
+        if (c && !cargos.some((x) => x.toLowerCase() === c.toLowerCase())) cargos.push(c)
+      }
+      if (cargos.length > 20) throw new ApiError('Máximo 20 cargos por tarea', 400)
+      const procedimiento = datos.procedimiento_id
+        ? documentos.find((d) => d.id === datos.procedimiento_id && d.empresa_id === servicio.empresa_id && documentoVisible(u, d))
+        : undefined
+      if (datos.procedimiento_id && !procedimiento) throw new ApiError('El procedimiento debe ser un documento de la empresa de la faena', 400)
+      const requeridos = [...new Set(datos.documentos_requeridos ?? [])].map((id) => tipoDelCatalogo(id, true)!)
+      const t: TareaMock = {
+        id: Math.max(0, ...tareas.map((x) => x.id)) + 1, servicio_id: servicio.id, servicio: servicio.nombre, formato_id: f.id,
+        codigo: f.codigo, formato: f.nombre, frecuencia: datos.frecuencia, fecha_inicio: datos.fecha_inicio,
+        fecha_fin: datos.fecha_fin ?? null, hora: datos.hora, responsable: datos.responsable, nombre, cargos,
+        procedimiento_id: procedimiento?.id ?? null, procedimiento: procedimiento?.nombre ?? null,
+        documentos_requeridos: requeridos.map((x) => ({ id: x.id, nombre: x.nombre })), creada_por_id: u.id, creada_por: u.nombre,
+      }
       tareas.push(t)
-      auditar('PROGRAMAR', 'tarea', `${f.codigo} en ${servicio.nombre}`, servicio.empresa_id)
-      return esperar(t)
+      auditar('PROGRAMAR', 'tarea', `${nombre || f.codigo} (${f.codigo}) en ${servicio.nombre}`, servicio.empresa_id)
+      return esperar(conPermiso(u, t))
     },
     async eliminarTareaProgramada(id) {
-      const i = tareas.findIndex((x) => x.id === id)
-      if (i < 0) throw new ApiError('Tarea no encontrada', 404)
-      tareas.splice(i, 1)
+      const u = usuarioActual()
+      if (!ROLES_PROGRAMAN.includes(u.rol)) throw new ApiError('Tu rol no puede programar tareas', 403)
+      const t = tareasVisibles(u).find((x) => x.id === id)
+      if (!t) throw new ApiError('Tarea no encontrada', 404)
+      if (!conPermiso(u, t).puede_eliminar) throw new ApiError('Solo puedes eliminar las tareas que creaste', 403)
+      tareas.splice(tareas.indexOf(t), 1)
+      auditar('ELIMINAR', 'tarea', t.codigo, empresaDeServicio(t.servicio_id))
       return esperar(undefined)
     },
     async calendario(desde, hasta) {
@@ -1013,10 +1046,10 @@ export function crearMockApi(retardoMs = 250): MockApi {
       const hoy = hoyIso()
       const eventos: EventoCalendario[] = []
       for (let dia = desde; dia <= hasta; dia = sumarDias(dia, 1)) {
-        for (const t of tareas.filter((x) => puedeAccederEmpresa(u, empresaDeServicio(x.servicio_id)) && enSusFaenas(u, x.servicio_id))) {
+        for (const t of tareasVisibles(u)) {
           if (!ocurreEl(t, dia)) continue
           const hecho = registros.some((r) => r.formato_id === t.formato_id && r.servicio_id === t.servicio_id && r.automaticos.fecha === dia)
-          eventos.push({ ...t, tarea_id: t.id, fecha: dia, estado: hecho ? 'CUMPLIDA' : dia < hoy ? 'ATRASADA' : 'PENDIENTE' })
+          eventos.push({ ...conPermiso(u, t), tarea_id: t.id, fecha: dia, estado: hecho ? 'CUMPLIDA' : dia < hoy ? 'ATRASADA' : 'PENDIENTE' })
         }
       }
       return esperar(eventos)

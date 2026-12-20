@@ -87,6 +87,7 @@ export function puedeAsignarSupervisores(rol: Rol): boolean {
 }
 
 /** RF_13: quién programa tareas en el calendario de faena. */
+/** RF_13 CA2 (HR-27): el supervisor también programa, en sus faenas asignadas. */
 export function puedeProgramarTareas(rol: Rol): boolean {
-  return rol === 'SUPER_ADMIN' || rol === 'ADMIN_CLIENTE' || rol === 'PREVENCIONISTA'
+  return rol === 'SUPER_ADMIN' || rol === 'ADMIN_CLIENTE' || rol === 'PREVENCIONISTA' || rol === 'SUPERVISOR'
 }

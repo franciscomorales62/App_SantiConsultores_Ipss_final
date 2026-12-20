@@ -167,8 +167,10 @@ class CalendarioTests(Base):
         self.assertEqual(estados, {ayer.isoformat(): 'ATRASADA', date.today().isoformat(): 'CUMPLIDA'})
 
     def test_validaciones_permisos_y_aislamiento(self):
+        from .models import AsignacionServicio
+        AsignacionServicio.objects.filter(usuario=self.cuentas['Supervisor']).delete()
         self.como('Supervisor')
-        self.assertEqual(self.programar().status_code, 403)
+        self.assertEqual(self.programar().status_code, 403)  # HR-27: el supervisor programa solo en sus faenas
         self.como('Prevencionista')
         self.assertEqual(self.programar(frecuencia='X').status_code, 400)
         self.assertEqual(self.programar(hora='25:00').status_code, 400)

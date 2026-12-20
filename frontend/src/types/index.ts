@@ -473,8 +473,26 @@ export interface TareaProgramada {
   fecha_fin: string | null
   hora: string
   responsable: 'SUPERVISOR' | 'PREVENCIONISTA'
+  /** RF_13 CA2 (HR-27): nombre de la tarea, cargos que la ejecutan, procedimiento y tipos de documento que exige. */
+  nombre: string
+  cargos: string[]
+  procedimiento_id: number | null
+  procedimiento: string | null
+  documentos_requeridos: { id: number; nombre: string }[]
+  /** Quién la programó: recibe el aviso de vencimiento de los documentos que exige (HR-12). */
+  creada_por_id: number | null
+  creada_por: string | null
+  /** El supervisor elimina solo las que creó. */
+  puede_eliminar: boolean
 }
-export type TareaProgramadaInput = Pick<TareaProgramada, 'servicio_id' | 'formato_id' | 'frecuencia' | 'fecha_inicio' | 'hora' | 'responsable'> & { fecha_fin?: string | null }
+export type TareaProgramadaInput = Pick<TareaProgramada, 'servicio_id' | 'formato_id' | 'frecuencia' | 'fecha_inicio' | 'hora' | 'responsable'> & {
+  fecha_fin?: string | null
+  nombre?: string
+  cargos?: string[]
+  procedimiento_id?: number | null
+  /** IDs de tipos del catálogo. */
+  documentos_requeridos?: number[]
+}
 export interface EventoCalendario extends TareaProgramada {
   tarea_id: number
   fecha: string

@@ -1,6 +1,6 @@
 # Contrato de API entre frontend y backend · SantiApp
 
-Versión del contrato: **2.12** (20-12-2026) · **implementado y verificado** en el backend de este repositorio
+Versión del contrato: **2.13** (20-12-2026) · **implementado y verificado** en el backend de este repositorio
 
 Este documento es el acuerdo entre el frontend (React + TypeScript) y el backend (Django REST Framework).
 Si alguna de las dos partes necesita cambiar algo de lo que aquí se describe, se actualiza este archivo **antes** de programar, se sube la versión del contrato y se avisa al equipo.
@@ -402,6 +402,17 @@ Errores: `400` si el formato no está publicado, si la versión no existe o si f
 
 **Alcance del SUPERVISOR en el calendario y las alertas (RF_02 CA4):** `GET /api/tareas-programadas/` y `GET /api/calendario/` solo incluyen las tareas de sus faenas asignadas. Un día queda `CUMPLIDA` cuando hay un registro de ese formato **en esa faena** ese día. En `GET /api/alertas/`, los requisitos sin documento (`FALTA`) son solo los de los mandantes de sus faenas, y las alertas de documentos, las de sus faenas y las de la empresa sin faena (HR-08). Las alertas de documentos son los `VENCIDO` y `POR_VENCER` según el estado guardado (15 días, HR-09); lo que espera validación no genera alerta de vencimiento. El ADMIN_CLIENTE y el PREVENCIONISTA siguen viendo toda su empresa.
 
+**Tareas de faena (RF_13 CA2, HR-27):**
+- `POST /api/tareas-programadas/` lo usan el SUPER_ADMIN, el ADMIN_CLIENTE, el PREVENCIONISTA **y el SUPERVISOR**. El supervisor solo en sus faenas asignadas: otra faena de su empresa da `403` (`"Solo puedes programar tareas en tus faenas"`). TRABAJADOR y REVISOR, `403`.
+- Campos nuevos, todos opcionales:
+  - `nombre`: texto de hasta 180 caracteres;
+  - `cargos`: lista de textos (hasta 20, de 120 caracteres; se quitan vacíos y repetidos sin distinguir mayúsculas). El frontend los sugiere desde la nómina de la faena;
+  - `procedimiento_id`: un documento que la cuenta ve, de la empresa de la faena (por ejemplo, el PTS). Si no, `400`;
+  - `documentos_requeridos`: lista de IDs de tipos activos del catálogo. Un ID que no existe da `400`.
+- La tarea guarda quién la creó (`creada_por`). Esa persona recibe el aviso de vencimiento de HR-12.
+- `TareaProgramada` (y cada evento de `GET /api/calendario/`) agrega: `nombre`, `cargos`, `procedimiento_id`, `procedimiento` (nombre o `null`), `documentos_requeridos` (`[{id, nombre}]`), `creada_por_id`, `creada_por` y `puede_eliminar`.
+- `DELETE /api/tareas-programadas/{id}/`: el SUPERVISOR solo elimina las que él creó (`403` `"Solo puedes eliminar las tareas que creaste"`); una tarea de una faena que no tiene asignada da `404`. Los demás roles que programan eliminan cualquiera de su empresa.
+
 **`POST /api/registros/{id}/validacion/`** → `{ "estado": "APROBADO" | "RECHAZADO", "motivo": "texto" }` → `Registro`.
 `400 { "detail": "Indica el motivo del rechazo" }` si se rechaza sin motivo. Solo roles validadores (sección 4). HR-09: el documento del registro pasa de `PENDIENTE` a su estado por fecha al aprobarse, o a `RECHAZADO` (con el motivo) al rechazarse.
 
@@ -421,6 +432,7 @@ Errores: `400` si el formato no está publicado, si la versión no existe o si f
 | 1.1 | 29-11-2026 | Reunión con la clienta: subida de documentos escaneados, observaciones con fecha "actualizar hasta", campo `escaneo` y `codigo_ref` en formatos. |
 | 1.2 | 29-11-2026 | RF_01 login con RUT de empresa y bloqueo 5/15 min; RF_04 crear/editar/desactivar usuarios; RF_05 carpetas por empresa (crear, renombrar, eliminar vacía) y filtros; RF_06 carga masiva con validación por archivo. |
 | 2.1 | 29-11-2026 | Ingreso solo con correo y contraseña; si la persona está en varias empresas, `409` con la lista para elegir. `POST /api/auth/cambiar-empresa/` y `empresas_disponibles` en `/auth/yo/`. El RUT de empresa ya no se escribe al iniciar sesión. |
+| 2.13 | 20-12-2026 | RF_13 CA2 (HR-27): el SUPERVISOR programa tareas en sus faenas; las tareas guardan `nombre`, `cargos`, `procedimiento_id`, `documentos_requeridos` y quién las creó (`creada_por`); el supervisor elimina solo las suyas (`puede_eliminar`). |
 | 2.12 | 20-12-2026 | RF_07 CA2, CA3 y CA6 (HR-11): `por_trabajador` en los tipos de documento; documentos requeridos por trabajador según su faena (base legal y requisitos del mandante), con su estado; `GET /api/trabajadores/{id}/requeridos/` y `GET /api/servicios/{id}/requeridos/` con `?estado=`. |
 | 2.11 | 20-12-2026 | RF_07 CA9 (HR-10): `GET /api/documentos/{id}/historial/` con los cambios de estado (fecha, usuario o proceso, estado anterior y nuevo), inmodificable; comando `tareas_diarias` y servicio `programador` en producción. |
 | 2.10 | 20-12-2026 | RF_07 (HR-09): `estado` del documento calculado y guardado en el servidor (`PENDIENTE`, `VIGENTE`, `POR_VENCER` a 15 días, `VENCIDO`, `RECHAZADO`); `validacion` y `motivo_rechazo`; `POST /api/documentos/{id}/validacion/` para tipos que requieren aprobación; `?estado=` con varios valores; requisitos `PENDIENTE` y `dias_aviso` 15 por defecto; alertas según el estado. |
