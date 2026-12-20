@@ -1,7 +1,7 @@
 import type { ApiService } from '../types'
 import { ApiError, datosDeFormato } from '../types'
 import type {
-  Alerta, Campo, CambioEstadoDocumento, Carpeta, Documento, Empresa, EstadoDocumento, EstadoRequisito, EmpresaInput, EntradaBitacora, EventoCalendario, Formato, Registro, Requisito, Servicio, ServicioInput,
+  Alerta, Campo, CambioEstadoDocumento, Carpeta, Documento, DocumentoRequerido, Empresa, EstadoDocumento, EstadoRequisito, EmpresaInput, EntradaBitacora, EventoCalendario, Formato, Registro, Requisito, Servicio, ServicioInput,
   SupervisorFaena, TareaProgramada, TipoDocumento, Trabajador, TrabajadorCambios, Usuario, UsuarioInput, ValorCampo,
 } from '../../types'
 import {
@@ -254,6 +254,54 @@ export function crearMockApi(retardoMs = 250): MockApi {
       : docs.some((x) => estadoDoc(x) === 'PENDIENTE') ? 'PENDIENTE' : 'FALTA'
     return { ...r, estado, documento_id: d?.id ?? null, fecha_vencimiento: d?.fecha_vencimiento ?? null }
   }
+  /**
+   * RF_07 CA2 y CA3 (HR-11): documentos requeridos por trabajador, como `operacion/requeridos.py`. Se exigen los
+   * tipos `por_trabajador` de la base legal y de los requisitos del mandante de la faena; solo se agregan.
+   */
+  let requeridos: { id: number; trabajador_id: number; servicio_id: number; tipo_id: number }[] = []
+  const normalizar = (x: string) => x.trim().replace(/\s+/g, ' ').toLowerCase()
+  const PRIORIDAD: Record<EstadoDocumento, number> = { VIGENTE: 0, POR_VENCER: 0, PENDIENTE: 1, VENCIDO: 2, RECHAZADO: 3 }
+  function sincronizarRequeridos(lista: Trabajador[]) {
+    const personal = (id: number | null) => tiposDocumento.some((x) => x.id === id && x.activo && x.por_trabajador)
+    const base = tiposDocumento.filter((t) => t.base_legal && personal(t.id)).map((t) => t.id)
+    for (const t of lista) {
+      const faena = servicios.find((s) => s.id === t.servicio_id)
+      if (!t.activo || !faena) continue
+      const mandante = normalizar(faena.mandante)
+      const delMandante = mandante
+        ? requisitos.filter((r) => r.activo && r.empresa_id === t.empresa_id && normalizar(r.mandante) === mandante && personal(r.tipo_id)).map((r) => r.tipo_id!)
+        : []
+      for (const tipo_id of new Set([...base, ...delMandante])) {
+        if (!requeridos.some((r) => r.trabajador_id === t.id && r.servicio_id === faena.id && r.tipo_id === tipo_id)) {
+          requeridos.push({ id: Math.max(0, ...requeridos.map((r) => r.id)) + 1, trabajador_id: t.id, servicio_id: faena.id, tipo_id })
+        }
+      }
+    }
+  }
+  /** Al asignar, cambiar o quitar la faena, o al reactivar: se van los de otras faenas y se generan los de la actual. */
+  function alCambiarFaena(t: Trabajador) {
+    requeridos = requeridos.filter((r) => r.trabajador_id !== t.id || r.servicio_id === t.servicio_id)
+    sincronizarRequeridos([t])
+  }
+  /** Lo cumple el mejor documento del tipo asociado al trabajador (vigente, pendiente, vencido, rechazado; luego el más reciente). */
+  function requeridosJson(lista: typeof requeridos): DocumentoRequerido[] {
+    return lista.flatMap((r) => {
+      const tipo = tiposDocumento.find((x) => x.id === r.tipo_id)
+      const t = trabajadores.find((x) => x.id === r.trabajador_id)
+      if (!tipo || !tipo.activo || !tipo.por_trabajador || !t) return []
+      const [mejor] = documentos
+        .filter((d) => d.tipo_documento_id === r.tipo_id && d.trabajadores?.some((x) => x.id === r.trabajador_id))
+        .map((d) => ({ d, estado: estadoDoc(d) }))
+        .sort((a, b) => PRIORIDAD[a.estado] - PRIORIDAD[b.estado] || (b.d.fecha_carga ?? '').localeCompare(a.d.fecha_carga ?? '') || b.d.id - a.d.id)
+      return [{
+        id: r.id, trabajador_id: t.id, trabajador: t.nombre, servicio_id: r.servicio_id,
+        servicio: servicios.find((s) => s.id === r.servicio_id)?.nombre ?? '', tipo_id: tipo.id, tipo: tipo.nombre,
+        departamento: tipo.departamento, estado: mejor?.estado ?? 'PENDIENTE', documento_id: mejor?.d.id ?? null,
+        documento: mejor?.d.nombre ?? null, fecha_vencimiento: mejor?.d.fecha_vencimiento ?? null,
+      }]
+    }).sort((a, b) => a.trabajador.localeCompare(b.trabajador, 'es') || a.tipo.localeCompare(b.tipo, 'es'))
+  }
+  sincronizarRequeridos(trabajadores)  // la demo parte con la lista de cada trabajador asignado
   const bitacora: EntradaBitacora[] = []
   function auditar(accion: string, objeto: string, detalle: string, empresaId: number | null) {
     const u = usuarios.find((x) => x.id === sesionActual)
@@ -273,14 +321,14 @@ export function crearMockApi(retardoMs = 250): MockApi {
     if (usuarioActual().rol !== 'SUPER_ADMIN') throw new ApiError('Solo Santi Consultores modifica los formatos, que son comunes a todas las empresas', 403)
   }
   /** RF_07 CA1 (HR-07): solo el super administrador modifica el catálogo; mismas validaciones que el backend. */
-  function validarTipo(t: TipoDocumento): TipoDocumento {
+  function validarTipo(t: Omit<TipoDocumento, 'por_trabajador'> & { por_trabajador?: boolean }): TipoDocumento {
     if (usuarioActual().rol !== 'SUPER_ADMIN') throw new ApiError('Solo Santi Consultores administra el catálogo de tipos de documento', 403)
     const nombre = t.nombre.trim().replace(/\s+/g, ' ')
     if (!nombre) throw new ApiError('Indica el nombre del tipo de documento', 400)
     if (nombre.length > 100) throw new ApiError('El nombre puede tener hasta 100 caracteres', 400)
     if (t.vigencia_dias !== null && !(t.vigencia_dias >= 1 && t.vigencia_dias <= 3650)) throw new ApiError('La vigencia debe estar entre 1 y 3650 días', 400)
     if (tiposDocumento.some((x) => x.id !== t.id && x.nombre.toLowerCase() === nombre.toLowerCase())) throw new ApiError('Ya existe un tipo de documento con ese nombre', 400)
-    return { ...t, nombre }
+    return { ...t, nombre, por_trabajador: !!t.por_trabajador }
   }
   // RF_02: el trabajador ve solo lo suyo; no recibe datos de toda la empresa (igual que el backend).
   const negarTrabajador = (u: Usuario, mensaje: string) => {
@@ -480,6 +528,8 @@ export function crearMockApi(retardoMs = 250): MockApi {
       const limpios = Object.fromEntries(Object.entries(cambios).map(([k, v]) => [k, typeof v === 'string' ? v.trim() : v]))
       const editada: Servicio = { ...actual, ...limpios }
       servicios = servicios.map((s) => (s.id === id ? editada : s))
+      // HR-11: el nuevo mandante agrega sus requeridos a la nómina de la faena (no quita los anteriores).
+      if (normalizar(editada.mandante) !== normalizar(actual.mandante)) sincronizarRequeridos(trabajadores.filter((t) => t.servicio_id === id))
       const accion = Object.keys(cambios).length === 1 && 'activa' in cambios ? (editada.activa ? 'ACTIVAR' : 'DESACTIVAR') : 'EDITAR'
       auditar(accion, 'faena', editada.nombre, editada.empresa_id)
       return esperar({ ...editada, puede_editar: true })
@@ -555,9 +605,27 @@ export function crearMockApi(retardoMs = 250): MockApi {
         nombre: datos.nombre.trim(), rut: formatearRut(datos.rut), cargo: (datos.cargo ?? '').trim(), activo: true,
       }
       trabajadores = [...trabajadores, nuevo]
+      if (nuevo.servicio_id) alCambiarFaena(nuevo)
       const faena = servicios.find((s) => s.id === nuevo.servicio_id)
       auditar('CREAR', 'trabajador', `${nuevo.nombre} (${nuevo.rut})${faena ? ` en ${faena.nombre}` : ' sin faena'}`, nuevo.empresa_id)
       return esperar({ ...nuevo, puede_editar: true })
+    },
+
+    async listarRequeridosTrabajador(id) {
+      const u = usuarioActual()
+      const t = trabajadores.find((x) => x.id === id && puedeAccederEmpresa(u, x.empresa_id))
+      // Mismas reglas que la nómina; el trabajador ve solo su propia ficha.
+      const visible = t && (u.rol === 'TRABAJADOR' ? nominaDe(u)?.id === t.id : t.servicio_id === null || enSusFaenas(u, t.servicio_id))
+      if (!visible) throw new ApiError('Trabajador no encontrado', 404)
+      return esperar(requeridosJson(requeridos.filter((r) => r.trabajador_id === id)))
+    },
+
+    async listarRequeridosFaena(id) {
+      const u = usuarioActual()
+      negarTrabajador(u, 'Tu rol no puede ver la nómina de la faena')
+      if (!servicios.some((s) => s.id === id && puedeAccederEmpresa(u, s.empresa_id) && enSusFaenas(u, s.id))) throw new ApiError('Faena no encontrada', 404)
+      const activos = new Set(trabajadores.filter((t) => t.activo && t.servicio_id === id).map((t) => t.id))
+      return esperar(requeridosJson(requeridos.filter((r) => r.servicio_id === id && activos.has(r.trabajador_id))))
     },
 
     async actualizarTrabajador(id, cambios) {
@@ -574,6 +642,7 @@ export function crearMockApi(retardoMs = 250): MockApi {
       if (limpios.rut !== undefined) limpios.rut = formatearRut(limpios.rut)
       const editado: Trabajador = { ...actual, ...limpios, servicio_id: 'servicio_id' in cambios ? cambios.servicio_id ?? null : actual.servicio_id }
       trabajadores = trabajadores.map((t) => (t.id === id ? editado : t))
+      if (editado.servicio_id !== actual.servicio_id || cambios.activo === true) alCambiarFaena(editado)
       const nombreFaena = (sid: number | null) => servicios.find((s) => s.id === sid)?.nombre ?? 'sin faena'
       if (editado.servicio_id !== actual.servicio_id) {
         auditar('ASIGNAR_FAENA', 'trabajador', `${editado.nombre}: ${nombreFaena(actual.servicio_id)} → ${nombreFaena(editado.servicio_id)}`, editado.empresa_id)
@@ -840,6 +909,7 @@ export function crearMockApi(retardoMs = 250): MockApi {
     async crearTipoDocumento(datos) {
       const t = validarTipo({ ...datos, id: Math.max(0, ...tiposDocumento.map((x) => x.id)) + 1 })
       tiposDocumento = [...tiposDocumento, t]
+      if (t.activo && t.por_trabajador) sincronizarRequeridos(trabajadores)
       auditar('CREAR', 'tipo_documento', t.nombre, null)
       return esperar(t)
     },
@@ -848,6 +918,7 @@ export function crearMockApi(retardoMs = 250): MockApi {
       if (!antes) throw new ApiError('Tipo de documento no encontrado', 404)
       const t = validarTipo({ ...antes, ...cambios })
       tiposDocumento = tiposDocumento.map((x) => (x.id === id ? t : x))
+      if (t.activo && t.por_trabajador) sincronizarRequeridos(trabajadores)
       auditar(antes.activo && !t.activo ? 'DESACTIVAR' : !antes.activo && t.activo ? 'ACTIVAR' : 'EDITAR', 'tipo_documento', t.nombre, null)
       return esperar(t)
     },
@@ -871,6 +942,7 @@ export function crearMockApi(retardoMs = 250): MockApi {
       const r = { ...datos, mandante: datos.mandante.trim(), nombre: datos.nombre.trim(), tipo_documento: tipo.nombre,
         id: Math.max(0, ...requisitos.map((x) => x.id)) + 1, activo: true }
       requisitos.push(r)
+      sincronizarRequeridos(trabajadores.filter((t) => t.empresa_id === r.empresa_id))
       auditar('CREAR', 'requisito', r.nombre, r.empresa_id)
       return esperar(conEstado(r))
     },

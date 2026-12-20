@@ -1,6 +1,6 @@
 # Contrato de API entre frontend y backend · SantiApp
 
-Versión del contrato: **2.11** (20-12-2026) · **implementado y verificado** en el backend de este repositorio
+Versión del contrato: **2.12** (20-12-2026) · **implementado y verificado** en el backend de este repositorio
 
 Este documento es el acuerdo entre el frontend (React + TypeScript) y el backend (Django REST Framework).
 Si alguna de las dos partes necesita cambiar algo de lo que aquí se describe, se actualiza este archivo **antes** de programar, se sube la versión del contrato y se avisa al equipo.
@@ -162,7 +162,7 @@ Cuerpo: `{ "razon_social", "rut", "contacto", "telefono", "activa" }`. El RUT se
 - `PUT /api/servicios/{id}/supervisores/` `{ "usuario_ids": [3, 8] }` fija la lista completa de supervisores asignados y responde la lista actualizada. Solo SUPER_ADMIN, ADMIN_CLIENTE y PREVENCIONISTA (`403` para el resto, también para el supervisor). Cada ID debe ser un supervisor de la empresa de la faena (`400` si no). Bitácora `ASIGNAR` o `DESASIGNAR faena` por cada supervisor que entra o sale. El supervisor que crea una faena queda asignado a ella (ver `POST /api/servicios/`).
 **`GET /api/trabajadores/?servicio={id}`** → `[{ "id", "empresa_id", "servicio_id", "nombre", "rut", "cargo", "activo", "puede_editar" }]`. Solo trabajadores activos (son los que se ofrecen al llenar formatos); `?todos=1` incluye a los desactivados. `servicio_id` puede ser `null` (trabajador sin faena). El SUPERVISOR recibe los trabajadores de sus faenas y los que no tienen faena. El rol TRABAJADOR recibe `[]`.
 - `POST /api/trabajadores/` `{ "empresa_id", "nombre", "rut", "cargo", "servicio_id" }` (201). Nombre y RUT obligatorios; el RUT se valida (dígito verificador) y se guarda normalizado (`12345678-5`); RUT único dentro de la empresa. La faena debe ser de la misma empresa y estar activa. El supervisor debe indicar una de sus faenas (`403` si es otra). Bitácora `CREAR trabajador`.
-- `PATCH /api/trabajadores/{id}/` cualquiera de los campos anteriores (salvo `empresa_id`) y `activo` (booleano). Un trabajador no se borra: `activo: false` lo desactiva. Cambiar `servicio_id` registra `ASIGNAR_FAENA` en la bitácora (y es el punto donde HR-11 generará los documentos requeridos); otros cambios, `EDITAR`, `ACTIVAR` o `DESACTIVAR trabajador`. Trabajador de otra empresa: `404`.
+- `PATCH /api/trabajadores/{id}/` cualquiera de los campos anteriores (salvo `empresa_id`) y `activo` (booleano). Un trabajador no se borra: `activo: false` lo desactiva. Cambiar `servicio_id` registra `ASIGNAR_FAENA` en la bitácora y ajusta sus documentos requeridos (HR-11, abajo); otros cambios, `EDITAR`, `ACTIVAR` o `DESACTIVAR trabajador`. Trabajador de otra empresa: `404`.
 - Un registro (`POST /api/registros/`) no acepta trabajadores desactivados.
 
 ### 5.3 Carpetas y documentos
@@ -230,6 +230,17 @@ Acepta además `tipo_id` (opcional, del catálogo). Respuesta `201`: el `Documen
   - Bitácora `APROBADO` o `RECHAZADO documento`.
 - **Migración `0019` (backfill):** calcula el estado de los documentos existentes (los de registros según el registro, con el motivo del rechazo). Ningún documento ya cargado queda esperando aprobación.
 
+**Documentos requeridos por trabajador (RF_07 CA2, CA3 y CA6, HR-11)**
+- A cada trabajador **activo con faena** se le exigen los tipos activos con `por_trabajador`:
+  - los de la base legal (`base_legal`);
+  - más los de los requisitos activos de su empresa cuyo `mandante` coincide con el de la faena (sin distinguir mayúsculas ni espacios).
+- **Cuándo se generan:** solo se agregan, al asignar o cambiar la faena, al reactivar al trabajador, al cambiar el mandante de la faena, al crear un requisito y al crear o editar un tipo con `por_trabajador`. Al cambiar o quitar la faena se borran los de la faena anterior. Si un tipo deja de ser activo o `por_trabajador`, las listas lo ocultan.
+- **Cómo se cumplen:** cada requerido toma el documento de su tipo asociado al trabajador (`trabajadores` del documento, HR-08), de cualquier faena o sin faena. Se elige el mejor por estado (`VIGENTE` o `POR_VENCER`, luego `PENDIENTE`, `VENCIDO` y `RECHAZADO`) y, a igualdad, el más reciente. Su `estado` es el del documento. **Sin documento queda `PENDIENTE`** (CA3).
+- **`GET /api/trabajadores/{id}/requeridos/`** → `[{ "id", "trabajador_id", "trabajador", "servicio_id", "servicio", "tipo_id", "tipo", "departamento", "estado", "documento_id", "documento", "fecha_vencimiento" }]`.
+  - Mismas reglas que la nómina: el SUPERVISOR ve a los de sus faenas y a los sin faena. El TRABAJADOR ve solo su propia ficha. `404` si no es visible.
+- **`GET /api/servicios/{id}/requeridos/`** → la misma forma, para la nómina activa de la faena. `403` para el TRABAJADOR; `404` si la faena no es visible (otra empresa, o un supervisor no asignado).
+- Ambos aceptan `?estado=` con uno o varios estados separados por coma (CA6); un valor no válido da `400`. `documento`, `documento_id` y `fecha_vencimiento` son `null` si falta el documento.
+
 **Historial de estados del documento (RF_07 CA9, HR-10)**
 - **`GET /api/documentos/{id}/historial/`** → `[{ "id", "fecha", "estado_anterior", "estado_nuevo", "usuario", "proceso" }]`, del más reciente al más antiguo.
   - Lo ve quien ve el documento (mismas reglas que `GET /api/documentos/`, incluido el trabajador). `404` si no es visible.
@@ -239,7 +250,8 @@ Acepta además `tipo_id` (opcional, del catálogo). Respuesta `201`: el `Documen
 - **Tareas diarias:** `python manage.py tareas_diarias [--fecha AAAA-MM-DD]` aplica el vencimiento automático. En producción la ejecuta el servicio `programador` de `compose.produccion.yml` al iniciar y cada día a las 06:00 (America/Santiago).
 
 **Catálogo de tipos de documento (RF_07 CA1, HR-07)**
-- **`GET /api/tipos-documento/`** → `[{ "id", "nombre", "departamento", "obligatorio", "vigencia_dias", "base_legal", "requiere_aprobacion", "activo" }]`.
+- **`GET /api/tipos-documento/`** → `[{ "id", "nombre", "departamento", "obligatorio", "vigencia_dias", "base_legal", "por_trabajador", "requiere_aprobacion", "activo" }]`.
+  - `por_trabajador` (HR-11): el tipo se exige a cada trabajador asignado a una faena (examen, licencia…). Si es `false`, es un documento de la empresa (F30, póliza…). Al crear, `false` si no se envía.
   - El catálogo es global, común a todas las empresas, y lo lee cualquier usuario autenticado.
   - Solo devuelve los tipos activos. `?todos=1` incluye los desactivados, pero solo para SUPER_ADMIN.
   - `departamento` usa los códigos de la pauta (`PRP`, `RRHH`, `OPE`, `ADM`) o `null`.
@@ -409,6 +421,7 @@ Errores: `400` si el formato no está publicado, si la versión no existe o si f
 | 1.1 | 29-11-2026 | Reunión con la clienta: subida de documentos escaneados, observaciones con fecha "actualizar hasta", campo `escaneo` y `codigo_ref` en formatos. |
 | 1.2 | 29-11-2026 | RF_01 login con RUT de empresa y bloqueo 5/15 min; RF_04 crear/editar/desactivar usuarios; RF_05 carpetas por empresa (crear, renombrar, eliminar vacía) y filtros; RF_06 carga masiva con validación por archivo. |
 | 2.1 | 29-11-2026 | Ingreso solo con correo y contraseña; si la persona está en varias empresas, `409` con la lista para elegir. `POST /api/auth/cambiar-empresa/` y `empresas_disponibles` en `/auth/yo/`. El RUT de empresa ya no se escribe al iniciar sesión. |
+| 2.12 | 20-12-2026 | RF_07 CA2, CA3 y CA6 (HR-11): `por_trabajador` en los tipos de documento; documentos requeridos por trabajador según su faena (base legal y requisitos del mandante), con su estado; `GET /api/trabajadores/{id}/requeridos/` y `GET /api/servicios/{id}/requeridos/` con `?estado=`. |
 | 2.11 | 20-12-2026 | RF_07 CA9 (HR-10): `GET /api/documentos/{id}/historial/` con los cambios de estado (fecha, usuario o proceso, estado anterior y nuevo), inmodificable; comando `tareas_diarias` y servicio `programador` en producción. |
 | 2.10 | 20-12-2026 | RF_07 (HR-09): `estado` del documento calculado y guardado en el servidor (`PENDIENTE`, `VIGENTE`, `POR_VENCER` a 15 días, `VENCIDO`, `RECHAZADO`); `validacion` y `motivo_rechazo`; `POST /api/documentos/{id}/validacion/` para tipos que requieren aprobación; `?estado=` con varios valores; requisitos `PENDIENTE` y `dias_aviso` 15 por defecto; alertas según el estado. |
 | 2.9 | 20-12-2026 | RF_05 CA3 y CA4 (HR-08): documentos con `servicio_id` y `trabajadores` (nómina); búsqueda por `servicio`, `trabajador_id` y `estado`; el trabajador ve sus documentos por la relación, ya no por el nombre; el supervisor ve los de sus faenas y los de la empresa; backfill por nombre único. |

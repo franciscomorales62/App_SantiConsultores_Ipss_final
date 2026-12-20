@@ -18,7 +18,9 @@ from .api import (
 )
 from .models import (
     A_CODIGO_BACKEND, A_CODIGO_PAUTA, Bitacora, Formato, Observacion, Registro, Requisito, Servicio, TareaProgramada,
+    TrabajadorNomina,
 )
+from .requeridos import sincronizar_requeridos
 
 MAX_DIAS_CALENDARIO = 62
 
@@ -73,7 +75,7 @@ class BitacoraView(APIView):
 def tipo_documento_json(t):
     return {'id': t.id, 'nombre': t.nombre, 'departamento': A_CODIGO_PAUTA.get(t.departamento),
             'obligatorio': t.obligatorio, 'vigencia_dias': t.vigencia_dias, 'base_legal': t.base_legal,
-            'requiere_aprobacion': t.requiere_aprobacion, 'activo': t.activo}
+            'por_trabajador': t.por_trabajador, 'requiere_aprobacion': t.requiere_aprobacion, 'activo': t.activo}
 
 
 def booleano(valor):
@@ -103,12 +105,15 @@ def aplicar_tipo_documento(tipo, datos):
                 tipo.vigencia_dias = 0
             if not 1 <= tipo.vigencia_dias <= 3650:
                 error('La vigencia debe estar entre 1 y 3650 días')
-    for campo in ('obligatorio', 'base_legal', 'requiere_aprobacion', 'activo'):
+    for campo in ('obligatorio', 'base_legal', 'por_trabajador', 'requiere_aprobacion', 'activo'):
         if campo in datos:
             setattr(tipo, campo, booleano(datos[campo]))
     if TipoDocumento.objects.filter(nombre__iexact=tipo.nombre).exclude(pk=tipo.pk).exists():
         error('Ya existe un tipo de documento con ese nombre')
     tipo.save()
+    if tipo.activo and tipo.por_trabajador:
+        # HR-11: un tipo exigido a cada trabajador agrega sus requeridos (base legal: a todos; si no, por mandante).
+        sincronizar_requeridos(TrabajadorNomina.objects.all())
     return tipo
 
 
@@ -209,6 +214,7 @@ class RequisitosView(APIView):
                 r = Requisito.objects.create(empresa=empresa, dias_aviso=dias, **campos)
         except IntegrityError:
             error('Ese mandante ya exige ese tipo de documento')
+        sincronizar_requeridos(TrabajadorNomina.objects.filter(empresa=empresa))  # HR-11: por mandante
         auditar(request, 'CREAR', 'requisito', r.id, f'{r.mandante}: {r.nombre}', empresa)
         return Response(requisito_json(r, date.today()), status=201)
 

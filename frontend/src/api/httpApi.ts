@@ -1,7 +1,7 @@
 import type { ApiService } from './types'
 import { ApiError } from './types'
 import type {
-  CambioEstadoDocumento, Carpeta, Documento, DocumentoInput, Empresa, EmpresaInput, Formato, Registro, ResumenCarga, Rol, Servicio, Sesion, SupervisorFaena,
+  CambioEstadoDocumento, Carpeta, Documento, DocumentoRequerido, DocumentoInput, Empresa, EmpresaInput, Formato, Registro, ResumenCarga, Rol, Servicio, Sesion, SupervisorFaena,
   Trabajador, Usuario, UsuarioInput,
   Alerta, EntradaBitacora, EventoCalendario, Requisito, TareaProgramada, TipoDocumento,
 } from '../types'
@@ -244,6 +244,8 @@ export function crearHttpApi(baseUrl: string, almacen: AlmacenTokens | (() => st
       return pedir<Trabajador[]>(`/trabajadores/${query ? `?${query}` : ''}`)
     },
     crearTrabajador: (datos) => post<Trabajador>('/trabajadores/', datos),
+    listarRequeridosTrabajador: (id) => pedir<DocumentoRequerido[]>(`/trabajadores/${id}/requeridos/`),
+    listarRequeridosFaena: (id) => pedir<DocumentoRequerido[]>(`/servicios/${id}/requeridos/`),
     actualizarTrabajador: (id, cambios) => post<Trabajador>(`/trabajadores/${id}/`, cambios, 'PATCH'),
 
     listarCarpetas: (empresaId) => pedir<Carpeta[]>(`/carpetas/${empresaId ? `?empresa=${empresaId}` : ''}`),

@@ -127,6 +127,8 @@ class TipoDocumento(models.Model):
     # Si un documento no trae fecha de vencimiento, vence fecha_documento + vigencia_dias.
     vigencia_dias = models.PositiveIntegerField(null=True, blank=True)
     base_legal = models.BooleanField(default=False)
+    # RF_07 CA2 (HR-11): se exige a cada trabajador asignado a una faena (examen, licencia…), no a la empresa (F30…).
+    por_trabajador = models.BooleanField(default=False)
     requiere_aprobacion = models.BooleanField(default=False)
     activo = models.BooleanField(default=True)
 

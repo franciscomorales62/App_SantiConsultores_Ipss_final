@@ -2,12 +2,70 @@ import { useCallback, useState, type FormEvent } from 'react'
 import { useApi } from '../api/ApiContext'
 import { useUsuario } from '../auth/AuthContext'
 import { puedeCrearFaenas } from '../auth/permissions'
+import { EstadoBadge } from '../components/EstadoBadge'
 import { useCarga } from '../hooks/useCarga'
-import type { Empresa, Servicio, Trabajador, TrabajadorInput } from '../types'
+import type { Empresa, EstadoDocumento, Servicio, Trabajador, TrabajadorInput } from '../types'
+import { ESTADOS_DOCUMENTO } from '../utils/cumplimiento'
 import { formatearRut, validarRut } from '../utils/rut'
 
 type Edicion = { id: number | null; datos: TrabajadorInput }
 const SIN_FAENA = 'sin'
+
+/** RF_07 CA2, CA3 y CA6 (HR-11): documentos que su faena le exige al trabajador, con su estado y filtro por estado. */
+function RequeridosTrabajador({ trabajador, onCerrar }: { trabajador: Trabajador; onCerrar(): void }) {
+  const api = useApi()
+  const cargar = useCallback(() => api.listarRequeridosTrabajador(trabajador.id), [api, trabajador.id])
+  const { datos, error, cargando } = useCarga(cargar)
+  const [estados, setEstados] = useState<EstadoDocumento[]>([])
+  const lista = (datos ?? []).filter((r) => estados.length === 0 || estados.includes(r.estado))
+
+  return (
+    <div className="tarjeta" role="region" aria-label={`Documentos requeridos de ${trabajador.nombre}`}>
+      <div className="cabecera">
+        <h2>Documentos requeridos · {trabajador.nombre}</h2>
+        <button className="btn btn-sec btn-chico" type="button" onClick={onCerrar}>Cerrar</button>
+      </div>
+      {cargando && <p className="cargando">Cargando documentos requeridos…</p>}
+      {error && <p className="error">{error}</p>}
+      {datos && datos.length === 0 && (
+        <p className="sub-claro">{trabajador.servicio_id === null ? 'Sin faena: no tiene documentos requeridos.' : 'Su faena no le exige documentos personales.'}</p>
+      )}
+      {datos && datos.length > 0 && (
+        <>
+          <div className="checklist" role="group" aria-label="Estado">
+            {ESTADOS_DOCUMENTO.map((e) => {
+              const activo = estados.includes(e)
+              return (
+                <label key={e} className={`check-op${activo ? ' activo' : ''}`}>
+                  <input type="checkbox" checked={activo} onChange={() => setEstados(activo ? estados.filter((x) => x !== e) : [...estados, e])} />
+                  <EstadoBadge estado={e} />
+                </label>
+              )
+            })}
+          </div>
+          {lista.length === 0 ? <p className="sub-claro">Ningún documento requerido con ese estado.</p> : (
+            <ul className="lista-docs" aria-label="Documentos requeridos">
+              {lista.map((r) => (
+                <li key={r.id}>
+                  <div className="doc-fila">
+                    <span>
+                      <strong>{r.tipo}</strong>
+                      <small>
+                        {r.documento ? `${r.documento}${r.fecha_vencimiento ? ` · vence ${r.fecha_vencimiento}` : ''}` : 'Sin documento cargado'}
+                        {` · faena ${r.servicio}`}
+                      </small>
+                    </span>
+                    <EstadoBadge estado={r.estado} />
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </>
+      )}
+    </div>
+  )
+}
 
 /**
  * RF_13 CA1 (HR-02): nómina de trabajadores de cada faena, administrada desde la app.
@@ -24,6 +82,7 @@ export function NominaFaenas({ faenas, empresas }: { faenas: Servicio[]; empresa
   const [edicion, setEdicion] = useState<Edicion | null>(null)
   const [errorForm, setErrorForm] = useState<string | null>(null)
   const [aviso, setAviso] = useState<{ texto: string; ok: boolean } | null>(null)
+  const [ficha, setFicha] = useState<Trabajador | null>(null)
 
   if (cargando) return <p className="cargando">Cargando nómina…</p>
   if (error) return <p className="error">{error}</p>
@@ -66,6 +125,7 @@ export function NominaFaenas({ faenas, empresas }: { faenas: Servicio[]; empresa
         setAviso({ texto: 'Cambios guardados.', ok: true })
       }
       setEdicion(null)
+      setFicha(null)  // sus documentos requeridos pueden cambiar con la faena
       recargar()
     } catch (err) {
       setErrorForm((err as Error).message)
@@ -121,6 +181,8 @@ export function NominaFaenas({ faenas, empresas }: { faenas: Servicio[]; empresa
         </form>
       )}
 
+      {ficha && <RequeridosTrabajador key={ficha.id} trabajador={ficha} onCerrar={() => setFicha(null)} />}
+
       <div className="filtros">
         <select value={filtro} onChange={(e) => setFiltro(e.target.value)} aria-label="Filtrar por faena">
           <option value="">Todas las faenas</option>
@@ -146,14 +208,17 @@ export function NominaFaenas({ faenas, empresas }: { faenas: Servicio[]; empresa
                   <td>{nombreFaena(t.servicio_id)}</td>
                   <td><span className={`badge badge-${t.activo ? 'vigente' : 'vencido'}`}>{t.activo ? 'Activo' : 'Inactivo'}</span></td>
                   <td>
-                    {t.puede_editar && (
-                      <div className="acciones-fila">
-                        <button className="btn btn-sec btn-chico" aria-label={`Editar ${t.nombre}`} onClick={() => abrir(t)}>Editar</button>
-                        <button className="btn btn-sec btn-chico" aria-label={`${t.activo ? 'Desactivar' : 'Activar'} ${t.nombre}`} onClick={() => cambiarEstado(t)}>
-                          {t.activo ? 'Desactivar' : 'Activar'}
-                        </button>
-                      </div>
-                    )}
+                    <div className="acciones-fila">
+                      <button className="btn btn-sec btn-chico" aria-label={`Documentos requeridos de ${t.nombre}`} onClick={() => setFicha(t)}>Documentos</button>
+                      {t.puede_editar && (
+                        <>
+                          <button className="btn btn-sec btn-chico" aria-label={`Editar ${t.nombre}`} onClick={() => abrir(t)}>Editar</button>
+                          <button className="btn btn-sec btn-chico" aria-label={`${t.activo ? 'Desactivar' : 'Activar'} ${t.nombre}`} onClick={() => cambiarEstado(t)}>
+                            {t.activo ? 'Desactivar' : 'Activar'}
+                          </button>
+                        </>
+                      )}
+                    </div>
                   </td>
                 </tr>
               ))}

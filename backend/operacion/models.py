@@ -242,3 +242,22 @@ class HistorialEstadoDocumento(models.Model):
 
     def delete(self, *args, **kwargs):
         raise ValueError('El historial no se elimina')
+
+
+class DocumentoRequerido(models.Model):
+    """RF_07 CA2 y CA3 (HR-11): documento que se exige a un trabajador por estar asignado a una faena.
+
+    Lo generan `operacion/requeridos.py` (tipos `por_trabajador` de la base legal y de los requisitos del mandante de
+    la faena). `documento` es el que lo cumple y `estado` copia su estado; sin documento, el requerido está PENDIENTE.
+    """
+    trabajador = models.ForeignKey(TrabajadorNomina, on_delete=models.CASCADE, related_name='requeridos')
+    servicio = models.ForeignKey(Servicio, on_delete=models.CASCADE, related_name='requeridos')
+    tipo = models.ForeignKey(TipoDocumento, on_delete=models.PROTECT, related_name='requeridos')
+    documento = models.ForeignKey(Documento, on_delete=models.SET_NULL, null=True, blank=True, related_name='requeridos')
+    estado = models.CharField(max_length=10, choices=Documento.Estado.choices, default=Documento.Estado.PENDIENTE,
+                              db_index=True)
+    creado = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ('trabajador__nombre', 'tipo__nombre', 'id')
+        constraints = [models.UniqueConstraint(fields=('trabajador', 'servicio', 'tipo'), name='requerido_unico')]

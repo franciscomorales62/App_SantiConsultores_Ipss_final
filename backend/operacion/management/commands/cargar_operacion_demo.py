@@ -62,6 +62,13 @@ class Command(BaseCommand):
                                    ('RIOHS', 'PREVENCION')):
             catalogo[tipo] = TipoDocumento.objects.filter(nombre__iexact=tipo).first() or TipoDocumento.objects.create(
                 nombre=tipo, departamento=departamento, base_legal=True)
+        # RF_07 CA2 (HR-11): tipos que se exigen a cada trabajador (los de arriba son documentos de la empresa).
+        personales = {}
+        for tipo, departamento, base_legal in (('Examen preocupacional', 'PREVENCION', True),
+                                               ('Licencia de conducir', 'OPERACIONES', False)):
+            personales[tipo] = TipoDocumento.objects.filter(nombre__iexact=tipo).first() or TipoDocumento.objects.create(
+                nombre=tipo, departamento=departamento, base_legal=base_legal, por_trabajador=True)
+        licencia = personales['Licencia de conducir']
         for empresa in empresas:
             s = Servicio.objects.filter(empresa=empresa).first()
             mandante = (s.mandante if s and s.mandante else 'Mandante Demo')
@@ -72,6 +79,10 @@ class Command(BaseCommand):
                 Requisito.objects.get_or_create(empresa=empresa, mandante=mandante, tipo=catalogo[tipo], activo=True,
                                                 defaults={'nombre': nombre, 'dias_aviso': 15,
                                                           'tipo_documento': catalogo[tipo].nombre})
+            # RF_07 CA2 (HR-11): el mandante exige además la licencia de conducir a cada trabajador de la faena.
+            Requisito.objects.get_or_create(empresa=empresa, mandante=mandante, tipo=licencia, activo=True,
+                                            defaults={'nombre': 'Licencia de conducir vigente', 'dias_aviso': 15,
+                                                      'tipo_documento': licencia.nombre})
             if s is None:
                 continue
             lunes = date.today() - timedelta(days=date.today().weekday())
@@ -81,5 +92,7 @@ class Command(BaseCommand):
                 if formato and formato.estado == Formato.Estado.PUBLICADO:
                     TareaProgramada.objects.get_or_create(servicio=s, formato=formato, frecuencia=frecuencia,
                                                           defaults={'fecha_inicio': lunes, 'hora': hora})
+        from operacion.requeridos import sincronizar_requeridos
+        requeridos = sincronizar_requeridos(TrabajadorNomina.objects.all())
         self.stdout.write(f'Formatos: {Formato.objects.count()} · servicios: {Servicio.objects.count()} · '
-                          f'nómina: {TrabajadorNomina.objects.count()}')
+                          f'nómina: {TrabajadorNomina.objects.count()} · documentos requeridos nuevos: {requeridos}')

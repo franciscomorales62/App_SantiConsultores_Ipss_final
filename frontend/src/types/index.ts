@@ -412,10 +412,31 @@ export interface TipoDocumento {
   /** Días de vigencia: sin fecha de vencimiento, el documento vence en su fecha + estos días. */
   vigencia_dias: number | null
   base_legal: boolean
+  /** RF_07 CA2 (HR-11): se exige a cada trabajador asignado a una faena (no es un documento de la empresa). */
+  por_trabajador: boolean
   requiere_aprobacion: boolean
   activo: boolean
 }
-export type TipoDocumentoInput = Omit<TipoDocumento, 'id'>
+export type TipoDocumentoInput = Omit<TipoDocumento, 'id' | 'por_trabajador'> & { por_trabajador?: boolean }
+
+/**
+ * RF_07 CA2 y CA3 (HR-11): documento que se exige a un trabajador por estar en una faena. Toma el estado del
+ * documento que lo cumple; sin documento, PENDIENTE.
+ */
+export interface DocumentoRequerido {
+  id: number
+  trabajador_id: number
+  trabajador: string
+  servicio_id: number
+  servicio: string
+  tipo_id: number
+  tipo: string
+  departamento: Departamento | null
+  estado: EstadoDocumento
+  documento_id: number | null
+  documento: string | null
+  fecha_vencimiento: string | null
+}
 export interface Alerta {
   tipo: 'VENCIDO' | 'FALTA' | 'OBSERVACION' | 'POR_VENCER'
   empresa_id: number

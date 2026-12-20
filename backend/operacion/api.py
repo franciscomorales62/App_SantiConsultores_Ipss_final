@@ -34,6 +34,9 @@ from .models import (
     Registro, Servicio, TrabajadorNomina, VersionFormato,
 )
 from .estados import actualizar_por_fecha, recalcular
+from .requeridos import (
+    actualizar_requeridos_de, al_cambiar_faena, normalizar, requerido_json, sincronizar_requeridos, visibles,
+)
 from .reglas import PATRON_CODIGO, errores_configuracion, trabajadores_del_registro, validar_registro
 
 MAX_ARCHIVOS_LOTE = 50
@@ -205,9 +208,13 @@ class ServicioDetalleView(APIView):
         if not datos:
             error('No hay cambios que guardar')
         cambios = [f'{k}: {getattr(s, k)} → {v}' for k, v in datos.items() if getattr(s, k) != v]
+        cambia_mandante = 'mandante' in datos and normalizar(datos['mandante']) != normalizar(s.mandante)
         for k, v in datos.items():
             setattr(s, k, v)
         s.save(update_fields=list(datos))
+        if cambia_mandante:
+            # HR-11: el nuevo mandante agrega sus requeridos a la nómina de la faena (no quita los anteriores).
+            sincronizar_requeridos(s.trabajadores.all())
         accion = 'EDITAR'
         if set(datos) == {'activa'}:
             accion = 'ACTIVAR' if s.activa else 'DESACTIVAR'
@@ -305,11 +312,9 @@ def nomina_de(usuario, empresa):
     return TrabajadorNomina.objects.filter(empresa=empresa, rut=rut).first()
 
 
-def al_asignar_faena(trabajador, servicio_anterior_id):
-    """Gancho de HR-11: al asignar o cambiar la faena se generarán los documentos requeridos del trabajador.
-
-    Hoy no hace nada; HR-11 lo completa sin tocar las vistas.
-    """
+def al_asignar_faena(trabajador):
+    """HR-11: al asignar, cambiar o quitar la faena, o al reactivar, se ajustan sus documentos requeridos."""
+    al_cambiar_faena(trabajador)
 
 
 def datos_trabajador(d, empresa, editables, actual=None):
@@ -391,7 +396,7 @@ class TrabajadoresView(APIView):
         with transaction.atomic():
             t = TrabajadorNomina.objects.create(empresa=empresa, **datos)
             if t.servicio_id:
-                al_asignar_faena(t, None)
+                al_asignar_faena(t)
         _auditar(request, 'CREAR', 'trabajador', t.id,
                  f'{t.nombre} ({t.rut})' + (f' en {t.servicio.nombre}' if t.servicio_id else ' sin faena'), empresa)
         return Response(trabajador_json(t, editables), status=201)
@@ -399,6 +404,54 @@ class TrabajadoresView(APIView):
 
 def puede_administrar_nomina(usuario):
     return es_administrador_santi(usuario) or puede(usuario, *ROLES_FAENAS)
+
+
+def filtrar_requeridos(qs, p):
+    """RF_07 CA6: `?estado=` con uno o varios estados separados por coma."""
+    estados = [e for e in str(p.get('estado') or '').split(',') if e]
+    if estados:
+        if any(e not in Documento.Estado.values for e in estados):
+            error('Estado no válido')
+        qs = qs.filter(estado__in=estados)
+    return qs
+
+
+class TrabajadorRequeridosView(APIView):
+    """RF_07 CA2, CA3 y CA6 (HR-11): documentos requeridos de un trabajador, con su estado.
+
+    Mismas reglas que la nómina: el supervisor ve a los de sus faenas y a los sin faena; el trabajador, solo su ficha.
+    """
+    permission_classes = (IsAuthenticated,)
+
+    def get(self, request, pk):
+        actualizar_por_fecha()
+        t = TrabajadorNomina.objects.filter(pk=pk, empresa__in=empresas_visibles(request.user)).first()
+        asignadas = faenas_asignadas(request.user)
+        if t is not None and puede(request.user, TRABAJADOR):
+            propia = nomina_de(request.user, t.empresa)
+            t = t if propia is not None and propia.pk == t.pk else None
+        elif t is not None and asignadas is not None and t.servicio_id is not None and t.servicio_id not in asignadas:
+            t = None
+        if t is None:
+            raise NotFound('Trabajador no encontrado')
+        qs = filtrar_requeridos(visibles(t.requeridos.all()), request.query_params)
+        return Response([requerido_json(r) for r in qs])
+
+
+class ServicioRequeridosView(APIView):
+    """RF_07 CA2, CA3 y CA6 (HR-11): documentos requeridos de la nómina activa de una faena."""
+    permission_classes = (IsAuthenticated,)
+
+    def get(self, request, pk):
+        negar_trabajador(request.user, 'Tu rol no puede ver la nómina de la faena')
+        actualizar_por_fecha()
+        s = Servicio.objects.filter(pk=pk, empresa__in=empresas_visibles(request.user)).first()
+        asignadas = faenas_asignadas(request.user)
+        if s is None or (asignadas is not None and s.id not in asignadas):
+            raise NotFound('Faena no encontrada')
+        qs = filtrar_requeridos(visibles(s.requeridos.filter(trabajador__activo=True, trabajador__servicio=s)),
+                                request.query_params)
+        return Response([requerido_json(r) for r in qs])
 
 
 class TrabajadorDetalleView(APIView):
@@ -423,8 +476,8 @@ class TrabajadorDetalleView(APIView):
             for k, v in datos.items():
                 setattr(t, k, v)
             t.save(update_fields=list(datos))
-            if cambia_faena and t.servicio_id:
-                al_asignar_faena(t, anterior.id if anterior else None)
+            if cambia_faena or datos.get('activo') is True:
+                al_asignar_faena(t)
         if cambia_faena:
             _auditar(request, 'ASIGNAR_FAENA', 'trabajador', t.id,
                      f'{t.nombre}: {anterior.nombre if anterior else "sin faena"} → {t.servicio.nombre if t.servicio else "sin faena"}',
@@ -615,6 +668,7 @@ def asociar(documento, servicio, trabajadores):
         campos.append('trabajador')
     documento.save(update_fields=campos)
     documento.trabajadores.set(trabajadores)
+    actualizar_requeridos_de([documento.pk])  # HR-11: el documento cumple los requeridos de sus trabajadores
 
 
 def filtrar_documentos(qs, p):
@@ -1091,6 +1145,7 @@ class RegistrosView(APIView):
             registro.trabajadores.set({int(v) for _, v in pares})
             # HR-08: el documento del registro queda con la faena y los trabajadores del registro.
             documento.trabajadores.set({int(v) for _, v in pares})
+            actualizar_requeridos_de([documento.pk])
         _auditar(request, 'ENVIAR', 'registro', registro.id, formato.codigo, empresa)
         return Response(registro_json(registro), status=201)
 

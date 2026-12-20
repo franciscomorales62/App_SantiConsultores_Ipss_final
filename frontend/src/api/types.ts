@@ -1,5 +1,5 @@
 import type {
-  ArchivoCarga, CambioEstadoDocumento, CargaMasivaInput, CarpetaInput, ResumenCarga, UsuarioInput,
+  ArchivoCarga, CambioEstadoDocumento, CargaMasivaInput, DocumentoRequerido, CarpetaInput, ResumenCarga, UsuarioInput,
   Campo, Carpeta, Documento, DocumentoInput, Empresa, EmpresaInput, EstadoFormato, EstadoRegistro, Formato, Registro,
   ObservacionInput, OpcionEmpresa, RegistroInput, Servicio, ServicioCambios, ServicioInput, Sesion, SupervisorFaena, Trabajador, TrabajadorCambios,
   TrabajadorInput, Usuario, ValidacionDocumento,
@@ -61,6 +61,10 @@ export interface ApiService {
   listarTrabajadores(usuario: Usuario, servicioId?: number, opciones?: { todos?: boolean }): Promise<Trabajador[]>
   /** RF_13 CA1 (HR-02): agregar, editar, cambiar de faena y desactivar trabajadores de la nómina. */
   crearTrabajador(datos: TrabajadorInput): Promise<Trabajador>
+  /** RF_07 CA2 y CA3 (HR-11): documentos requeridos del trabajador por su faena, con su estado. */
+  listarRequeridosTrabajador(trabajadorId: number): Promise<DocumentoRequerido[]>
+  /** RF_07 CA2 y CA3 (HR-11): documentos requeridos de la nómina activa de una faena. */
+  listarRequeridosFaena(servicioId: number): Promise<DocumentoRequerido[]>
   actualizarTrabajador(id: number, cambios: TrabajadorCambios): Promise<Trabajador>
 
   /** Carpetas base de la pauta y, si se indica la empresa, también las propias de esa empresa. */

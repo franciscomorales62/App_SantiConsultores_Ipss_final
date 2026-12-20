@@ -22,8 +22,15 @@ class Base(BaseOperacion):
 
 
 def tipo_cat(nombre, **extra):
-    """Tipo del catálogo (HR-07), sin distinguir mayúsculas."""
-    return TipoDocumento.objects.filter(nombre__iexact=nombre).first() or TipoDocumento.objects.create(nombre=nombre, **extra)
+    """Tipo del catálogo (HR-07), sin distinguir mayúsculas. `extra` se aplica también si ya existía (la demo crea
+    algunos, como la licencia de conducir de HR-11)."""
+    tipo = TipoDocumento.objects.filter(nombre__iexact=nombre).first()
+    if tipo is None:
+        return TipoDocumento.objects.create(nombre=nombre, **extra)
+    if extra:
+        TipoDocumento.objects.filter(pk=tipo.pk).update(**extra)
+        tipo.refresh_from_db()
+    return tipo
 
 
 def doc(empresa, tipo, vence, nombre='Doc'):

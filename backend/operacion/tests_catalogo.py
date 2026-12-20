@@ -13,7 +13,7 @@ from .tests_ea3 import Base, doc, tipo_cat
 
 class CatalogoTiposDocumentoTests(Base):
     def crear_tipo(self, **datos):
-        return self.client.post('/api/tipos-documento/', {'nombre': 'Licencia de conducir', **datos}, format='json')
+        return self.client.post('/api/tipos-documento/', {'nombre': 'Licencia de operador', **datos}, format='json')
 
     def test_lo_administra_santi_y_todos_lo_leen(self):
         self.como('Administrador del cliente')
@@ -22,11 +22,11 @@ class CatalogoTiposDocumentoTests(Base):
         r = self.crear_tipo(departamento='OPE', vigencia_dias=730, base_legal=False, requiere_aprobacion=True)
         self.assertEqual(r.status_code, 201, r.data)
         self.assertEqual({k: r.data[k] for k in ('nombre', 'departamento', 'vigencia_dias', 'requiere_aprobacion', 'activo')},
-                         {'nombre': 'Licencia de conducir', 'departamento': 'OPE', 'vigencia_dias': 730,
+                         {'nombre': 'Licencia de operador', 'departamento': 'OPE', 'vigencia_dias': 730,
                           'requiere_aprobacion': True, 'activo': True})
         self.assertTrue(Bitacora.objects.filter(accion='CREAR', objeto='tipo_documento', objeto_id=str(r.data['id'])).exists())
         # Validaciones: nombre único sin distinguir mayúsculas, vigencia y departamento.
-        self.assertIn('Ya existe', str(self.crear_tipo(nombre='  licencia DE conducir ').data))
+        self.assertIn('Ya existe', str(self.crear_tipo(nombre='  licencia DE operador ').data))
         self.assertEqual(self.crear_tipo(nombre='Otro', vigencia_dias=0).status_code, 400)
         self.assertEqual(self.crear_tipo(nombre='Otro', departamento='XYZ').status_code, 400)
         self.assertEqual(self.crear_tipo(nombre='').status_code, 400)

@@ -73,11 +73,13 @@ function enDias(dias: number): string {
 export function tiposDocumentoIniciales(): TipoDocumento[] {
   const tipos: [string, TipoDocumento['departamento'], boolean][] = [
     ['F30', 'ADM', true], ['Seguro', 'ADM', true], ['RIOHS', 'PRP', true], ['Certificado', 'ADM', false],
-    ['Contrato', 'RRHH', false], ['Remuneraciones', 'RRHH', false], ['Examen', 'PRP', false],
+    ['Contrato', 'RRHH', false], ['Remuneraciones', 'RRHH', false], ['Examen', 'PRP', true],
     ['Capacitación', 'PRP', false], ['Plan', 'OPE', false],
   ]
   return tipos.map(([nombre, departamento, base_legal], i) => ({
     id: i + 1, nombre, departamento, obligatorio: true, vigencia_dias: null, base_legal, requiere_aprobacion: false, activo: true,
+    // HR-11: el examen se exige a cada trabajador asignado a una faena; los demás son documentos de la empresa.
+    por_trabajador: nombre === 'Examen',
   }))
 }
 

@@ -23,6 +23,7 @@ from django.db.models import Q
 from usuarios.models import Documento
 
 from .models import HistorialEstadoDocumento, Registro
+from .requeridos import actualizar_requeridos_de
 
 Estado = Documento.Estado
 DIAS_AVISO = 15
@@ -64,6 +65,8 @@ def recalcular(doc, usuario=None, proceso=HistorialEstadoDocumento.AUTOMATICO, h
         if nuevo != actual or inicial:
             HistorialEstadoDocumento.objects.create(documento_id=doc.pk, estado_anterior='' if inicial else actual,
                                                     estado_nuevo=nuevo, usuario=usuario, proceso=proceso)
+            # HR-11: los documentos requeridos que cumple este documento toman su nuevo estado.
+            actualizar_requeridos_de([doc.pk])
     doc.estado = nuevo
     return nuevo
 
@@ -85,7 +88,7 @@ def actualizar_por_fecha(hoy=None):
         (base.filter(Q(fecha_vencimiento__isnull=True) | Q(fecha_vencimiento__gt=limite)).exclude(
             estado=Estado.VIGENTE), Estado.VIGENTE),
     )
-    cambios = 0
+    cambiados = []
     for qs, nuevo in grupos:
         for pk, anterior in list(qs.values_list('pk', 'estado')):
             with transaction.atomic():
@@ -93,5 +96,6 @@ def actualizar_por_fecha(hoy=None):
                     HistorialEstadoDocumento.objects.create(documento_id=pk, estado_anterior=anterior,
                                                             estado_nuevo=nuevo,
                                                             proceso=HistorialEstadoDocumento.AUTOMATICO)
-                    cambios += 1
-    return cambios
+                    cambiados.append(pk)
+    actualizar_requeridos_de(cambiados)  # HR-11
+    return len(cambiados)

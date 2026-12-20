@@ -4,7 +4,8 @@ import type { Departamento, TipoDocumento, TipoDocumentoInput } from '../types'
 import { NOMBRE_DEPTO } from '../utils/documentos'
 
 const VACIO: TipoDocumentoInput = {
-  nombre: '', departamento: null, obligatorio: true, vigencia_dias: null, base_legal: false, requiere_aprobacion: false, activo: true,
+  nombre: '', departamento: null, obligatorio: true, vigencia_dias: null, base_legal: false, por_trabajador: false,
+  requiere_aprobacion: false, activo: true,
 }
 
 /**
@@ -80,6 +81,8 @@ export function CatalogoTipos({ tipos, onCambio }: { tipos: TipoDocumento[]; onC
           </label>
           <small className="ayuda">Si un documento se carga sin fecha de vencimiento, vence en su fecha más estos días.</small>
           <label className="check"><input type="checkbox" checked={edicion.datos.base_legal} onChange={(e) => cambiar('base_legal', e.target.checked)} /> Base legal común</label>
+          <label className="check"><input type="checkbox" checked={!!edicion.datos.por_trabajador} onChange={(e) => cambiar('por_trabajador', e.target.checked)} /> Se exige a cada trabajador</label>
+          <small className="ayuda">Marcado, se pide a cada trabajador de una faena (examen, licencia…): siempre si es base legal, o si lo exige el mandante de la faena. Sin marcar, es un documento de la empresa (F30, póliza…).</small>
           <label className="check"><input type="checkbox" checked={edicion.datos.obligatorio} onChange={(e) => cambiar('obligatorio', e.target.checked)} /> Obligatorio</label>
           <label className="check"><input type="checkbox" checked={edicion.datos.requiere_aprobacion} onChange={(e) => cambiar('requiere_aprobacion', e.target.checked)} /> Requiere aprobación</label>
           {errorForm && <p className="error" role="alert">{errorForm}</p>}
@@ -92,7 +95,7 @@ export function CatalogoTipos({ tipos, onCambio }: { tipos: TipoDocumento[]; onC
 
       <div className="tabla-scroll">
         <table aria-label="Tipos de documento">
-          <thead><tr><th>Tipo</th><th>Departamento</th><th>Vigencia</th><th>Base legal</th><th>Aprobación</th><th>Estado</th><th>Acciones</th></tr></thead>
+          <thead><tr><th>Tipo</th><th>Departamento</th><th>Vigencia</th><th>Base legal</th><th>Por trabajador</th><th>Aprobación</th><th>Estado</th><th>Acciones</th></tr></thead>
           <tbody>
             {tipos.map((t) => (
               <tr key={t.id}>
@@ -100,6 +103,7 @@ export function CatalogoTipos({ tipos, onCambio }: { tipos: TipoDocumento[]; onC
                 <td>{t.departamento ? NOMBRE_DEPTO[t.departamento] : '—'}</td>
                 <td>{t.vigencia_dias ? `${t.vigencia_dias} días` : '—'}</td>
                 <td>{t.base_legal ? 'Sí' : 'No'}</td>
+                <td>{t.por_trabajador ? 'Sí' : 'No'}</td>
                 <td>{t.requiere_aprobacion ? 'Requiere' : 'No'}</td>
                 <td><span className={`badge badge-${t.activo ? 'vigente' : 'faltante'}`}>{t.activo ? 'Activo' : 'Inactivo'}</span></td>
                 <td>
