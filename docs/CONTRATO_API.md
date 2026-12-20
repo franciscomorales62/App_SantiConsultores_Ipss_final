@@ -1,6 +1,6 @@
 # Contrato de API entre frontend y backend · SantiApp
 
-Versión del contrato: **2.13** (20-12-2026) · **implementado y verificado** en el backend de este repositorio
+Versión del contrato: **2.14** (20-12-2026) · **implementado y verificado** en el backend de este repositorio
 
 Este documento es el acuerdo entre el frontend (React + TypeScript) y el backend (Django REST Framework).
 Si alguna de las dos partes necesita cambiar algo de lo que aquí se describe, se actualiza este archivo **antes** de programar, se sube la versión del contrato y se avisa al equipo.
@@ -387,6 +387,12 @@ Forma de `valores` por tipo de campo:
 | `tabla` | arreglo de filas `{ "<id columna>": valor }` |
 
 Respuesta `201`: el `Registro` con `id` y `estado: "ENVIADO"`. El backend además crea el documento en la carpeta del formato.
+
+**PDF guardado del registro (RF_08 CA4, HR-13):**
+- El documento del registro guarda el PDF como su archivo: `nombre_original` (`<código>_<AAAAMMDD>_folio<NNNNNN>.pdf`), `tamano_bytes`, tipo `application/pdf` y `hash_sha256` del archivo. Tiene la faena (`servicio_id`), los trabajadores, el tipo del formato y queda `PENDIENTE` hasta que se valide.
+- `trabajador` (texto) son los nombres de los trabajadores del registro, separados por coma; ya no es quien lo envió.
+- `archivos` siempre trae la ruta de descarga del documento: `GET /api/documentos/{id}/descargar/` y `GET /api/registros/{id}/pdf/` entregan **el mismo PDF guardado**. Un registro enviado antes de esta versión guarda su PDF la primera vez que se descarga.
+- Al aprobar o rechazar el registro, el PDF se regenera (muestra la validación) y cambia su `hash_sha256`. Queda en la bitácora (`REGENERAR_PDF`, con la huella anterior y la nueva) y en el historial del documento (proceso `"PDF regenerado con la validación"`). La huella del registro (`/verificar/`) no cambia: cubre los datos, no el PDF.
 Errores: `400` si el formato no está publicado, si la versión no existe o si faltan datos (`{"detail": "El registro tiene campos incompletos"}`).
 
 **Faena del registro (RF_02 CA4):**
@@ -432,6 +438,7 @@ Errores: `400` si el formato no está publicado, si la versión no existe o si f
 | 1.1 | 29-11-2026 | Reunión con la clienta: subida de documentos escaneados, observaciones con fecha "actualizar hasta", campo `escaneo` y `codigo_ref` en formatos. |
 | 1.2 | 29-11-2026 | RF_01 login con RUT de empresa y bloqueo 5/15 min; RF_04 crear/editar/desactivar usuarios; RF_05 carpetas por empresa (crear, renombrar, eliminar vacía) y filtros; RF_06 carga masiva con validación por archivo. |
 | 2.1 | 29-11-2026 | Ingreso solo con correo y contraseña; si la persona está en varias empresas, `409` con la lista para elegir. `POST /api/auth/cambiar-empresa/` y `empresas_disponibles` en `/auth/yo/`. El RUT de empresa ya no se escribe al iniciar sesión. |
+| 2.14 | 20-12-2026 | RF_08 CA4 (HR-13): el documento de un registro guarda su PDF con `hash_sha256`; ambas descargas entregan ese archivo; se regenera al validar; `trabajador` son los trabajadores del registro. |
 | 2.13 | 20-12-2026 | RF_13 CA2 (HR-27): el SUPERVISOR programa tareas en sus faenas; las tareas guardan `nombre`, `cargos`, `procedimiento_id`, `documentos_requeridos` y quién las creó (`creada_por`); el supervisor elimina solo las suyas (`puede_eliminar`). |
 | 2.12 | 20-12-2026 | RF_07 CA2, CA3 y CA6 (HR-11): `por_trabajador` en los tipos de documento; documentos requeridos por trabajador según su faena (base legal y requisitos del mandante), con su estado; `GET /api/trabajadores/{id}/requeridos/` y `GET /api/servicios/{id}/requeridos/` con `?estado=`. |
 | 2.11 | 20-12-2026 | RF_07 CA9 (HR-10): `GET /api/documentos/{id}/historial/` con los cambios de estado (fecha, usuario o proceso, estado anterior y nuevo), inmodificable; comando `tareas_diarias` y servicio `programador` en producción. |

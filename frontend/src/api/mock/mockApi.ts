@@ -872,9 +872,14 @@ export function crearMockApi(retardoMs = 250): MockApi {
       const ids = new Set(trabajadoresDelRegistro(version.campos, datos.valores).map(Number))
       registroDeDocumento.set(idDocumento, registro.id)
       const tipo = tiposDocumento.find((t) => t.id === f.tipo_documento_id)
+      // HR-13: el texto "trabajador" son los trabajadores del registro (no quien lo envió), y el PDF queda guardado
+      // como archivo del documento (en el mock no hay PDF real: la descarga es la misma ruta que en el backend).
+      const nombres = trabajadores.filter((t) => ids.has(t.id)).map((t) => t.nombre).sort((a, b) => a.localeCompare(b)).join(', ')
       const docRegistro: DocMock = {
         id: idDocumento, empresa_id: datos.empresa_id, nombre: `${f.codigo} · ${f.nombre}`,
-        departamento: f.departamento, carpeta: carpeta?.nombre ?? 'Sin carpeta', trabajador: datos.automaticos.usuario,
+        departamento: f.departamento, carpeta: carpeta?.nombre ?? 'Sin carpeta', trabajador: nombres.slice(0, 180),
+        archivos: [`/api/documentos/${idDocumento}/descargar/`],
+        nombre_original: `${f.codigo}_${datos.automaticos.fecha.replaceAll('-', '')}_folio${String(registro.id).padStart(6, '0')}.pdf`,
         fecha_carga: datos.automaticos.fecha, fecha_vencimiento: vencimiento(tipo, datos.automaticos.fecha, null), obligatorio: true,
         origen: 'FORMATO', tipo: tipo?.nombre ?? 'Registro', tipo_documento_id: tipo?.id ?? null,
         // HR-08: el documento del registro toma la faena y los trabajadores del registro.

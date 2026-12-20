@@ -11,6 +11,8 @@ import io
 import json
 from datetime import datetime
 
+from django.core.files.base import ContentFile
+from django.db import transaction
 from django.utils import timezone
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import LETTER
@@ -204,4 +206,33 @@ def nombre_archivo(registro):
     return f'{registro.formato.codigo}_{fecha}_folio{registro.id:06d}.pdf'
 
 
-__all__ = ['generar_pdf', 'nombre_archivo', 'huella', 'verificar', 'datetime']
+def guardar_pdf(registro):
+    """RF_08 CA4 (HR-13): guarda el PDF del registro como archivo de su documento, con su SHA-256.
+
+    Se llama al enviar y al validar (el PDF muestra la validación). Devuelve (huella anterior, huella nueva) del
+    archivo; la huella del registro (`Registro.hash_sha256`) no cambia porque cubre los datos, no el PDF.
+    El archivo anterior se borra solo si la transacción se confirma; si falla al guardar, se borra el nuevo.
+    """
+    documento = registro.documento
+    if documento is None:
+        return None, None
+    contenido = generar_pdf(registro)
+    anterior_hash, anterior_archivo = documento.hash_sha256, documento.archivo.name if documento.archivo else ''
+    nombre = nombre_archivo(registro)
+    documento.archivo.save(nombre, ContentFile(contenido), save=False)
+    nuevo_archivo = documento.archivo.name
+    try:
+        documento.nombre_original, documento.tipo_mime = nombre, 'application/pdf'
+        documento.tamano_bytes = len(contenido)
+        documento.hash_sha256 = hashlib.sha256(contenido).hexdigest()
+        documento.save(update_fields=['archivo', 'nombre_original', 'tipo_mime', 'tamano_bytes', 'hash_sha256'])
+    except Exception:
+        documento.archivo.storage.delete(nuevo_archivo)
+        raise
+    if anterior_archivo and anterior_archivo != nuevo_archivo:
+        almacen = documento.archivo.storage
+        transaction.on_commit(lambda: almacen.delete(anterior_archivo))
+    return anterior_hash, documento.hash_sha256
+
+
+__all__ = ['generar_pdf', 'guardar_pdf', 'nombre_archivo', 'huella', 'verificar', 'datetime']

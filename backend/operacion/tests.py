@@ -634,10 +634,10 @@ class FaenasAsignadasTests(Base):
         from unittest import mock
 
         from . import pdf_registro
-        rid = self.charla(self.faena.pk).data['id']
+        # HR-13: el PDF se genera y se guarda al enviar el registro.
         with mock.patch.object(pdf_registro, 'Table', wraps=pdf_registro.Table) as tabla:
-            r = self.client.get(f'/api/registros/{rid}/pdf/')
-        self.assertEqual(r.status_code, 200)
+            rid = self.charla(self.faena.pk).data['id']
+        self.assertEqual(self.client.get(f'/api/registros/{rid}/pdf/').status_code, 200)
         textos = [[getattr(celda, 'text', celda) for celda in fila] for llamada in tabla.call_args_list for fila in llamada.args[0]]
         self.assertIn(['<b>Servicio / faena</b>', f'{self.faena.nombre} · mandante {self.faena.mandante or "—"}'], textos)
 

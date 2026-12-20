@@ -603,7 +603,9 @@ def documento_json(d):
         'servicio_id': d.servicio_id, 'servicio': d.servicio.nombre if d.servicio_id else None,
         'trabajadores': [{'id': t.id, 'nombre': t.nombre} for t in d.trabajadores.all()],
         'nombre_original': d.nombre_original or None, 'tamano_bytes': d.tamano_bytes,
-        'archivos': [f'/api/documentos/{d.id}/descargar/'] if d.archivo else [],
+        # HR-13: el documento de un registro siempre se descarga (su PDF se guarda al enviarlo, o al descargarlo
+        # por primera vez si es anterior a HR-13).
+        'archivos': [f'/api/documentos/{d.id}/descargar/'] if d.archivo or d.origen == Documento.Origen.FORMATO else [],
         'observaciones': [observacion_json(o) for o in d.observaciones.all()],
         # RF_07 (HR-09): estado calculado en el servidor y validación del documento (si su tipo la requería).
         'estado': d.estado, 'validacion': d.validacion or None, 'motivo_rechazo': d.motivo_rechazo or None,
@@ -882,8 +884,9 @@ class DescargaView(APIView):
             raise NotFound('Documento no encontrado')
         _auditar(request, 'DESCARGAR', 'documento', documento.id, documento.nombre, documento.carpeta.departamento.empresa)
         registro = Registro.objects.filter(documento=documento).first()
-        if registro is not None and not documento.archivo:
-            return respuesta_pdf(registro)
+        if registro is not None:
+            # HR-13: entrega el PDF guardado del registro (lo guarda si es de antes de HR-13).
+            documento = pdf_guardado(registro)
         return descargar_documento(documento)
 
 
@@ -923,7 +926,9 @@ class RegistroPdfView(APIView):
     def get(self, request, pk):
         registro = registro_consultable(request.user, pk)
         _auditar(request, 'DESCARGAR_PDF', 'registro', registro.id, registro.formato.codigo, registro.empresa)
-        return respuesta_pdf(registro)
+        documento = pdf_guardado(registro)
+        # HR-13: el mismo PDF guardado que entrega la descarga del documento.
+        return descargar_documento(documento) if documento is not None else respuesta_pdf(registro)
 
 
 class RegistroVerificacionView(APIView):
@@ -1123,6 +1128,10 @@ class RegistrosView(APIView):
         # Los datos automáticos los fija el servidor (trazabilidad RF_12).
         automaticos.update({'usuario': nombre_de(usuario), 'version_formato': version.version,
                             'fecha_servidor': ahora.isoformat()})
+        ids_trabajadores = {int(v) for _, v in pares}
+        # HR-13 (H-17): el texto "trabajador" del documento son los trabajadores del registro, no quien lo envió.
+        nombres = ', '.join(TrabajadorNomina.objects.filter(pk__in=ids_trabajadores).order_by('nombre')
+                            .values_list('nombre', flat=True))
         with transaction.atomic():
             carpeta = carpeta_de_empresa(empresa, formato.departamento, formato.carpeta.nombre)
             tipo = formato.tipo_documento
@@ -1130,7 +1139,8 @@ class RegistrosView(APIView):
                 carpeta=carpeta, nombre=f'{formato.codigo} · {formato.nombre}'[:180],
                 tipo=tipo.nombre if tipo else 'Registro', tipo_documento=tipo,
                 fecha_vencimiento=vencimiento(tipo, ahora.date(), None),
-                fecha_documento=ahora.date(), fecha_carga=ahora, cargado_por=usuario, trabajador=nombre_de(usuario),
+                fecha_documento=ahora.date(), fecha_carga=ahora, cargado_por=usuario,
+                trabajador=nombres if len(nombres) <= 180 else nombres[:179] + '…',
                 origen=Documento.Origen.FORMATO, obligatorio=True, servicio=servicio)
             registro = Registro.objects.create(formato=formato, version=version.version, empresa=empresa,
                                                servicio=servicio, usuario=usuario, valores=valores,
@@ -1142,12 +1152,42 @@ class RegistrosView(APIView):
             registro.hash_sha256 = huella(registro)
             registro.save(update_fields=['hash_sha256'])
             # RF_08 CA4: el registro queda asociado a los trabajadores involucrados (ya validados contra la nómina).
-            registro.trabajadores.set({int(v) for _, v in pares})
+            registro.trabajadores.set(ids_trabajadores)
             # HR-08: el documento del registro queda con la faena y los trabajadores del registro.
-            documento.trabajadores.set({int(v) for _, v in pares})
+            documento.trabajadores.set(ids_trabajadores)
             actualizar_requeridos_de([documento.pk])
+            # HR-13 (RF_08 CA4): el PDF del registro queda guardado en su carpeta, con su SHA-256.
+            from .pdf_registro import guardar_pdf
+            guardar_pdf(registro)
         _auditar(request, 'ENVIAR', 'registro', registro.id, formato.codigo, empresa)
         return Response(registro_json(registro), status=201)
+
+
+def regenerar_pdf(request, registro):
+    """HR-13: el PDF guardado se regenera al validar (su pie muestra la validación). El cambio de huella del
+    archivo queda en la bitácora y en el historial del documento (HR-10)."""
+    from .pdf_registro import guardar_pdf
+    documento = registro.documento
+    anterior, nuevo = guardar_pdf(registro)
+    if anterior == nuevo:
+        return
+    documento.refresh_from_db(fields=['estado'])
+    HistorialEstadoDocumento.objects.create(documento=documento, estado_anterior=documento.estado,
+                                            estado_nuevo=documento.estado, usuario=request.user,
+                                            proceso='PDF regenerado con la validación')
+    _auditar(request, 'REGENERAR_PDF', 'documento', documento.id,
+             f'SHA-256 del PDF: {anterior or "—"} → {nuevo}', registro.empresa)
+
+
+def pdf_guardado(registro):
+    """Documento del registro con su PDF guardado. Los registros enviados antes de HR-13 no tienen archivo:
+    se guarda la primera vez que se descarga."""
+    from .pdf_registro import guardar_pdf
+    documento = registro.documento
+    if documento is not None and not documento.archivo:
+        with transaction.atomic():
+            guardar_pdf(registro)
+    return documento
 
 
 class ValidacionRegistroView(APIView):
@@ -1168,16 +1208,18 @@ class ValidacionRegistroView(APIView):
         # Una sola validación por registro: lo aprobado o rechazado no se vuelve a cambiar.
         if registro.estado != Registro.Estado.ENVIADO:
             return Response({'detail': 'El registro ya fue validado'}, status=status.HTTP_409_CONFLICT)
-        registro.estado, registro.motivo = estado, motivo
-        registro.validado_por, registro.fecha_validacion = request.user, timezone.now()
-        registro.save(update_fields=['estado', 'motivo', 'validado_por', 'fecha_validacion'])
-        documento = registro.documento
-        if documento is not None:
-            # HR-09: aprobado pasa a su estado por fecha; rechazado queda RECHAZADO con el motivo.
-            documento.motivo_rechazo = motivo if estado == Registro.Estado.RECHAZADO else ''
-            documento.save(update_fields=['motivo_rechazo'])
-            recalcular(documento, request.user,
-                       'aprobación del registro' if estado == Registro.Estado.APROBADO else 'rechazo del registro')
+        with transaction.atomic():
+            registro.estado, registro.motivo = estado, motivo
+            registro.validado_por, registro.fecha_validacion = request.user, timezone.now()
+            registro.save(update_fields=['estado', 'motivo', 'validado_por', 'fecha_validacion'])
+            documento = registro.documento
+            if documento is not None:
+                # HR-09: aprobado pasa a su estado por fecha; rechazado queda RECHAZADO con el motivo.
+                documento.motivo_rechazo = motivo if estado == Registro.Estado.RECHAZADO else ''
+                documento.save(update_fields=['motivo_rechazo'])
+                recalcular(documento, request.user,
+                           'aprobación del registro' if estado == Registro.Estado.APROBADO else 'rechazo del registro')
+                regenerar_pdf(request, registro)
         _auditar(request, estado, 'registro', registro.id, motivo, registro.empresa)
         return Response(registro_json(registro))
 

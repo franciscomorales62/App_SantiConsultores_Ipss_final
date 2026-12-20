@@ -221,13 +221,13 @@ class PdfRegistroTests(Base):
         resp = self.client.get(f'/api/registros/{r.pk}/pdf/')
         self.assertEqual(resp.status_code, 200)
         self.assertEqual(resp['Content-Type'], 'application/pdf')
-        self.assertTrue(resp.content.startswith(b'%PDF'))
+        self.assertTrue(b''.join(resp.streaming_content).startswith(b'%PDF'))
         self.assertIn('SC-PRP-CHA-01', resp['Content-Disposition'])
         self.assertTrue(Bitacora.objects.filter(accion='DESCARGAR_PDF', objeto_id=str(r.pk)).exists())
         # El documento del registro en su carpeta también se descarga como PDF.
         resp = self.client.get(f'/api/documentos/{r.documento_id}/descargar/')
         self.assertEqual(resp.status_code, 200)
-        self.assertTrue(resp.content.startswith(b'%PDF'))
+        self.assertTrue(b''.join(resp.streaming_content).startswith(b'%PDF'))
 
     def test_permisos_y_aislamiento(self):
         r = self.crear_registro()

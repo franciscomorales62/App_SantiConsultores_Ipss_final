@@ -131,7 +131,10 @@ class HistorialEstadoTests(Base):
         supervisor, prevencionista = self.cuentas['Supervisor'].username, self.cuentas['Prevencionista'].username
         self.assertEqual(filas(registro.documento_id), [('', 'PENDIENTE', supervisor, 'envío de registro'),
                                                         ('PENDIENTE', 'RECHAZADO', prevencionista,
-                                                         'rechazo del registro')])
+                                                         'rechazo del registro'),
+                                                        # HR-13: el PDF guardado se regenera con la validación.
+                                                        ('RECHAZADO', 'RECHAZADO', prevencionista,
+                                                         'PDF regenerado con la validación')])
 
 
 class EstadoInicialTests(Base):
