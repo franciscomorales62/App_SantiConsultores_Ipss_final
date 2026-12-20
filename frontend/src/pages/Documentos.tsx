@@ -5,10 +5,10 @@ import { NOMBRE_ROL, puedeCargarDocumentos, puedeGestionarCarpetas, puedeObserva
 import { FotoInput } from '../components/campos/FotoInput'
 import { EstadoBadge } from '../components/EstadoBadge'
 import { useCarga } from '../hooks/useCarga'
-import type { ArchivoCarga, Carpeta, Departamento, Documento, EstadoDocumento, ResumenCarga, Servicio, TipoDocumento, Trabajador } from '../types'
+import type { ArchivoCarga, CambioEstadoDocumento, Carpeta, Departamento, Documento, EstadoDocumento, ResumenCarga, Servicio, TipoDocumento, Trabajador } from '../types'
 import { agruparDocumentos, filtrarDocumentos, NOMBRE_DEPTO, tiposDocumento } from '../utils/documentos'
 import { formatearTamano, MAX_ARCHIVO_BYTES, MAX_ARCHIVOS_LOTE } from '../utils/archivos'
-import { ESTADOS_DOCUMENTO } from '../utils/cumplimiento'
+import { ESTADOS_DOCUMENTO, ETIQUETA_ESTADO } from '../utils/cumplimiento'
 
 interface Asociacion { servicioId: number | ''; trabajadores: number[] }
 
@@ -224,6 +224,41 @@ function Observaciones({ doc, onCambio }: { doc: Documento; onCambio(): void }) 
         <button type="button" className="btn-texto" onClick={() => setAbierta(true)} aria-label={`Observar ${doc.nombre}`}>+ Observación</button>
       ))}
     </div>
+  )
+}
+
+const describirCambio = (c: CambioEstadoDocumento) =>
+  `${c.estado_anterior ? `${ETIQUETA_ESTADO[c.estado_anterior]} → ` : ''}${ETIQUETA_ESTADO[c.estado_nuevo]}`
+
+function ListaHistorial({ doc }: { doc: Documento }) {
+  const api = useApi()
+  const cargar = useCallback(() => api.historialDocumento(doc.id), [api, doc.id])
+  // Se vuelve a pedir cuando cambia el estado (por ejemplo, después de aprobar o rechazar).
+  const { datos, error, cargando } = useCarga(cargar, doc.estado)
+  if (cargando) return <p className="vacia">Cargando historial…</p>
+  if (error) return <span className="error" role="alert">{error}</span>
+  return (
+    <ul className="historial" aria-label={`Historial de estados de ${doc.nombre}`}>
+      {(datos ?? []).map((c) => (
+        <li key={c.id}>
+          {new Date(c.fecha).toLocaleString('es-CL')} · {c.usuario ? <><b>{c.usuario}</b> · {c.proceso}</> : c.proceso} · {describirCambio(c)}
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+/** RF_07 CA9 (HR-10): historial de cambios de estado del documento (fecha y hora, usuario o proceso, cambio). */
+function HistorialEstados({ doc }: { doc: Documento }) {
+  const [abierto, setAbierto] = useState(false)
+  return (
+    <>
+      <button type="button" className="btn-texto" onClick={() => setAbierto(!abierto)} aria-expanded={abierto}
+        aria-label={`Historial de ${doc.nombre}`}>
+        {abierto ? 'Ocultar historial' : 'Historial'}
+      </button>
+      {abierto && <ListaHistorial doc={doc} />}
+    </>
   )
 }
 
@@ -556,6 +591,7 @@ export function Documentos() {
                         </div>
                         <Validacion doc={d} onCambio={recargar} />
                         <Observaciones doc={d} onCambio={recargar} />
+                        <HistorialEstados doc={d} />
                       </li>
                     ))}
                   </ul>

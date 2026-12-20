@@ -126,6 +126,7 @@ urlpatterns += [
     ruta_empresa('api/documentos/carga-masiva/', op.CargaMasivaView.as_view(), name='documentos-carga-masiva-plana'),
     ruta_empresa('api/documentos/<int:pk>/observaciones/', op.ObservacionesView.as_view(), name='observaciones'),
     ruta_empresa('api/documentos/<int:pk>/validacion/', op.ValidacionDocumentoView.as_view(), name='documento-validacion'),
+    ruta_empresa('api/documentos/<int:pk>/historial/', op.HistorialDocumentoView.as_view(), name='documento-historial'),
     ruta_empresa('api/documentos/<int:pk>/descargar/', op.DescargaView.as_view(), name='documento-descargar'),
     ruta_empresa('api/formatos/', op.FormatosView.as_view(), name='formatos'),
     ruta_empresa('api/formatos/<int:pk>/', op.FormatoDetalleView.as_view(), name='formato'),

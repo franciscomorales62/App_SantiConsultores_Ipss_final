@@ -1,6 +1,6 @@
 # Contrato de API entre frontend y backend · SantiApp
 
-Versión del contrato: **2.10** (20-12-2026) · **implementado y verificado** en el backend de este repositorio
+Versión del contrato: **2.11** (20-12-2026) · **implementado y verificado** en el backend de este repositorio
 
 Este documento es el acuerdo entre el frontend (React + TypeScript) y el backend (Django REST Framework).
 Si alguna de las dos partes necesita cambiar algo de lo que aquí se describe, se actualiza este archivo **antes** de programar, se sube la versión del contrato y se avisa al equipo.
@@ -221,7 +221,7 @@ Acepta además `tipo_id` (opcional, del catálogo). Respuesta `201`: el `Documen
   - `RECHAZADO`: se rechazó el documento o el registro de formato que lo generó. No cuenta como vigente. `motivo_rechazo` trae el motivo.
   - `PENDIENTE`: espera validación (su tipo tenía `requiere_aprobacion` al cargarlo) o viene de un registro `ENVIADO`.
   - Por fecha: `VENCIDO` si `fecha_vencimiento` es anterior a hoy; `POR_VENCER` si vence dentro de **15 días**; `VIGENTE` en el resto. Sin `fecha_vencimiento` nunca vence (CA10).
-- Se recalcula en cada carga, aprobación o rechazo. El paso del tiempo se aplica al leer documentos y alertas (y lo aplicará el comando diario de HR-10).
+- Se recalcula en cada carga, aprobación o rechazo. El paso del tiempo se aplica al leer documentos, alertas e historial, y cada día con el comando `tareas_diarias` (HR-10).
 - `validacion`: `null` (no la requiere), `POR_VALIDAR`, `APROBADO` o `RECHAZADO`. La exigencia queda fijada **al cargar**: activar `requiere_aprobacion` en un tipo no cambia los documentos ya cargados.
 - **Búsqueda (CA6):** `?estado=PENDIENTE|VIGENTE|POR_VENCER|VENCIDO|RECHAZADO`, o varios separados por coma (`?estado=VENCIDO,POR_VENCER`).
 - **`POST /api/documentos/{id}/validacion/`** `{ "estado": "APROBADO" | "RECHAZADO", "motivo": "texto" }` → `Documento`.
@@ -229,6 +229,14 @@ Acepta además `tipo_id` (opcional, del catálogo). Respuesta `201`: el `Documen
   - `400` estado no válido o rechazo sin motivo. `409 "El documento no espera validación"` si no la requiere o ya se validó; `409 "Este documento se valida desde su registro"` para los documentos de un registro.
   - Bitácora `APROBADO` o `RECHAZADO documento`.
 - **Migración `0019` (backfill):** calcula el estado de los documentos existentes (los de registros según el registro, con el motivo del rechazo). Ningún documento ya cargado queda esperando aprobación.
+
+**Historial de estados del documento (RF_07 CA9, HR-10)**
+- **`GET /api/documentos/{id}/historial/`** → `[{ "id", "fecha", "estado_anterior", "estado_nuevo", "usuario", "proceso" }]`, del más reciente al más antiguo.
+  - Lo ve quien ve el documento (mismas reglas que `GET /api/documentos/`, incluido el trabajador). `404` si no es visible.
+  - `fecha`: ISO 8601 con zona. `estado_anterior` es `null` en la primera fila (el estado al cargar). `usuario` es el nombre de quien provocó el cambio, o `null` si fue un proceso.
+  - `proceso`: `carga`, `envío de registro`, `aprobación`, `rechazo`, `aprobación del registro`, `rechazo del registro`, `vencimiento automático` (paso del tiempo, sin usuario) o `estado al activar el historial` (documentos que ya existían al aplicar la migración `operacion 0011`).
+- Solo se escribe una fila cuando el estado cambia (y al cargar). El historial es **inmodificable**: el ORM lo bloquea y un trigger de PostgreSQL rechaza `UPDATE` y `DELETE`, como en la bitácora.
+- **Tareas diarias:** `python manage.py tareas_diarias [--fecha AAAA-MM-DD]` aplica el vencimiento automático. En producción la ejecuta el servicio `programador` de `compose.produccion.yml` al iniciar y cada día a las 06:00 (America/Santiago).
 
 **Catálogo de tipos de documento (RF_07 CA1, HR-07)**
 - **`GET /api/tipos-documento/`** → `[{ "id", "nombre", "departamento", "obligatorio", "vigencia_dias", "base_legal", "requiere_aprobacion", "activo" }]`.
@@ -401,6 +409,7 @@ Errores: `400` si el formato no está publicado, si la versión no existe o si f
 | 1.1 | 29-11-2026 | Reunión con la clienta: subida de documentos escaneados, observaciones con fecha "actualizar hasta", campo `escaneo` y `codigo_ref` en formatos. |
 | 1.2 | 29-11-2026 | RF_01 login con RUT de empresa y bloqueo 5/15 min; RF_04 crear/editar/desactivar usuarios; RF_05 carpetas por empresa (crear, renombrar, eliminar vacía) y filtros; RF_06 carga masiva con validación por archivo. |
 | 2.1 | 29-11-2026 | Ingreso solo con correo y contraseña; si la persona está en varias empresas, `409` con la lista para elegir. `POST /api/auth/cambiar-empresa/` y `empresas_disponibles` en `/auth/yo/`. El RUT de empresa ya no se escribe al iniciar sesión. |
+| 2.11 | 20-12-2026 | RF_07 CA9 (HR-10): `GET /api/documentos/{id}/historial/` con los cambios de estado (fecha, usuario o proceso, estado anterior y nuevo), inmodificable; comando `tareas_diarias` y servicio `programador` en producción. |
 | 2.10 | 20-12-2026 | RF_07 (HR-09): `estado` del documento calculado y guardado en el servidor (`PENDIENTE`, `VIGENTE`, `POR_VENCER` a 15 días, `VENCIDO`, `RECHAZADO`); `validacion` y `motivo_rechazo`; `POST /api/documentos/{id}/validacion/` para tipos que requieren aprobación; `?estado=` con varios valores; requisitos `PENDIENTE` y `dias_aviso` 15 por defecto; alertas según el estado. |
 | 2.9 | 20-12-2026 | RF_05 CA3 y CA4 (HR-08): documentos con `servicio_id` y `trabajadores` (nómina); búsqueda por `servicio`, `trabajador_id` y `estado`; el trabajador ve sus documentos por la relación, ya no por el nombre; el supervisor ve los de sus faenas y los de la empresa; backfill por nombre único. |
 | 2.8 | 20-12-2026 | RF_07 CA1 (HR-07): catálogo global `/api/tipos-documento/` (SUPER_ADMIN escribe); requisitos, cargas y formatos usan `tipo_id`/`tipo_documento_id`; el cruce requisito ↔ documento es por FK y un registro solo cuenta aprobado; vencimiento por vigencia del tipo; backfill desde los textos existentes. |

@@ -30,8 +30,8 @@ from usuarios.permisos_empresa import (
 )
 
 from .models import (
-    A_CODIGO_BACKEND, A_CODIGO_PAUTA, AsignacionServicio, CarpetaBase, Formato, Observacion, Registro, Servicio,
-    TrabajadorNomina, VersionFormato,
+    A_CODIGO_BACKEND, A_CODIGO_PAUTA, AsignacionServicio, CarpetaBase, Formato, HistorialEstadoDocumento, Observacion,
+    Registro, Servicio, TrabajadorNomina, VersionFormato,
 )
 from .estados import actualizar_por_fecha, recalcular
 from .reglas import PATRON_CODIGO, errores_configuracion, trabajadores_del_registro, validar_registro
@@ -682,7 +682,7 @@ def guardar_archivo(usuario, carpeta, nombre, tipo, archivo, **extra):
     if tipo is not None and tipo.requiere_aprobacion:
         documento.validacion = Documento.Validacion.POR_VALIDAR
     documento.save(update_fields=[*extra, 'validacion'])
-    recalcular(documento)
+    recalcular(documento, usuario, 'carga', inicial=True)
     return documento
 
 
@@ -1082,7 +1082,7 @@ class RegistrosView(APIView):
                                                servicio=servicio, usuario=usuario, valores=valores,
                                                automaticos=automaticos, documento=documento)
             # HR-09: el documento de un registro enviado queda PENDIENTE hasta que se valide.
-            recalcular(documento)
+            recalcular(documento, usuario, 'envío de registro', inicial=True)
             # RNF_03: la huella se fija al enviar; después solo se recalcula para comparar.
             from .pdf_registro import huella
             registro.hash_sha256 = huella(registro)
@@ -1121,7 +1121,8 @@ class ValidacionRegistroView(APIView):
             # HR-09: aprobado pasa a su estado por fecha; rechazado queda RECHAZADO con el motivo.
             documento.motivo_rechazo = motivo if estado == Registro.Estado.RECHAZADO else ''
             documento.save(update_fields=['motivo_rechazo'])
-            recalcular(documento)
+            recalcular(documento, request.user,
+                       'aprobación del registro' if estado == Registro.Estado.APROBADO else 'rechazo del registro')
         _auditar(request, estado, 'registro', registro.id, motivo, registro.empresa)
         return Response(registro_json(registro))
 
@@ -1154,7 +1155,29 @@ class ValidacionDocumentoView(APIView):
         if not validado:
             return Response({'detail': 'El documento no espera validación'}, status=status.HTTP_409_CONFLICT)
         documento.refresh_from_db()
-        recalcular(documento)
+        recalcular(documento, request.user, 'aprobación' if estado == Documento.Validacion.APROBADO else 'rechazo')
         _auditar(request, estado, 'documento', documento.id, motivo or documento.nombre,
                  documento.carpeta.departamento.empresa)
         return Response(documento_json(documento))
+
+
+def historial_json(h):
+    return {'id': h.id, 'fecha': h.fecha.isoformat(), 'estado_anterior': h.estado_anterior or None,
+            'estado_nuevo': h.estado_nuevo, 'usuario': nombre_de(h.usuario) if h.usuario else None,
+            'proceso': h.proceso}
+
+
+class HistorialDocumentoView(APIView):
+    """RF_07 CA9 (HR-10): cambios de estado del documento, del más reciente al más antiguo.
+
+    Lo ve quien puede ver el documento (mismas reglas de empresa y de trabajador que la lista).
+    """
+    permission_classes = (IsAuthenticated,)
+
+    def get(self, request, pk):
+        actualizar_por_fecha()
+        documento = documentos_visibles(request.user).filter(pk=pk).first()
+        if documento is None:
+            raise NotFound('Documento no encontrado')
+        filas = HistorialEstadoDocumento.objects.filter(documento=documento).select_related('usuario')
+        return Response([historial_json(h) for h in filas])

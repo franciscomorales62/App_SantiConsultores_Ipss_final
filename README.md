@@ -22,7 +22,7 @@ docker compose exec backend python manage.py migrate
 docker compose exec backend python manage.py cargar_demo
 ```
 
-Abrir http://localhost:5173. Publicación: Dokploy despliega `compose.produccion.yml` con cada push a `main` (dominio y HTTPS en Dokploy, variables de `.env.example` en su pestaña Environment; ver el encabezado del archivo). En un servidor propio sin Dokploy: `docker compose -f compose.produccion.yml -f compose.produccion.puertos.yml up -d --build` (puerto 80, gunicorn, migraciones automáticas).
+Abrir http://localhost:5173. Publicación: Dokploy despliega `compose.produccion.yml` con cada push a `main` (dominio y HTTPS en Dokploy, variables de `.env.example` en su pestaña Environment; ver el encabezado del archivo). En un servidor propio sin Dokploy: `docker compose -f compose.produccion.yml -f compose.produccion.puertos.yml up -d --build` (puerto 80, gunicorn, migraciones automáticas). El servicio `programador` ejecuta `python manage.py tareas_diarias` (vencimiento automático de documentos) al iniciar y cada día a las 06:00, hora de Chile, sin cron en el servidor.
 
 Sin backend, el frontend también funciona solo con datos de prueba: `cd frontend && npm install && npm run dev`.
 
@@ -49,8 +49,8 @@ Se ingresa solo con correo y contraseña.
 ## Pruebas
 
 ```bash
-cd backend && python manage.py test usuarios operacion     # 261 pruebas
-cd frontend && npm test                                    # 217 pruebas · casos CP por requerimiento
+cd backend && python manage.py test usuarios operacion     # 270 pruebas
+cd frontend && npm test                                    # 219 pruebas · casos CP por requerimiento
 ```
 
 Evidencias en `docs/pruebas/evidencias/`: ejecución y cobertura del backend, y la prueba de integración de punta a punta (`integracion_frontend_backend.txt`, 18 de 18 flujos correctos con el frontend conectado a Django).

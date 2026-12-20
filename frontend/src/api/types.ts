@@ -1,5 +1,5 @@
 import type {
-  ArchivoCarga, CargaMasivaInput, CarpetaInput, ResumenCarga, UsuarioInput,
+  ArchivoCarga, CambioEstadoDocumento, CargaMasivaInput, CarpetaInput, ResumenCarga, UsuarioInput,
   Campo, Carpeta, Documento, DocumentoInput, Empresa, EmpresaInput, EstadoFormato, EstadoRegistro, Formato, Registro,
   ObservacionInput, OpcionEmpresa, RegistroInput, Servicio, ServicioCambios, ServicioInput, Sesion, SupervisorFaena, Trabajador, TrabajadorCambios,
   TrabajadorInput, Usuario, ValidacionDocumento,
@@ -74,6 +74,8 @@ export interface ApiService {
   cargarDocumento(usuario: Usuario, datos: DocumentoInput): Promise<Documento>
   /** RF_07 (HR-09): aprobar o rechazar (con motivo) un documento cuyo tipo requiere aprobación. */
   validarDocumento(id: number, estado: Exclude<ValidacionDocumento, 'POR_VALIDAR'>, motivo?: string): Promise<Documento>
+  /** RF_07 CA9 (HR-10): cambios de estado del documento, del más reciente al más antiguo. */
+  historialDocumento(id: number): Promise<CambioEstadoDocumento[]>
   /** El revisor deja una observación sobre un documento, opcionalmente con fecha límite. */
   agregarObservacion(usuario: Usuario, documentoId: number, datos: ObservacionInput): Promise<Documento>
   /** RF_06: carga masiva; cada archivo se valida por separado y se informa el resultado. */

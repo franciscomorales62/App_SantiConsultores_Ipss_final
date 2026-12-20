@@ -10,15 +10,19 @@ Reglas, en orden:
    **VIGENTE** en el resto. Un documento **sin** `fecha_vencimiento` nunca vence (CA10).
 
 `Documento.estado` se guarda: se recalcula en cada evento (carga, aprobación, rechazo) con `recalcular`, y el paso del
-tiempo lo aplica `actualizar_por_fecha`, que llaman las lecturas y llamará el comando diario de HR-10.
+tiempo lo aplica `actualizar_por_fecha`, que llaman las lecturas y el comando diario `tareas_diarias`.
+
+RF_07 CA9 (HR-10): todo cambio de estado deja una fila en `HistorialEstadoDocumento`, con el usuario y la acción que
+lo provocó, o con `proceso='vencimiento automático'` cuando lo provoca el paso del tiempo.
 """
 from datetime import date, timedelta
 
+from django.db import transaction
 from django.db.models import Q
 
 from usuarios.models import Documento
 
-from .models import Registro
+from .models import HistorialEstadoDocumento, Registro
 
 Estado = Documento.Estado
 DIAS_AVISO = 15
@@ -45,23 +49,49 @@ def estado_documento(doc, hoy=None):
     return estado_por_fecha(doc.fecha_vencimiento, hoy)
 
 
-def recalcular(doc, hoy=None):
-    """Guarda el estado si cambió. HR-10 escribirá aquí el historial del cambio."""
+def recalcular(doc, usuario=None, proceso=HistorialEstadoDocumento.AUTOMATICO, hoy=None, inicial=False):
+    """Guarda el estado si cambió y deja la fila del historial (HR-10).
+
+    `usuario` y `proceso` dicen qué lo provocó. Con `inicial=True` (recién cargado) la fila se escribe siempre, sin
+    estado anterior, para que el historial parta con el estado de la carga.
+    """
     nuevo = estado_documento(doc, hoy)
-    if nuevo != doc.estado:
-        doc.estado = nuevo
-        doc.save(update_fields=['estado'])
+    with transaction.atomic():
+        # Se lee bloqueando la fila: dos validaciones o lecturas simultáneas no duplican el cambio en el historial.
+        actual = Documento.objects.select_for_update().values_list('estado', flat=True).get(pk=doc.pk)
+        if nuevo != actual:
+            Documento.objects.filter(pk=doc.pk).update(estado=nuevo)
+        if nuevo != actual or inicial:
+            HistorialEstadoDocumento.objects.create(documento_id=doc.pk, estado_anterior='' if inicial else actual,
+                                                    estado_nuevo=nuevo, usuario=usuario, proceso=proceso)
+    doc.estado = nuevo
     return nuevo
 
 
 def actualizar_por_fecha(hoy=None):
-    """Aplica el paso del tiempo a los documentos que no esperan validación ni están rechazados."""
+    """Aplica el paso del tiempo a los documentos que no esperan validación ni están rechazados.
+
+    Recorre solo los documentos cuyo estado cambia (normalmente ninguno) y deja cada cambio en el historial con
+    `proceso='vencimiento automático'`. La actualización condicionada evita filas duplicadas si dos lecturas
+    coinciden. Devuelve cuántos documentos cambiaron.
+    """
     hoy = hoy or date.today()
     limite = hoy + timedelta(days=DIAS_AVISO)
     base = Documento.objects.filter(estado__in=POR_FECHA)
-    cambios = base.filter(fecha_vencimiento__lt=hoy).exclude(estado=Estado.VENCIDO).update(estado=Estado.VENCIDO)
-    cambios += base.filter(fecha_vencimiento__gte=hoy, fecha_vencimiento__lte=limite).exclude(
-        estado=Estado.POR_VENCER).update(estado=Estado.POR_VENCER)
-    cambios += base.filter(Q(fecha_vencimiento__isnull=True) | Q(fecha_vencimiento__gt=limite)).exclude(
-        estado=Estado.VIGENTE).update(estado=Estado.VIGENTE)
+    grupos = (
+        (base.filter(fecha_vencimiento__lt=hoy).exclude(estado=Estado.VENCIDO), Estado.VENCIDO),
+        (base.filter(fecha_vencimiento__gte=hoy, fecha_vencimiento__lte=limite).exclude(estado=Estado.POR_VENCER),
+         Estado.POR_VENCER),
+        (base.filter(Q(fecha_vencimiento__isnull=True) | Q(fecha_vencimiento__gt=limite)).exclude(
+            estado=Estado.VIGENTE), Estado.VIGENTE),
+    )
+    cambios = 0
+    for qs, nuevo in grupos:
+        for pk, anterior in list(qs.values_list('pk', 'estado')):
+            with transaction.atomic():
+                if Documento.objects.filter(pk=pk, estado=anterior).update(estado=nuevo):
+                    HistorialEstadoDocumento.objects.create(documento_id=pk, estado_anterior=anterior,
+                                                            estado_nuevo=nuevo,
+                                                            proceso=HistorialEstadoDocumento.AUTOMATICO)
+                    cambios += 1
     return cambios

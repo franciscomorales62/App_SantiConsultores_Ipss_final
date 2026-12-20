@@ -9,6 +9,11 @@
 #     de otras aplicaciones del mismo servidor.
 #   - Primera vez: desde la terminal del servicio backend, python manage.py cargar_demo (solo demo).
 #
+# Tareas diarias (vencimiento automático de documentos, RF_07): el servicio "programador" usa la misma imagen
+# que el backend y ejecuta "python manage.py tareas_diarias" al iniciar y cada día a las 06:00, hora de Chile.
+# No hay que configurar cron en el VPS. Para ver lo que hizo: logs del servicio programador en Dokploy.
+# Para ejecutarlas a mano: desde la terminal del backend, python manage.py tareas_diarias.
+#
 # Sin Dokploy (servidor propio con Docker), publicando el puerto 80:
 #   docker compose -f compose.produccion.yml -f compose.produccion.puertos.yml up -d --build
 services:
@@ -44,6 +49,23 @@ services:
         condition: service_healthy
     # Sin "ports": solo se accede a través de nginx.
     command: sh -c "python manage.py migrate --noinput && gunicorn config.wsgi:application --bind 0.0.0.0:8000 --workers 3 --timeout 120"
+
+  programador:
+    build:
+      context: ./backend
+      args:
+        INSTALL_DEV: "false"
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      POSTGRES_HOST: db
+      POSTGRES_PORT: "5432"
+      DJANGO_DEBUG: "false"
+    depends_on:
+      db:
+        condition: service_healthy
+    # Espera a que el backend aplique las migraciones; luego tareas_diarias al iniciar y a las 06:00 (America/Santiago).
+    command: python manage.py programador
 
   frontend:
     build:

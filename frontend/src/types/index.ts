@@ -349,6 +349,19 @@ export interface ObservacionInput {
 export type EstadoDocumento = 'PENDIENTE' | 'VIGENTE' | 'POR_VENCER' | 'VENCIDO' | 'RECHAZADO'
 export type ValidacionDocumento = 'POR_VALIDAR' | 'APROBADO' | 'RECHAZADO'
 
+/**
+ * RF_07 CA9 (HR-10): un cambio de estado de un documento. Sin `estado_anterior`, es el estado inicial (carga).
+ * Sin `usuario`, lo provocó un proceso (`vencimiento automático`).
+ */
+export interface CambioEstadoDocumento {
+  id: number
+  fecha: string
+  estado_anterior: EstadoDocumento | null
+  estado_nuevo: EstadoDocumento
+  usuario: string | null
+  proceso: string
+}
+
 /** Empresa a la que una persona puede ingresar. `seleccion` es el RUT de la empresa o "SANTI". */
 export interface OpcionEmpresa {
   seleccion: string

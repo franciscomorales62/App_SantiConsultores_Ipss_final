@@ -1,7 +1,7 @@
 import type { ApiService } from './types'
 import { ApiError } from './types'
 import type {
-  Carpeta, Documento, DocumentoInput, Empresa, EmpresaInput, Formato, Registro, ResumenCarga, Rol, Servicio, Sesion, SupervisorFaena,
+  CambioEstadoDocumento, Carpeta, Documento, DocumentoInput, Empresa, EmpresaInput, Formato, Registro, ResumenCarga, Rol, Servicio, Sesion, SupervisorFaena,
   Trabajador, Usuario, UsuarioInput,
   Alerta, EntradaBitacora, EventoCalendario, Requisito, TareaProgramada, TipoDocumento,
 } from '../types'
@@ -266,6 +266,7 @@ export function crearHttpApi(baseUrl: string, almacen: AlmacenTokens | (() => st
     cargarDocumento: (_u, datos: DocumentoInput) => post<Documento>('/documentos/', datos),
     agregarObservacion: (_u, id, datos) => post<Documento>(`/documentos/${id}/observaciones/`, datos),
     validarDocumento: (id, estado, motivo) => post<Documento>(`/documentos/${id}/validacion/`, { estado, motivo }),
+    historialDocumento: (id) => pedir<CambioEstadoDocumento[]>(`/documentos/${id}/historial/`),
     async descargarArchivo(ruta, nombre) {
       // La descarga está protegida: se pide con el token y se entrega como archivo local.
       const resp = await respuesta(ruta.replace(/^\/api/, ''))

@@ -1,7 +1,7 @@
 import type { ApiService } from '../types'
 import { ApiError, datosDeFormato } from '../types'
 import type {
-  Alerta, Campo, Carpeta, Documento, Empresa, EstadoDocumento, EstadoRequisito, EmpresaInput, EntradaBitacora, EventoCalendario, Formato, Registro, Requisito, Servicio, ServicioInput,
+  Alerta, Campo, CambioEstadoDocumento, Carpeta, Documento, Empresa, EstadoDocumento, EstadoRequisito, EmpresaInput, EntradaBitacora, EventoCalendario, Formato, Registro, Requisito, Servicio, ServicioInput,
   SupervisorFaena, TareaProgramada, TipoDocumento, Trabajador, TrabajadorCambios, Usuario, UsuarioInput, ValorCampo,
 } from '../../types'
 import {
@@ -213,6 +213,25 @@ export function crearMockApi(retardoMs = 250): MockApi {
     return estadoPorFecha(d.fecha_vencimiento, hoyIso())
   }
   const conEstadoDoc = (d: DocMock): Documento => ({ ...d, estado: estadoDoc(d) })
+  /** RF_07 CA9 (HR-10): cambios de estado de cada documento, como `HistorialEstadoDocumento` (del más antiguo al más reciente). */
+  const historialEstados = new Map<number, CambioEstadoDocumento[]>()
+  let idCambio = 0
+  /**
+   * Deja una fila si el estado cambió; con `inicial` (recién cargado), siempre y sin estado anterior. Un documento sin
+   * historial lo parte con su estado actual, como la migración 0011. Sin usuario, lo provocó el paso del tiempo.
+   */
+  function anotarEstado(d: DocMock, proceso = 'vencimiento automático', usuario: string | null = null, inicial = false) {
+    const filas = historialEstados.get(d.id) ?? []
+    historialEstados.set(d.id, filas)
+    const nuevo = estadoDoc(d)
+    const anterior = filas[filas.length - 1]?.estado_nuevo ?? null
+    if (!inicial && anterior === nuevo) return
+    const base = !inicial && anterior === null
+    filas.push({
+      id: ++idCambio, fecha: new Date().toISOString(), estado_anterior: inicial ? null : anterior, estado_nuevo: nuevo,
+      usuario: base ? null : usuario, proceso: base ? 'estado al activar el historial' : proceso,
+    })
+  }
   const lunes = (() => { const d = new Date(); const dia = (d.getDay() + 6) % 7; return sumarDias(d.toISOString().slice(0, 10), -dia) })()
   const empresaDeServicio = (id: number) => servicios.find((s) => s.id === id)?.empresa_id ?? -1
   const ocurreEl = (t: TareaProgramada, dia: string) => {
@@ -601,6 +620,7 @@ export function crearMockApi(retardoMs = 250): MockApi {
     async listarDocumentos(usuario, empresaId) {
       const visibles = documentos.filter((d) => puedeAccederEmpresa(usuario, d.empresa_id))
       const propios = visibles.filter((d) => documentoVisible(usuario, d))
+      propios.forEach((d) => anotarEstado(d))  // la lectura aplica el paso del tiempo (HR-10)
       return esperar((empresaId ? propios.filter((d) => d.empresa_id === empresaId) : propios).map(conEstadoDoc))
     },
 
@@ -623,6 +643,7 @@ export function crearMockApi(retardoMs = 250): MockApi {
         validacion: tipo?.requiere_aprobacion ? 'POR_VALIDAR' : null,
       }
       documentos.push(doc)
+      anotarEstado(doc, 'carga', usuario.nombre, true)
       return esperar(conEstadoDoc(doc))
     },
 
@@ -650,6 +671,7 @@ export function crearMockApi(retardoMs = 250): MockApi {
           validacion: tipo.requiere_aprobacion ? 'POR_VALIDAR' : null,
         }
         documentos.push(doc)
+        anotarEstado(doc, 'carga', usuario.nombre, true)
         guardados.push(conEstadoDoc(doc))
       }
       if (!guardados.length) throw new ApiError(`Ningún archivo es válido: ${rechazados[0].motivo}`, 400)
@@ -686,10 +708,20 @@ export function crearMockApi(retardoMs = 250): MockApi {
       if (estado === 'RECHAZADO' && !motivo?.trim()) throw new ApiError('Indica el motivo del rechazo', 400)
       if (registroDeDocumento.has(doc.id)) throw new ApiError('Este documento se valida desde su registro', 409)
       if (doc.validacion !== 'POR_VALIDAR') throw new ApiError('El documento no espera validación', 409)
+      anotarEstado(doc)
       doc.validacion = estado
       doc.motivo_rechazo = estado === 'RECHAZADO' ? motivo!.trim() : null
+      anotarEstado(doc, estado === 'APROBADO' ? 'aprobación' : 'rechazo', u.nombre)
       auditar(estado, 'documento', motivo?.trim() || doc.nombre, doc.empresa_id)
       return esperar(conEstadoDoc(doc))
+    },
+
+    async historialDocumento(id) {
+      const u = usuarioActual()
+      const doc = documentos.find((d) => d.id === id)
+      if (!doc || !puedeAccederEmpresa(u, doc.empresa_id) || !documentoVisible(u, doc)) throw new ApiError('Documento no encontrado', 404)
+      anotarEstado(doc)
+      return esperar([...(historialEstados.get(id) ?? [])].reverse())
     },
 
     async listarFormatos() {
@@ -762,7 +794,7 @@ export function crearMockApi(retardoMs = 250): MockApi {
       const ids = new Set(trabajadoresDelRegistro(version.campos, datos.valores).map(Number))
       registroDeDocumento.set(idDocumento, registro.id)
       const tipo = tiposDocumento.find((t) => t.id === f.tipo_documento_id)
-      documentos.push({
+      const docRegistro: DocMock = {
         id: idDocumento, empresa_id: datos.empresa_id, nombre: `${f.codigo} · ${f.nombre}`,
         departamento: f.departamento, carpeta: carpeta?.nombre ?? 'Sin carpeta', trabajador: datos.automaticos.usuario,
         fecha_carga: datos.automaticos.fecha, fecha_vencimiento: vencimiento(tipo, datos.automaticos.fecha, null), obligatorio: true,
@@ -770,7 +802,9 @@ export function crearMockApi(retardoMs = 250): MockApi {
         // HR-08: el documento del registro toma la faena y los trabajadores del registro.
         servicio_id: faena?.id ?? null, servicio: faena?.nombre ?? null,
         trabajadores: trabajadores.filter((t) => ids.has(t.id)).map((t) => ({ id: t.id, nombre: t.nombre })),
-      })
+      }
+      documentos.push(docRegistro)
+      anotarEstado(docRegistro, 'envío de registro', usuarioActual().nombre, true)
       return esperar(registro)
     },
 
@@ -785,11 +819,15 @@ export function crearMockApi(retardoMs = 250): MockApi {
       if (!r) throw new ApiError('Registro no encontrado', 404)
       if (estado === 'RECHAZADO' && !motivo?.trim()) throw new ApiError('Indica el motivo del rechazo', 400)
       if (r.estado !== 'ENVIADO') throw new ApiError('El registro ya fue validado', 409)
+      const doc = documentos.find((d) => registroDeDocumento.get(d.id) === id)
+      if (doc) anotarEstado(doc)
       const actualizado: Registro = { ...r, estado }
       registros = registros.map((x) => (x.id === id ? actualizado : x))
       // HR-09: el documento del registro sigue su validación; si se rechaza, guarda el motivo.
-      const doc = documentos.find((d) => registroDeDocumento.get(d.id) === id)
-      if (doc) doc.motivo_rechazo = estado === 'RECHAZADO' ? motivo!.trim() : null
+      if (doc) {
+        doc.motivo_rechazo = estado === 'RECHAZADO' ? motivo!.trim() : null
+        anotarEstado(doc, estado === 'APROBADO' ? 'aprobación del registro' : 'rechazo del registro', usuarioActual().nombre)
+      }
       auditar(estado, 'registro', motivo ?? '', r.empresa_id)
       return esperar(actualizado)
     },

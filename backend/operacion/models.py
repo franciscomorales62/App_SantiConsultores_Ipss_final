@@ -214,3 +214,31 @@ class Bitacora(models.Model):
 
     def delete(self, *args, **kwargs):
         raise ValueError('La bitácora no se elimina')
+
+
+class HistorialEstadoDocumento(models.Model):
+    """RF_07 CA9 (HR-10): cada cambio de estado de un documento, con quién o qué proceso lo provocó.
+
+    Inmodificable, igual que la bitácora: el ORM bloquea `save` sobre filas existentes y `delete`, y un trigger de
+    PostgreSQL (migración 0011) rechaza UPDATE y DELETE. `estado_anterior` vacío es el estado inicial al cargar.
+    """
+    AUTOMATICO = 'vencimiento automático'
+
+    documento = models.ForeignKey(Documento, on_delete=models.PROTECT, related_name='historial_estados')
+    estado_anterior = models.CharField(max_length=10, blank=True, default='')
+    estado_nuevo = models.CharField(max_length=10, choices=Documento.Estado.choices)
+    fecha = models.DateTimeField(auto_now_add=True)
+    usuario = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, blank=True,
+                                related_name='+')
+    proceso = models.CharField(max_length=40)
+
+    class Meta:
+        ordering = ('-fecha', '-id')
+
+    def save(self, *args, **kwargs):
+        if self.pk:
+            raise ValueError('El historial no se modifica')
+        super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise ValueError('El historial no se elimina')
