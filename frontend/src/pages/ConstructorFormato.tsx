@@ -6,7 +6,7 @@ import { useUsuario } from '../auth/AuthContext'
 import { puedeEditarFormatos } from '../auth/permissions'
 import { FormularioFormato } from '../components/FormularioFormato'
 import { useCarga } from '../hooks/useCarga'
-import type { Campo, Captura, Carpeta, EstadoFormato, Formato, Frecuencia, TipoCampo, Trabajador } from '../types'
+import type { Campo, Captura, Carpeta, EstadoFormato, Formato, Frecuencia, TipoCampo, TipoDocumento, Trabajador } from '../types'
 import {
   crearCampo, lineas, moverCampo, NOMBRE_TIPO, TIPOS_COLUMNA, validarConfiguracion, versionActual,
 } from '../utils/constructor'
@@ -104,7 +104,7 @@ function EditorCampo({ campo, onCambio, esColumna = false }: { campo: Campo; onC
   )
 }
 
-function Constructor({ formato, carpetas, nomina }: { formato: Formato | null; carpetas: Carpeta[]; nomina: Trabajador[] }) {
+function Constructor({ formato, carpetas, nomina, tipos }: { formato: Formato | null; carpetas: Carpeta[]; nomina: Trabajador[]; tipos: TipoDocumento[] }) {
   const api = useApi()
   const usuario = useUsuario()
   const navigate = useNavigate()
@@ -241,6 +241,16 @@ function Constructor({ formato, carpetas, nomina }: { formato: Formato | null; c
               <div className="campo"><label htmlFor="ft-firma">Quién firma y en qué orden</label><input id="ft-firma" value={datos.firma} onChange={(e) => setD('firma', e.target.value)} /></div>
               <div className="campo"><label htmlFor="ft-valida">Quién valida</label><input id="ft-valida" value={datos.valida} onChange={(e) => setD('valida', e.target.value)} /></div>
             </div>
+            <div className="fila-2">
+              {/* RF_07 (HR-07): el registro aprobado de este formato cumple los requisitos de ese tipo. */}
+              <div className="campo">
+                <label htmlFor="ft-tipo">Tipo de documento que cumple</label>
+                <select id="ft-tipo" value={datos.tipo_documento_id ?? ''} onChange={(e) => setD('tipo_documento_id', e.target.value ? Number(e.target.value) : null)}>
+                  <option value="">— Ninguno —</option>
+                  {tipos.filter((t) => t.activo || t.id === datos.tipo_documento_id).map((t) => <option key={t.id} value={t.id}>{t.nombre}</option>)}
+                </select>
+              </div>
+            </div>
           </fieldset>
 
           <div className="tarjeta">
@@ -323,15 +333,15 @@ export function ConstructorFormato() {
   const usuario = useUsuario()
   const cargar = useCallback(
     // id en las dependencias: al crear un formato se navega a su página y se recarga la lista.
-    () => Promise.all([api.listarFormatos(), api.listarCarpetas(), api.listarTrabajadores(usuario)]),
+    () => Promise.all([api.listarFormatos(), api.listarCarpetas(), api.listarTrabajadores(usuario), api.listarTiposDocumento()]),
     [api, usuario],
   )
   // La clave id hace que, al abrir otro formato (o el recién creado), se vuelva a cargar la lista.
   const { datos, error, cargando } = useCarga(cargar, id)
   if (cargando) return <p className="cargando">Cargando…</p>
   if (error) return <p className="error">{error}</p>
-  const [formatos, carpetas, nomina] = datos!
+  const [formatos, carpetas, nomina, tipos] = datos!
   const formato = id === 'nuevo' ? null : formatos.find((f) => f.id === Number(id))
   if (formato === undefined) return <section><h1>Formato no encontrado</h1><Link to="/formatos">Volver</Link></section>
-  return <Constructor key={id} formato={formato} carpetas={carpetas} nomina={nomina} />
+  return <Constructor key={id} formato={formato} carpetas={carpetas} nomina={nomina} tipos={tipos} />
 }

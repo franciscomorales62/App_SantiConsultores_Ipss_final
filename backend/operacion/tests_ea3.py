@@ -6,7 +6,7 @@ from django.contrib.auth.models import Group
 from django.db import IntegrityError, transaction
 from rest_framework.test import APITestCase
 
-from usuarios.models import Carpeta, Departamento, Documento, VinculoEmpresa
+from usuarios.models import Carpeta, Departamento, Documento, TipoDocumento, VinculoEmpresa
 
 from .models import Bitacora, Formato, Observacion, Registro, Servicio, TareaProgramada
 from .models import Requisito
@@ -21,10 +21,16 @@ class Base(BaseOperacion):
         TareaProgramada.objects.all().delete()
 
 
+def tipo_cat(nombre, **extra):
+    """Tipo del catálogo (HR-07), sin distinguir mayúsculas."""
+    return TipoDocumento.objects.filter(nombre__iexact=nombre).first() or TipoDocumento.objects.create(nombre=nombre, **extra)
+
+
 def doc(empresa, tipo, vence, nombre='Doc'):
     dep, _ = Departamento.objects.get_or_create(empresa=empresa, codigo='RRHH')
     carpeta, _ = Carpeta.objects.get_or_create(departamento=dep, nombre='Requisitos')
-    return Documento.objects.create(carpeta=carpeta, nombre=nombre, tipo=tipo, fecha_documento=date.today(),
+    return Documento.objects.create(carpeta=carpeta, nombre=nombre, tipo=tipo, tipo_documento=tipo_cat(tipo),
+                                    fecha_documento=date.today(),
                                     fecha_vencimiento=vence, archivo='x', nombre_original='x.pdf', tipo_mime='application/pdf',
                                     hash_sha256='0' * 64)
 
@@ -32,7 +38,7 @@ def doc(empresa, tipo, vence, nombre='Doc'):
 class RequisitosTests(Base):
     def crear(self, **extra):
         datos = {'empresa_id': self.empresa.pk, 'mandante': 'Minera Ficticia', 'nombre': 'Certificado F30',
-                 'tipo_documento': 'F30', 'dias_aviso': 15, **extra}
+                 'tipo_id': tipo_cat('F30').pk, 'dias_aviso': 15, **extra}
         return self.client.post('/api/requisitos/', datos, format='json')
 
     def test_admin_del_cliente_define_requisito_y_ve_su_estado(self):
@@ -60,7 +66,7 @@ class RequisitosTests(Base):
         rid = self.crear().data['id']
         self.como('admin')
         self.client.post('/api/requisitos/', {'empresa_id': self.otra.pk, 'mandante': 'M', 'nombre': 'N',
-                                              'tipo_documento': 'T'}, format='json')
+                                              'tipo_id': tipo_cat('T').pk}, format='json')
         self.como('Administrador del cliente')
         self.assertEqual(len(self.client.get('/api/requisitos/').data), 1)
         self.assertEqual(self.client.delete(f'/api/requisitos/{rid}/').status_code, 204)
@@ -83,7 +89,7 @@ class AlertasTests(Base):
 
     def crear_requisito(self):
         self.client.post('/api/requisitos/', {'empresa_id': self.empresa.pk, 'mandante': 'M', 'nombre': 'Seguro',
-                                              'tipo_documento': 'Seguro'}, format='json')
+                                              'tipo_id': tipo_cat('Seguro').pk}, format='json')
 
 
 class BitacoraTests(Base):

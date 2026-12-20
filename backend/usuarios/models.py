@@ -114,6 +114,30 @@ def crear_departamentos_empresa(sender, instance, created, raw, using, **kwargs)
         ])
 
 
+class TipoDocumento(models.Model):
+    """RF_07 CA1 (HR-07): catálogo global de tipos de documento, lo administra Santi Consultores.
+
+    Reúne la base legal común (base_legal) y los tipos adicionales. Los requisitos de cada mandante, los documentos
+    cargados y los formatos se ligan a un tipo del catálogo: así el cruce requisito ↔ documento no depende del texto.
+    """
+    nombre = models.CharField(max_length=100)
+    # Departamento al que pertenece (código de Departamento.Codigo); vacío si aún no se define.
+    departamento = models.CharField(max_length=14, choices=Departamento.Codigo.choices, blank=True, default='')
+    obligatorio = models.BooleanField(default=True)
+    # Si un documento no trae fecha de vencimiento, vence fecha_documento + vigencia_dias.
+    vigencia_dias = models.PositiveIntegerField(null=True, blank=True)
+    base_legal = models.BooleanField(default=False)
+    requiere_aprobacion = models.BooleanField(default=False)
+    activo = models.BooleanField(default=True)
+
+    class Meta:
+        ordering = ('nombre', 'id')
+        constraints = [models.UniqueConstraint(Lower('nombre'), name='tipo_documento_nombre_unico')]
+
+    def __str__(self):
+        return self.nombre
+
+
 def ruta_documento(instance, filename):
     extension = Path(filename).suffix.lower()
 
@@ -196,6 +220,9 @@ class Documento(models.Model):
     fecha_vencimiento = models.DateField(null=True, blank=True)
     obligatorio = models.BooleanField(default=True)
     origen = models.CharField(max_length=10, choices=Origen.choices, default=Origen.CARGA)
+    # RF_07 CA1 (HR-07): tipo del catálogo. `tipo` (texto) queda como etiqueta visible.
+    tipo_documento = models.ForeignKey(TipoDocumento, on_delete=models.PROTECT, null=True, blank=True,
+                                       related_name='documentos')
 
     class Meta:
         ordering = ('-fecha_documento', 'id')

@@ -88,7 +88,7 @@ describe('httpApi · contrato con el backend Django (v2.0)', () => {
     await api.crearCarpeta(admin, { empresa_id: 1, departamento: 'OPE', nombre: 'Planos' })
     await api.renombrarCarpeta(admin, 20, 'Otro', 1)
     await api.eliminarCarpeta(admin, 20, 1)
-    await api.cargarDocumentosMasivo(admin, { empresa_id: 1, carpeta_id: 3, tipo: 'Contrato', fecha_vencimiento: '2027-01-01' },
+    await api.cargarDocumentosMasivo(admin, { empresa_id: 1, carpeta_id: 3, tipo_id: 5, fecha_vencimiento: '2027-01-01' },
       [{ nombre: 'a.pdf', tipo_mime: 'application/pdf', tamano: 4, contenido: 'data:application/pdf;base64,JVBERg==' }])
     await api.cambiarClave('1234', 'Nueva2026')
     await api.listarTrabajadores(admin, 2)
@@ -98,7 +98,7 @@ describe('httpApi · contrato con el backend Django (v2.0)', () => {
       ['/api/documentos/carga-masiva/', 'POST'], ['/api/auth/cambiar-clave/', 'POST'], ['/api/trabajadores/?servicio=2', 'GET'],
     ])
     const form = llamadas[4][1].body as FormData
-    expect([form.get('tipo'), form.get('fecha_vencimiento'), (form.get('archivos') as File).name]).toEqual(['Contrato', '2027-01-01', 'a.pdf'])
+    expect([form.get('tipo_id'), form.get('fecha_vencimiento'), (form.get('archivos') as File).name]).toEqual(['5', '2027-01-01', 'a.pdf'])
     expect(llamadas[4][1].headers).not.toHaveProperty('Content-Type')
     expect(cuerpo(llamadas[5])).toEqual({ clave_actual: '1234', clave_nueva: 'Nueva2026' })
   })

@@ -5,19 +5,20 @@ import { NOMBRE_ROL, puedeCargarDocumentos, puedeGestionarCarpetas, puedeObserva
 import { FotoInput } from '../components/campos/FotoInput'
 import { EstadoBadge } from '../components/EstadoBadge'
 import { useCarga } from '../hooks/useCarga'
-import type { ArchivoCarga, Carpeta, Departamento, Documento, ResumenCarga, Trabajador } from '../types'
+import type { ArchivoCarga, Carpeta, Departamento, Documento, ResumenCarga, TipoDocumento, Trabajador } from '../types'
 import { agruparDocumentos, filtrarDocumentos, NOMBRE_DEPTO, tiposDocumento } from '../utils/documentos'
 import { formatearTamano, MAX_ARCHIVO_BYTES, MAX_ARCHIVOS_LOTE } from '../utils/archivos'
 import { estadoDocumento } from '../utils/cumplimiento'
 
 /** Formulario para subir un documento en papel escaneado (captura E de la pauta). */
-function CargaEscaneo({ carpetas, nomina, empresaId, onListo, onCancelar }: {
-  carpetas: Carpeta[]; nomina: Trabajador[]; empresaId: number; onListo(): void; onCancelar(): void
+function CargaEscaneo({ carpetas, nomina, tipos, empresaId, onListo, onCancelar }: {
+  carpetas: Carpeta[]; nomina: Trabajador[]; tipos: TipoDocumento[]; empresaId: number; onListo(): void; onCancelar(): void
 }) {
   const api = useApi()
   const usuario = useUsuario()
   const [carpetaId, setCarpetaId] = useState<number | ''>('')
   const [nombre, setNombre] = useState('')
+  const [tipoId, setTipoId] = useState<number | ''>('')
   const [trabajador, setTrabajador] = useState('')
   const [vence, setVence] = useState('')
   const [obligatorio, setObligatorio] = useState(true)
@@ -33,7 +34,7 @@ function CargaEscaneo({ carpetas, nomina, empresaId, onListo, onCancelar }: {
     try {
       await api.cargarDocumento(usuario, {
         empresa_id: empresaId, nombre, departamento: carpeta.departamento, carpeta: carpeta.nombre,
-        trabajador: trabajador || '—', fecha_vencimiento: vence || null, obligatorio, archivos,
+        trabajador: trabajador || '—', fecha_vencimiento: vence || null, obligatorio, archivos, tipo_id: tipoId || null,
       })
       onListo()
     } catch (err) {
@@ -58,6 +59,13 @@ function CargaEscaneo({ carpetas, nomina, empresaId, onListo, onCancelar }: {
       <div className="campo">
         <label htmlFor="esc-nombre">Nombre del documento</label>
         <input id="esc-nombre" placeholder="Contrato de trabajo" value={nombre} onChange={(e) => setNombre(e.target.value)} />
+      </div>
+      <div className="campo">
+        <label htmlFor="esc-tipo">Tipo de documento (opcional)</label>
+        <select id="esc-tipo" value={tipoId} onChange={(e) => setTipoId(e.target.value ? Number(e.target.value) : '')}>
+          <option value="">— Sin tipo —</option>
+          {tipos.map((t) => <option key={t.id} value={t.id}>{t.nombre}</option>)}
+        </select>
       </div>
       <div className="campo">
         <label htmlFor="esc-trab">Trabajador (opcional)</label>
@@ -150,13 +158,13 @@ const opcionesCarpetas = (carpetas: Carpeta[]) => (Object.keys(NOMBRE_DEPTO) as 
 ))
 
 /** RF_06: carga masiva de archivos a una carpeta, con validación por archivo y resumen del lote. */
-function CargaMasiva({ carpetas, empresaId, onListo, onCancelar }: {
-  carpetas: Carpeta[]; empresaId: number; onListo(r: ResumenCarga): void; onCancelar(): void
+function CargaMasiva({ carpetas, tipos, empresaId, onListo, onCancelar }: {
+  carpetas: Carpeta[]; tipos: TipoDocumento[]; empresaId: number; onListo(r: ResumenCarga): void; onCancelar(): void
 }) {
   const api = useApi()
   const usuario = useUsuario()
   const [carpetaId, setCarpetaId] = useState<number | ''>('')
-  const [tipo, setTipo] = useState('')
+  const [tipoId, setTipoId] = useState<number | ''>('')
   const [vence, setVence] = useState('')
   const [archivos, setArchivos] = useState<File[]>([])
   const [error, setError] = useState<string | null>(null)
@@ -166,13 +174,13 @@ function CargaMasiva({ carpetas, empresaId, onListo, onCancelar }: {
     e.preventDefault()
     setError(null)
     if (!carpetaId) return setError('Elige la carpeta de destino')
-    if (!tipo.trim()) return setError('Indica el tipo de documento')
+    if (!tipoId) return setError('Elige el tipo de documento')
     if (!archivos.length) return setError('Selecciona al menos un archivo')
     if (archivos.length > MAX_ARCHIVOS_LOTE) return setError(`Máximo ${MAX_ARCHIVOS_LOTE} archivos por carga`)
     setEnviando(true)
     try {
       const leidos = await Promise.all(archivos.map(leerArchivo))
-      onListo(await api.cargarDocumentosMasivo(usuario, { empresa_id: empresaId, carpeta_id: carpetaId, tipo, fecha_vencimiento: vence || null }, leidos))
+      onListo(await api.cargarDocumentosMasivo(usuario, { empresa_id: empresaId, carpeta_id: carpetaId, tipo_id: tipoId, fecha_vencimiento: vence || null }, leidos))
     } catch (err) {
       setError((err as Error).message)
     } finally {
@@ -192,8 +200,10 @@ function CargaMasiva({ carpetas, empresaId, onListo, onCancelar }: {
       </div>
       <div className="campo">
         <label htmlFor="cm-tipo">Tipo de documento</label>
-        <input id="cm-tipo" list="cm-tipos" placeholder="Contrato, Certificado, Examen…" value={tipo} onChange={(e) => setTipo(e.target.value)} />
-        <datalist id="cm-tipos">{['Contrato', 'Certificado', 'Examen', 'Capacitación', 'Registro', 'Remuneraciones', 'Plan'].map((t) => <option key={t} value={t} />)}</datalist>
+        <select id="cm-tipo" value={tipoId} onChange={(e) => setTipoId(e.target.value ? Number(e.target.value) : '')}>
+          <option value="">Elige del catálogo…</option>
+          {tipos.map((t) => <option key={t.id} value={t.id}>{t.nombre}</option>)}
+        </select>
       </div>
       <div className="campo">
         <label htmlFor="cm-vence">Vence el (opcional)</label>
@@ -262,7 +272,7 @@ export function Documentos() {
   const cargar = useCallback(
     () => Promise.all([
       api.listarDocumentos(usuario), api.listarCarpetas(empresaSel === '' ? undefined : empresaSel),
-      api.listarEmpresas(usuario), api.listarTrabajadores(usuario),
+      api.listarEmpresas(usuario), api.listarTrabajadores(usuario), api.listarTiposDocumento(),
     ]),
     [api, usuario, empresaSel],
   )
@@ -356,11 +366,11 @@ export function Documentos() {
         </div>
       )}
       {panel === 'escaneo' && datos && empresaSel !== '' && (
-        <CargaEscaneo carpetas={carpetas} nomina={datos[3]} empresaId={empresaSel} onCancelar={() => setPanel(null)}
+        <CargaEscaneo carpetas={carpetas} nomina={datos[3]} tipos={datos[4]} empresaId={empresaSel} onCancelar={() => setPanel(null)}
           onListo={() => { setPanel(null); setAviso('Documento guardado en la carpeta'); recargar() }} />
       )}
-      {panel === 'masiva' && empresaSel !== '' && (
-        <CargaMasiva carpetas={carpetas} empresaId={empresaSel} onCancelar={() => setPanel(null)}
+      {panel === 'masiva' && datos && empresaSel !== '' && (
+        <CargaMasiva carpetas={carpetas} tipos={datos[4]} empresaId={empresaSel} onCancelar={() => setPanel(null)}
           onListo={(r) => { setPanel(null); setResumen(r); recargar() }} />
       )}
       {panel === 'carpeta' && empresaSel !== '' && (

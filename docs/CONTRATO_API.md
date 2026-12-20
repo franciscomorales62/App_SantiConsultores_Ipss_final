@@ -1,6 +1,6 @@
 # Contrato de API entre frontend y backend · SantiApp
 
-Versión del contrato: **2.7** (20-12-2026) · **implementado y verificado** en el backend de este repositorio
+Versión del contrato: **2.8** (20-12-2026) · **implementado y verificado** en el backend de este repositorio
 
 Este documento es el acuerdo entre el frontend (React + TypeScript) y el backend (Django REST Framework).
 Si alguna de las dos partes necesita cambiar algo de lo que aquí se describe, se actualiza este archivo **antes** de programar, se sube la versión del contrato y se avisa al equipo.
@@ -180,13 +180,13 @@ Reglas: nombre único por departamento y empresa; renombrar actualiza la carpeta
    "fecha_carga": "2026-04-29", "fecha_vencimiento": "2026-11-30", "obligatorio": true }]
 ```
 
-`fecha_carga = null` significa documento faltante. Campos opcionales: `origen`, `tipo`, `nombre_original`, `tamano_bytes`, `archivos` (arreglo) y `observaciones` (ver abajo).
+`fecha_carga = null` significa documento faltante. Campos opcionales: `origen`, `tipo` (etiqueta), `tipo_documento_id` (tipo del catálogo, HR-07), `nombre_original`, `tamano_bytes`, `archivos` (arreglo) y `observaciones` (ver abajo).
 
-**`POST /api/documentos/carga-masiva/`** · RF_06 · `multipart/form-data` (campos `empresa_id`, `carpeta_id`, `tipo`, `fecha_vencimiento` y uno o más `archivos`). También acepta el JSON de abajo con archivos en base64.
+**`POST /api/documentos/carga-masiva/`** · RF_06 · `multipart/form-data` (campos `empresa_id`, `carpeta_id`, `tipo_id` (obligatorio, del catálogo), `fecha_vencimiento` y uno o más `archivos`). También acepta el JSON de abajo con archivos en base64.
 
 ```json
 // Solicitud
-{ "empresa_id": 1, "carpeta_id": 3, "tipo": "Certificado", "fecha_vencimiento": null,
+{ "empresa_id": 1, "carpeta_id": 3, "tipo_id": 4, "fecha_vencimiento": null,
   "archivos": [{ "nombre": "f30.pdf", "tipo_mime": "application/pdf", "tamano": 48213, "contenido": "data:application/pdf;base64,..." }] }
 // 200
 { "recibidos": 3, "guardados": [/* Documento */], "rechazados": [{ "archivo": "foto.pdf", "motivo": "El contenido no corresponde a un archivo .pdf" }] }
@@ -202,7 +202,35 @@ Límites: **50 archivos por carga** y **10 MB por archivo**; tipos PDF, JPG, PNG
   "archivos": ["data:application/pdf;base64,...", "anexo.pdf"] }
 ```
 
-Respuesta `201`: el `Documento` con `origen: "ESCANEO"` y `fecha_carga` de hoy. Errores: `400` sin nombre, sin carpeta o sin archivos; `403` si el rol no puede subir o la empresa no es la suya.
+Acepta además `tipo_id` (opcional, del catálogo). Respuesta `201`: el `Documento` con `origen: "ESCANEO"` y `fecha_carga` de hoy; su `tipo` es el nombre del tipo elegido, o `"Escaneo"` si no se eligió. Errores: `400` sin nombre, sin carpeta o sin archivos; `403` si el rol no puede subir o la empresa no es la suya.
+
+**Catálogo de tipos de documento (RF_07 CA1, HR-07)**
+- **`GET /api/tipos-documento/`** → `[{ "id", "nombre", "departamento", "obligatorio", "vigencia_dias", "base_legal", "requiere_aprobacion", "activo" }]`.
+  - El catálogo es global, común a todas las empresas, y lo lee cualquier usuario autenticado.
+  - Solo devuelve los tipos activos. `?todos=1` incluye los desactivados, pero solo para SUPER_ADMIN.
+  - `departamento` usa los códigos de la pauta (`PRP`, `RRHH`, `OPE`, `ADM`) o `null`.
+- **`POST /api/tipos-documento/`** (201) y **`PATCH /api/tipos-documento/{id}/`**: solo SUPER_ADMIN (`403` para el resto).
+  - El nombre es único sin distinguir mayúsculas. `vigencia_dias` va entre 1 y 3650, o `null`.
+  - Un tipo no se borra: `activo: false` lo desactiva.
+  - Bitácora `CREAR`, `EDITAR`, `ACTIVAR` o `DESACTIVAR tipo_documento`.
+- **Uso del tipo en documentos, requisitos y formatos:**
+  - Las cargas y los requisitos nuevos aceptan solo tipos activos (`400 "El tipo de documento no existe o está desactivado"`).
+  - **Vencimiento por vigencia:** si un documento llega sin `fecha_vencimiento` y su tipo tiene `vigencia_dias`, vence en `fecha_documento + vigencia_dias`. Vale para la carga masiva, el escaneo y el documento de un registro de formato.
+  - **Formatos:** la ficha técnica acepta `tipo_documento_id` (o `null`). El documento de un registro de ese formato lleva ese tipo.
+
+**Requisitos por mandante (RF_07):**
+- **`GET /api/requisitos/`** → `[{ "id", "empresa_id", "mandante", "nombre", "tipo_documento", "tipo_id", "dias_aviso", "activo", "estado", "documento_id", "fecha_vencimiento" }]`.
+  - `tipo_documento` es el nombre del tipo.
+  - `estado` sale del documento más reciente de la empresa **con ese `tipo_id`**. El cruce es por la FK y ya no por texto (HR-07).
+  - Un documento que viene de un registro de formato solo cuenta si el registro está **APROBADO**.
+- **`POST /api/requisitos/`** `{ "empresa_id", "mandante", "nombre", "tipo_id", "dias_aviso" }` (201): SUPER_ADMIN o ADMIN_CLIENTE.
+  - `tipo_id` es obligatorio y viene del catálogo. El texto libre se rechaza (`400 "Elige el tipo de documento del catálogo"`).
+  - Un mandante exige cada tipo una sola vez entre los requisitos activos. Un requisito desactivado (`DELETE /api/requisitos/{id}/`) se puede volver a crear.
+- **Migración `0009` (backfill):**
+  - crea un tipo por cada texto distinto de los requisitos y documentos existentes, sin distinguir mayúsculas ni espacios;
+  - omite `Escaneo` y `Registro`, que eran etiquetas de origen;
+  - enlaza los registros existentes con su tipo;
+  - si un mandante exigía dos veces el mismo tipo, deja activo el requisito más antiguo.
 
 **`POST /api/documentos/{id}/observaciones/`** · el revisor deja un comentario condicionante (pedido por la clienta el 23-11-2026):
 
@@ -266,7 +294,7 @@ Objeto `Campo` (la configuración de cada versión se guarda tal cual, por ejemp
 | `POST /api/formatos/{id}/versiones/` | `{ "campos": Campo[], "autor": "Admin Santi" }` | `Formato` con la versión N+1. Si estaba `SIN_CONFIGURAR`, pasa a `BORRADOR`; si estaba publicado, **sigue publicado** | 400 configuración inválida |
 | `POST /api/formatos/{id}/estado/` | `{ "estado": "PUBLICADO" }` | `Formato` | 400 si se publica sin versiones |
 
-\* Ficha técnica: `codigo`, `codigo_ref` (opcional: código interno del formato original, por ejemplo `CL-HER-05`), `nombre`, `departamento`, `carpeta_id`, `ola`, `captura`, `frecuencia`, `hora_limite`, `llena`, `firma`, `valida`, `evidencia`. Cualquier otro campo que llegue (por ejemplo `estado` o `versiones`) se **ignora**.
+\* Ficha técnica: `codigo`, `codigo_ref` (opcional: código interno del formato original, por ejemplo `CL-HER-05`), `nombre`, `departamento`, `carpeta_id`, `ola`, `captura`, `frecuencia`, `hora_limite`, `llena`, `firma`, `valida`, `evidencia`, `tipo_documento_id` (HR-07). Cualquier otro campo que llegue (por ejemplo `estado` o `versiones`) se **ignora**.
 
 Validaciones de una versión (iguales a `src/utils/constructor.ts`): al menos un campo; cada campo con etiqueta; `id` de campo únicos; `lista` y `checklist` con opciones; `sna` con al menos un ítem; `tabla` con columnas; `min` ≤ `max`.
 
@@ -345,6 +373,7 @@ Errores: `400` si el formato no está publicado, si la versión no existe o si f
 | 1.1 | 29-11-2026 | Reunión con la clienta: subida de documentos escaneados, observaciones con fecha "actualizar hasta", campo `escaneo` y `codigo_ref` en formatos. |
 | 1.2 | 29-11-2026 | RF_01 login con RUT de empresa y bloqueo 5/15 min; RF_04 crear/editar/desactivar usuarios; RF_05 carpetas por empresa (crear, renombrar, eliminar vacía) y filtros; RF_06 carga masiva con validación por archivo. |
 | 2.1 | 29-11-2026 | Ingreso solo con correo y contraseña; si la persona está en varias empresas, `409` con la lista para elegir. `POST /api/auth/cambiar-empresa/` y `empresas_disponibles` en `/auth/yo/`. El RUT de empresa ya no se escribe al iniciar sesión. |
+| 2.8 | 20-12-2026 | RF_07 CA1 (HR-07): catálogo global `/api/tipos-documento/` (SUPER_ADMIN escribe); requisitos, cargas y formatos usan `tipo_id`/`tipo_documento_id`; el cruce requisito ↔ documento es por FK y un registro solo cuenta aprobado; vencimiento por vigencia del tipo; backfill desde los textos existentes. |
 | 2.7 | 20-12-2026 | RF_01 (HR-06): `POST /api/auth/logout/` revoca el refresh (lista negra de simplejwt, bitácora `LOGOUT`); cada refresh sirve una sola vez al renovar. |
 | 2.6 | 20-12-2026 | RF_01 CA4 (HR-05): el enlace de recuperación abre `#/restablecer`; sin RUT se envía un correo por cada cuenta de la persona (también las de empresas cliente), con la razón social; restablecer desbloquea, quita la clave inicial y queda en la bitácora. |
 | 2.5 | 20-12-2026 | RF_02 CA3 (HR-04): la cuenta del trabajador se vincula con su ficha de nómina por RUT; ve los registros donde participa (`Registro.trabajadores`, con backfill) y sus documentos cargados por nombre solo si no hay homónimos en la nómina. Una cuenta sin ficha recibe `[]`. |

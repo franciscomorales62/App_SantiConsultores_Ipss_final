@@ -4,6 +4,7 @@ import { useUsuario } from '../auth/AuthContext'
 import { puedeDefinirRequisitos } from '../auth/permissions'
 import { useCarga } from '../hooks/useCarga'
 import type { Alerta, EstadoRequisito, RequisitoInput } from '../types'
+import { CatalogoTipos } from './CatalogoTipos'
 
 const TEXTO_ESTADO: Record<EstadoRequisito, string> = { FALTA: 'Falta', VENCIDO: 'Vencido', POR_VENCER: 'Por vencer', VIGENTE: 'Vigente' }
 const CLASE_ESTADO: Record<EstadoRequisito, string> = { FALTA: 'vencido', VENCIDO: 'vencido', POR_VENCER: 'por_vencer', VIGENTE: 'vigente' }
@@ -14,18 +15,24 @@ export function Requisitos() {
   const api = useApi()
   const usuario = useUsuario()
   const define = puedeDefinirRequisitos(usuario.rol)
+  const esSanti = usuario.rol === 'SUPER_ADMIN'
   const cargar = useCallback(
-    () => Promise.all([api.listarRequisitos(), api.listarAlertas(), usuario.rol === 'SUPER_ADMIN' ? api.listarEmpresas(usuario) : Promise.resolve([])]),
-    [api, usuario],
+    () => Promise.all([
+      api.listarRequisitos(), api.listarAlertas(), esSanti ? api.listarEmpresas(usuario) : Promise.resolve([]),
+      // RF_07 CA1 (HR-07): el super administrador ve también los tipos desactivados para reactivarlos.
+      api.listarTiposDocumento(esSanti),
+    ]),
+    [api, usuario, esSanti],
   )
   const { datos, error, cargando, recargar } = useCarga(cargar)
-  const vacio: RequisitoInput = { empresa_id: usuario.empresa_id ?? 0, mandante: '', nombre: '', tipo_documento: '', dias_aviso: 30 }
+  const vacio: RequisitoInput = { empresa_id: usuario.empresa_id ?? 0, mandante: '', nombre: '', tipo_id: 0, dias_aviso: 30 }
   const [form, setForm] = useState<RequisitoInput | null>(null)
   const [errorForm, setErrorForm] = useState<string | null>(null)
 
   if (cargando) return <p className="cargando">Cargando…</p>
   if (error) return <p className="error">{error}</p>
-  const [requisitos, alertas, empresas] = datos!
+  const [requisitos, alertas, empresas, tipos] = datos!
+  const tiposActivos = tipos.filter((t) => t.activo)
   const cambiar = <K extends keyof RequisitoInput>(k: K, v: RequisitoInput[K]) => setForm((f) => (f ? { ...f, [k]: v } : f))
 
   async function guardar(e: FormEvent) {
@@ -80,7 +87,12 @@ export function Requisitos() {
           )}
           <label>Mandante<input value={form.mandante} onChange={(e) => cambiar('mandante', e.target.value)} /></label>
           <label>Requisito<input value={form.nombre} placeholder="Certificado F30" onChange={(e) => cambiar('nombre', e.target.value)} /></label>
-          <label>Tipo de documento<input value={form.tipo_documento} placeholder="F30" onChange={(e) => cambiar('tipo_documento', e.target.value)} /></label>
+          <label>Tipo de documento
+            <select value={form.tipo_id || ''} onChange={(e) => cambiar('tipo_id', Number(e.target.value))}>
+              <option value="">Elige del catálogo…</option>
+              {tiposActivos.map((t) => <option key={t.id} value={t.id}>{t.nombre}</option>)}
+            </select>
+          </label>
           <label>Días de aviso<input type="number" min={1} max={365} value={form.dias_aviso} onChange={(e) => cambiar('dias_aviso', Number(e.target.value))} /></label>
           {errorForm && <p className="error" role="alert">{errorForm}</p>}
           <div className="acciones">
@@ -108,7 +120,9 @@ export function Requisitos() {
           </tbody>
         </table>
       </div>
-      <p className="sub-claro">El estado se calcula con el documento más reciente del mismo tipo cargado en la empresa.</p>
+      <p className="sub-claro">El estado se calcula con el documento más reciente del mismo tipo cargado en la empresa. Un registro de formato cuenta cuando está aprobado.</p>
+
+      {esSanti && <CatalogoTipos tipos={tipos} onCambio={recargar} />}
     </section>
   )
 }

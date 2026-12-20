@@ -1,20 +1,23 @@
 """RF_07 requisitos y alertas, RF_12 bitácora de auditoría y RF_13 calendario de faena."""
 from datetime import date, timedelta
 
-from django.db import IntegrityError
+from django.db import IntegrityError, transaction
+from django.db.models import Q
 from rest_framework.exceptions import NotFound
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from usuarios.models import Documento
+from usuarios.models import Documento, TipoDocumento
 from usuarios.permisos_empresa import GERENTE, PREVENCIONISTA, REVISOR, SUPER_ADMIN, SUPERVISOR, empresa_usuario
 
 from .api import (
     CODIGO_ROL, empresa_permitida, empresas_visibles, error, faenas_asignadas, fecha_o_nada, negar_trabajador, nombre_de,
-    puede, rol_actual,
+    puede, rol_actual, tipo_del_catalogo,
 )
-from .models import Bitacora, Formato, Observacion, Registro, Requisito, Servicio, TareaProgramada
+from .models import (
+    A_CODIGO_BACKEND, A_CODIGO_PAUTA, Bitacora, Formato, Observacion, Registro, Requisito, Servicio, TareaProgramada,
+)
 
 MAX_DIAS_CALENDARIO = 62
 
@@ -72,12 +75,107 @@ def estado_documento(d, hoy, dias_aviso=30):
     return 'VIGENTE'
 
 
+# ---------------------------------------------------------------------------
+# RF_07 CA1 (HR-07): catálogo global de tipos de documento
+# ---------------------------------------------------------------------------
+
+def tipo_documento_json(t):
+    return {'id': t.id, 'nombre': t.nombre, 'departamento': A_CODIGO_PAUTA.get(t.departamento),
+            'obligatorio': t.obligatorio, 'vigencia_dias': t.vigencia_dias, 'base_legal': t.base_legal,
+            'requiere_aprobacion': t.requiere_aprobacion, 'activo': t.activo}
+
+
+def booleano(valor):
+    return valor is True or str(valor).strip().lower() in ('true', '1', 'on', 'si', 'sí')
+
+
+def aplicar_tipo_documento(tipo, datos):
+    if 'nombre' in datos:
+        tipo.nombre = ' '.join(str(datos.get('nombre') or '').split())
+    if not tipo.nombre:
+        error('Indica el nombre del tipo de documento')
+    if len(tipo.nombre) > 100:
+        error('El nombre puede tener hasta 100 caracteres')
+    if 'departamento' in datos:
+        departamento = datos.get('departamento') or ''
+        if departamento and departamento not in A_CODIGO_BACKEND:
+            error('Departamento no válido')
+        tipo.departamento = A_CODIGO_BACKEND.get(departamento, '')
+    if 'vigencia_dias' in datos:
+        valor = datos.get('vigencia_dias')
+        if valor in (None, ''):
+            tipo.vigencia_dias = None
+        else:
+            try:
+                tipo.vigencia_dias = int(valor)
+            except (TypeError, ValueError):
+                tipo.vigencia_dias = 0
+            if not 1 <= tipo.vigencia_dias <= 3650:
+                error('La vigencia debe estar entre 1 y 3650 días')
+    for campo in ('obligatorio', 'base_legal', 'requiere_aprobacion', 'activo'):
+        if campo in datos:
+            setattr(tipo, campo, booleano(datos[campo]))
+    if TipoDocumento.objects.filter(nombre__iexact=tipo.nombre).exclude(pk=tipo.pk).exists():
+        error('Ya existe un tipo de documento con ese nombre')
+    tipo.save()
+    return tipo
+
+
+def solo_santi(usuario):
+    if not puede(usuario, SUPER_ADMIN):
+        error('Solo Santi Consultores administra el catálogo de tipos de documento', 403)
+
+
+class TiposDocumentoView(APIView):
+    """El catálogo es común a todas las empresas: todos lo leen y solo el super administrador lo modifica."""
+    permission_classes = (IsAuthenticated,)
+
+    def get(self, request):
+        qs = TipoDocumento.objects.all()
+        if not (puede(request.user, SUPER_ADMIN) and request.query_params.get('todos')):
+            qs = qs.filter(activo=True)
+        return Response([tipo_documento_json(t) for t in qs])
+
+    def post(self, request):
+        solo_santi(request.user)
+        tipo = aplicar_tipo_documento(TipoDocumento(), request.data)
+        auditar(request, 'CREAR', 'tipo_documento', tipo.id, tipo.nombre)
+        return Response(tipo_documento_json(tipo), status=201)
+
+
+class TipoDocumentoDetalleView(APIView):
+    permission_classes = (IsAuthenticated,)
+
+    def patch(self, request, pk):
+        solo_santi(request.user)
+        tipo = TipoDocumento.objects.filter(pk=pk).first()
+        if tipo is None:
+            raise NotFound('Tipo de documento no encontrado')
+        estaba_activo = tipo.activo
+        aplicar_tipo_documento(tipo, request.data)
+        accion = 'DESACTIVAR' if estaba_activo and not tipo.activo else 'ACTIVAR' if tipo.activo and not estaba_activo \
+            else 'EDITAR'
+        auditar(request, accion, 'tipo_documento', tipo.id, tipo.nombre)
+        return Response(tipo_documento_json(tipo))
+
+
+def documentos_del_requisito(r):
+    """HR-07: documentos de la empresa con el tipo del requisito (por la FK, ya no por texto).
+
+    Un documento que viene de un registro de formato solo cuenta si el registro está APROBADO.
+    """
+    if r.tipo_id is None:
+        return Documento.objects.none()
+    return Documento.objects.filter(carpeta__departamento__empresa=r.empresa_id, tipo_documento_id=r.tipo_id).filter(
+        Q(registro__isnull=True) | Q(registro__estado=Registro.Estado.APROBADO))
+
+
 def requisito_json(r, hoy):
-    docs = Documento.objects.filter(carpeta__departamento__empresa=r.empresa, tipo__iexact=r.tipo_documento)
+    docs = documentos_del_requisito(r)
     vigente = max(docs, key=lambda d: d.fecha_vencimiento or date.max, default=None)
     estado = 'FALTA' if vigente is None else estado_documento(vigente, hoy, r.dias_aviso)
     return {'id': r.id, 'empresa_id': r.empresa_id, 'mandante': r.mandante, 'nombre': r.nombre,
-            'tipo_documento': r.tipo_documento, 'dias_aviso': r.dias_aviso, 'activo': r.activo, 'estado': estado,
+            'tipo_documento': r.tipo.nombre if r.tipo else r.tipo_documento, 'tipo_id': r.tipo_id, 'dias_aviso': r.dias_aviso, 'activo': r.activo, 'estado': estado,
             'documento_id': vigente.id if vigente else None,
             'fecha_vencimiento': vigente.fecha_vencimiento.isoformat() if vigente and vigente.fecha_vencimiento else None}
 
@@ -88,7 +186,7 @@ class RequisitosView(APIView):
     def get(self, request):
         negar_trabajador(request.user, 'Tu rol no puede ver los requisitos de la empresa')
         hoy = date.today()
-        qs = Requisito.objects.filter(empresa__in=empresas_visibles(request.user), activo=True)
+        qs = Requisito.objects.filter(empresa__in=empresas_visibles(request.user), activo=True).select_related('tipo')
         if request.query_params.get('empresa'):
             qs = qs.filter(empresa_id=request.query_params['empresa'])
         return Response([requisito_json(r, hoy) for r in qs])
@@ -98,9 +196,12 @@ class RequisitosView(APIView):
             error('Tu rol no puede definir requisitos', 403)
         d = request.data
         empresa = empresa_permitida(request.user, d.get('empresa_id'))
-        campos = {k: str(d.get(k, '')).strip() for k in ('mandante', 'nombre', 'tipo_documento')}
+        campos = {k: str(d.get(k, '')).strip() for k in ('mandante', 'nombre')}
         if not all(campos.values()):
-            error('Indica mandante, nombre y tipo de documento')
+            error('Indica mandante y nombre del requisito')
+        # HR-07: el tipo se elige del catálogo (ya no es texto libre).
+        tipo = tipo_del_catalogo(d.get('tipo_id'))
+        campos.update(tipo=tipo, tipo_documento=tipo.nombre)
         try:
             dias = int(d.get('dias_aviso', 30))
         except (TypeError, ValueError):
@@ -108,7 +209,9 @@ class RequisitosView(APIView):
         if not 1 <= dias <= 365:
             error('Los días de aviso deben estar entre 1 y 365')
         try:
-            r = Requisito.objects.create(empresa=empresa, dias_aviso=dias, **campos)
+            # Punto de guardado: si choca con la restricción única, la transacción sigue utilizable.
+            with transaction.atomic():
+                r = Requisito.objects.create(empresa=empresa, dias_aviso=dias, **campos)
         except IntegrityError:
             error('Ese mandante ya exige ese tipo de documento')
         auditar(request, 'CREAR', 'requisito', r.id, f'{r.mandante}: {r.nombre}', empresa)

@@ -3,17 +3,17 @@ import type {
   Campo, Carpeta, Documento, DocumentoInput, Empresa, EmpresaInput, EstadoFormato, EstadoRegistro, Formato, Registro,
   ObservacionInput, OpcionEmpresa, RegistroInput, Servicio, ServicioCambios, ServicioInput, Sesion, SupervisorFaena, Trabajador, TrabajadorCambios,
   TrabajadorInput, Usuario,
-  Alerta, EntradaBitacora, EventoCalendario, Requisito, RequisitoInput, TareaProgramada, TareaProgramadaInput,
+  Alerta, EntradaBitacora, EventoCalendario, Requisito, RequisitoInput, TareaProgramada, TareaProgramadaInput, TipoDocumento, TipoDocumentoInput,
 } from '../types'
 
 /** Datos editables de un formato (la configuración de campos va aparte, como versión). */
 export type FormatoDatos = Pick<
   Formato,
-  'codigo' | 'codigo_ref' | 'nombre' | 'departamento' | 'carpeta_id' | 'ola' | 'captura' | 'frecuencia' | 'hora_limite' | 'llena' | 'firma' | 'valida' | 'evidencia'
+  'codigo' | 'codigo_ref' | 'nombre' | 'departamento' | 'carpeta_id' | 'ola' | 'captura' | 'frecuencia' | 'hora_limite' | 'llena' | 'firma' | 'valida' | 'evidencia' | 'tipo_documento_id'
 >
 
 export const CAMPOS_DATOS_FORMATO = [
-  'codigo', 'codigo_ref', 'nombre', 'departamento', 'carpeta_id', 'ola', 'captura', 'frecuencia', 'hora_limite', 'llena', 'firma', 'valida', 'evidencia',
+  'codigo', 'codigo_ref', 'nombre', 'departamento', 'carpeta_id', 'ola', 'captura', 'frecuencia', 'hora_limite', 'llena', 'firma', 'valida', 'evidencia', 'tipo_documento_id',
 ] as const satisfies readonly (keyof FormatoDatos)[]
 
 /** Toma solo los datos editables de la ficha (nunca el estado ni las versiones). */
@@ -92,6 +92,11 @@ export interface ApiService {
   listarRegistros(usuario: Usuario): Promise<Registro[]>
   validarRegistro(id: number, estado: Exclude<EstadoRegistro, 'ENVIADO'>, motivo?: string): Promise<Registro>
 
+  // RF_07 CA1 (HR-07): catálogo global de tipos de documento. Todos lo leen; solo SUPER_ADMIN lo modifica.
+  /** Solo los activos; `todos` incluye los desactivados (solo SUPER_ADMIN). */
+  listarTiposDocumento(todos?: boolean): Promise<TipoDocumento[]>
+  crearTipoDocumento(datos: TipoDocumentoInput): Promise<TipoDocumento>
+  editarTipoDocumento(id: number, cambios: Partial<TipoDocumentoInput>): Promise<TipoDocumento>
   // RF_07: requisitos por mandante y alertas de vencimiento
   listarRequisitos(): Promise<Requisito[]>
   crearRequisito(datos: RequisitoInput): Promise<Requisito>

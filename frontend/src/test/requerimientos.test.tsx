@@ -260,7 +260,7 @@ describe('RF_06 · Carga de documentos (escaneo y carga masiva)', () => {
     await user.click(await screen.findByRole('button', { name: '⇪ Carga masiva' }))
     const form = screen.getByRole('form', { name: 'Carga masiva de documentos' })
     await user.selectOptions(within(form).getByLabelText('Carpeta de destino'), 'EPP')
-    await user.type(within(form).getByLabelText('Tipo de documento'), 'Registro')
+    await user.selectOptions(within(form).getByLabelText('Tipo de documento'), 'Capacitación')
     await user.upload(within(form).getByLabelText('Archivos'), [
       new File([new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d])], 'epp-1.pdf', { type: 'application/pdf' }),
       new File([new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d])], 'epp-2.pdf', { type: 'application/pdf' }),
@@ -279,7 +279,7 @@ describe('RF_06 · Carga de documentos (escaneo y carga masiva)', () => {
     await user.click(await screen.findByRole('button', { name: '⇪ Carga masiva' }))
     const form = screen.getByRole('form', { name: 'Carga masiva de documentos' })
     await user.selectOptions(within(form).getByLabelText('Carpeta de destino'), 'EPP')
-    await user.type(within(form).getByLabelText('Tipo de documento'), 'Registro')
+    await user.selectOptions(within(form).getByLabelText('Tipo de documento'), 'Capacitación')
     await user.upload(within(form).getByLabelText('Archivos'), new File([new Uint8Array([0x25, 0x50, 0x44, 0x46])], 'Acta EPP.pdf', { type: 'application/pdf' }))
     await user.click(within(form).getByRole('button', { name: 'Subir archivos' }))
     expect(await screen.findByRole('link', { name: 'Descargar Acta EPP' })).toHaveAttribute('download', 'Acta EPP.pdf')

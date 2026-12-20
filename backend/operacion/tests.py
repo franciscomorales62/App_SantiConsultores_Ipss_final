@@ -8,7 +8,7 @@ from django.core.management import call_command
 from django.test import override_settings
 from rest_framework.test import APITestCase
 
-from usuarios.models import Documento, Empresa, VinculoEmpresa
+from usuarios.models import Documento, Empresa, TipoDocumento, VinculoEmpresa
 
 from .models import AsignacionServicio, Bitacora, Formato, Registro, Servicio, TrabajadorNomina
 from .reglas import error_firma, errores_configuracion, validar_registro
@@ -348,11 +348,16 @@ class CarpetasTests(Base):
 
 
 class DocumentosTests(Base):
+    def tipo(self, nombre, **extra):
+        """Id de un tipo del catálogo (HR-07)."""
+        return (TipoDocumento.objects.filter(nombre__iexact=nombre).first()
+                or TipoDocumento.objects.create(nombre=nombre, **extra)).pk
+
     def test_carga_masiva_guarda_validos_y_rechaza_con_motivo(self):
         carpeta = self.carpeta()
         self.como('Prevencionista')
         r = self.client.post('/api/documentos/carga-masiva/', {
-            'empresa_id': self.empresa.pk, 'carpeta_id': carpeta['id'], 'tipo': 'Certificado', 'fecha_vencimiento': '2027-01-31',
+            'empresa_id': self.empresa.pk, 'carpeta_id': carpeta['id'], 'tipo_id': self.tipo('Certificado'), 'fecha_vencimiento': '2027-01-31',
             'archivos': [{'nombre': 'a.pdf', 'contenido': PDF}, {'nombre': 'b.png', 'contenido': PNG},
                          {'nombre': 'falso.pdf', 'contenido': PNG}, {'nombre': 'x.exe', 'contenido': PDF}],
         }, format='json')
@@ -368,7 +373,7 @@ class DocumentosTests(Base):
         carpeta = self.carpeta()
         self.como('Administrador del cliente')
         r = self.client.post('/api/documentos/carga-masiva/', {
-            'empresa_id': self.empresa.pk, 'carpeta_id': carpeta['id'], 'tipo': 'Contrato',
+            'empresa_id': self.empresa.pk, 'carpeta_id': carpeta['id'], 'tipo_id': self.tipo('Contrato'),
             'archivos': [SimpleUploadedFile('c.pdf', base64.b64decode(PDF.split(',')[1])),
                          SimpleUploadedFile('vacio.pdf', b'')],
         }, format='multipart')
@@ -378,7 +383,7 @@ class DocumentosTests(Base):
 
     def test_limites_y_permisos_de_carga(self):
         carpeta = self.carpeta()
-        datos = {'empresa_id': self.empresa.pk, 'carpeta_id': carpeta['id'], 'tipo': 'R', 'archivos': []}
+        datos = {'empresa_id': self.empresa.pk, 'carpeta_id': carpeta['id'], 'tipo_id': self.tipo('R'), 'archivos': []}
         self.como('Administrador del cliente')
         self.assertEqual(self.client.post('/api/documentos/carga-masiva/', datos, format='json').status_code, 400)
         datos['archivos'] = [{'nombre': f'{i}.pdf', 'contenido': PDF} for i in range(51)]

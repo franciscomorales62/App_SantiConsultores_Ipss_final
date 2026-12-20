@@ -278,7 +278,8 @@ describe('mockApi · RF_06 carga masiva', () => {
     const api = crearMockApi(0)
     const admin = (await api.login('admin@andinos.cl', CLAVE_DEMO, '76.543.210-3')).usuario
     const carpeta = (await api.listarCarpetas(1))[0]
-    const r = await api.cargarDocumentosMasivo(admin, { empresa_id: 1, carpeta_id: carpeta.id, tipo: 'Certificado', fecha_vencimiento: '2027-01-31' }, [
+    const certificado = (await api.listarTiposDocumento()).find((t) => t.nombre === 'Certificado')!
+    const r = await api.cargarDocumentosMasivo(admin, { empresa_id: 1, carpeta_id: carpeta.id, tipo_id: certificado.id, fecha_vencimiento: '2027-01-31' }, [
       { nombre: 'a.pdf', tipo_mime: 'application/pdf', tamano: 1000, contenido: PDF },
       { nombre: 'b.png', tipo_mime: 'image/png', tamano: 2000, contenido: PNG },
       { nombre: 'falso.pdf', tipo_mime: 'application/pdf', tamano: 1000, contenido: PNG },
@@ -287,7 +288,7 @@ describe('mockApi · RF_06 carga masiva', () => {
     ])
     expect(r.recibidos).toBe(5)
     expect(r.guardados.map((d) => d.nombre_original)).toEqual(['a.pdf', 'b.png'])
-    expect(r.guardados[0]).toMatchObject({ carpeta: carpeta.nombre, tipo: 'Certificado', fecha_vencimiento: '2027-01-31' })
+    expect(r.guardados[0]).toMatchObject({ carpeta: carpeta.nombre, tipo: 'Certificado', tipo_documento_id: certificado.id, fecha_vencimiento: '2027-01-31' })
     expect(r.rechazados.map((x) => x.archivo)).toEqual(['falso.pdf', 'virus.exe', 'grande.pdf'])
     expect(r.rechazados[2].motivo).toContain('10 MB')
   })
@@ -295,7 +296,7 @@ describe('mockApi · RF_06 carga masiva', () => {
   it('rechaza lotes vacíos, de más de 50 archivos o sin ningún archivo válido, y roles sin permiso', async () => {
     const api = crearMockApi(0)
     const admin = (await api.login('admin@andinos.cl', CLAVE_DEMO, '76.543.210-3')).usuario
-    const datos = { empresa_id: 1, carpeta_id: (await api.listarCarpetas(1))[0].id, tipo: 'Registro', fecha_vencimiento: null }
+    const datos = { empresa_id: 1, carpeta_id: (await api.listarCarpetas(1))[0].id, tipo_id: 5, fecha_vencimiento: null }
     const uno = { nombre: 'a.pdf', tipo_mime: 'application/pdf', tamano: 10, contenido: PDF }
     await expect(api.cargarDocumentosMasivo(admin, datos, [])).rejects.toThrow('al menos un archivo')
     await expect(api.cargarDocumentosMasivo(admin, datos, Array(51).fill(uno))).rejects.toThrow('50')

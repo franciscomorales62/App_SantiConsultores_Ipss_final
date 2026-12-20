@@ -2,7 +2,7 @@ import type { ApiService } from '../types'
 import { ApiError, datosDeFormato } from '../types'
 import type {
   Alerta, Campo, Carpeta, Documento, Empresa, EmpresaInput, EntradaBitacora, EventoCalendario, Formato, Registro, Requisito, Servicio, ServicioInput,
-  SupervisorFaena, TareaProgramada, Trabajador, TrabajadorCambios, Usuario, UsuarioInput, ValorCampo,
+  SupervisorFaena, TareaProgramada, TipoDocumento, Trabajador, TrabajadorCambios, Usuario, UsuarioInput, ValorCampo,
 } from '../../types'
 import {
   puedeAccederEmpresa, puedeCargarDocumentos, puedeGestionarCarpetas, puedeGestionarUsuarios, puedeObservar, rolesAsignables,
@@ -12,7 +12,8 @@ import { formatearRut, limpiarRut, validarRut } from '../../utils/rut'
 import { agregarVersion, PATRON_CODIGO, validarConfiguracion, versionActual } from '../../utils/constructor'
 import { validarRegistro as validarValores } from '../../utils/validacion'
 import {
-  CLAVE_DEMO, CLAVE_INICIAL, documentosIniciales, empresasIniciales, serviciosIniciales, trabajadoresIniciales, usuariosIniciales,
+  CLAVE_DEMO, CLAVE_INICIAL, documentosIniciales, empresasIniciales, serviciosIniciales, tiposDocumentoIniciales, trabajadoresIniciales,
+  usuariosIniciales,
 } from './data'
 import { carpetasIniciales, formatosIniciales } from './formatos'
 
@@ -125,7 +126,25 @@ export function crearMockApi(retardoMs = 250): MockApi {
   let carpetas: Carpeta[] = carpetasIniciales.map((c) => ({ ...c, empresa_id: null }))
   /** Intentos fallidos de inicio de sesión por usuario (RF_01: bloqueo de 15 min tras 5 fallos). */
   const intentos = new Map<number, { fallidos: number; bloqueadoHasta: number }>()
-  const documentos: Documento[] = documentosIniciales()
+  // RF_07 CA1 (HR-07): catálogo global de tipos; cada documento de la demo se liga a su tipo.
+  let tiposDocumento: TipoDocumento[] = tiposDocumentoIniciales()
+  const tipoPorNombre = (nombre?: string) => tiposDocumento.find((t) => t.nombre.toLowerCase() === (nombre ?? '').trim().toLowerCase())
+  const documentos: Documento[] = documentosIniciales().map((d) => ({ ...d, tipo_documento_id: tipoPorNombre(d.tipo)?.id ?? null }))
+  /** Documento de cada registro: un registro de formato solo cumple un requisito si está APROBADO (HR-07). */
+  const registroDeDocumento = new Map<number, number>()
+  /** Tipo activo del catálogo; `actual` se acepta aunque esté desactivado (ya estaba asignado). */
+  function tipoDelCatalogo(id: number | null | undefined, obligatorio: boolean, actual?: number | null): TipoDocumento | undefined {
+    if (!id) {
+      if (obligatorio) throw new ApiError('Elige el tipo de documento del catálogo', 400)
+      return undefined
+    }
+    const t = tiposDocumento.find((x) => x.id === id)
+    if (!t || (!t.activo && id !== actual)) throw new ApiError('El tipo de documento no existe o está desactivado', 400)
+    return t
+  }
+  /** Sin fecha de vencimiento, el documento vence en su fecha + la vigencia del tipo. */
+  const vencimiento = (tipo: TipoDocumento | undefined, fecha: string, vence: string | null) =>
+    vence ?? (tipo?.vigencia_dias ? sumarDias(fecha, tipo.vigencia_dias) : null)
   let formatos: Formato[] = formatosIniciales()
   let registros: Registro[] = []
   /** RF_08 CA4 (HR-04): trabajadores de la nómina que participan en cada registro, por id del documento del registro. */
@@ -152,9 +171,12 @@ export function crearMockApi(retardoMs = 250): MockApi {
   const requisitos: Omit<Requisito, 'estado' | 'documento_id' | 'fecha_vencimiento'>[] = [
     ['Certificado F30 de antecedentes laborales', 'F30'], ['Póliza de seguro de accidentes (Ley 16.744)', 'Seguro'],
     ['Reglamento interno de orden, higiene y seguridad', 'RIOHS'],
-  ].map(([nombre, tipo], i) => ({ id: i + 1, empresa_id: 1, mandante: 'Minera Andina Demo', nombre, tipo_documento: tipo, dias_aviso: 30, activo: true }))
+  ].map(([nombre, tipo], i) => ({ id: i + 1, empresa_id: 1, mandante: 'Minera Andina Demo', nombre, tipo_documento: tipo,
+    tipo_id: tipoPorNombre(tipo)?.id ?? null, dias_aviso: 30, activo: true }))
   function conEstado(r: Omit<Requisito, 'estado' | 'documento_id' | 'fecha_vencimiento'>): Requisito {
-    const docs = documentos.filter((d) => d.empresa_id === r.empresa_id && (d.tipo ?? '').toLowerCase() === r.tipo_documento.toLowerCase())
+    // HR-07: el cruce usa el tipo del catálogo, no el texto; un registro de formato cuenta solo si está APROBADO.
+    const aprobado = (d: Documento) => d.origen !== 'FORMATO' || registros.find((x) => x.id === registroDeDocumento.get(d.id))?.estado === 'APROBADO'
+    const docs = documentos.filter((d) => d.empresa_id === r.empresa_id && r.tipo_id !== null && d.tipo_documento_id === r.tipo_id && aprobado(d))
     const d = docs.sort((a, b) => (b.fecha_vencimiento ?? '9999').localeCompare(a.fecha_vencimiento ?? '9999'))[0]
     const hoy = hoyIso()
     const estado = !d ? 'FALTA' : !d.fecha_vencimiento ? 'VIGENTE' : d.fecha_vencimiento < hoy ? 'VENCIDO'
@@ -178,6 +200,16 @@ export function crearMockApi(retardoMs = 250): MockApi {
   // Los formatos son comunes a todas las empresas: solo Santi Consultores los modifica (igual que el backend).
   const soloSanti = () => {
     if (usuarioActual().rol !== 'SUPER_ADMIN') throw new ApiError('Solo Santi Consultores modifica los formatos, que son comunes a todas las empresas', 403)
+  }
+  /** RF_07 CA1 (HR-07): solo el super administrador modifica el catálogo; mismas validaciones que el backend. */
+  function validarTipo(t: TipoDocumento): TipoDocumento {
+    if (usuarioActual().rol !== 'SUPER_ADMIN') throw new ApiError('Solo Santi Consultores administra el catálogo de tipos de documento', 403)
+    const nombre = t.nombre.trim().replace(/\s+/g, ' ')
+    if (!nombre) throw new ApiError('Indica el nombre del tipo de documento', 400)
+    if (nombre.length > 100) throw new ApiError('El nombre puede tener hasta 100 caracteres', 400)
+    if (t.vigencia_dias !== null && !(t.vigencia_dias >= 1 && t.vigencia_dias <= 3650)) throw new ApiError('La vigencia debe estar entre 1 y 3650 días', 400)
+    if (tiposDocumento.some((x) => x.id !== t.id && x.nombre.toLowerCase() === nombre.toLowerCase())) throw new ApiError('Ya existe un tipo de documento con ese nombre', 400)
+    return { ...t, nombre }
   }
   // RF_02: el trabajador ve solo lo suyo; no recibe datos de toda la empresa (igual que el backend).
   const negarTrabajador = (u: Usuario, mensaje: string) => {
@@ -532,9 +564,14 @@ export function crearMockApi(retardoMs = 250): MockApi {
       if (!datos.nombre.trim()) throw new ApiError('Indica el nombre del documento', 400)
       if (!datos.carpeta) throw new ApiError('Elige la carpeta de destino', 400)
       if (!datos.archivos.length) throw new ApiError('Adjunta el documento escaneado', 400)
+      const tipo = tipoDelCatalogo(datos.tipo_id, false)
+      const hoy = hoyIso()
+      const { tipo_id: _tipo, ...resto } = datos
       const doc: Documento = {
-        ...datos, id: Math.max(0, ...documentos.map((d) => d.id)) + 1, nombre: datos.nombre.trim(),
-        fecha_carga: new Date().toISOString().slice(0, 10), origen: 'ESCANEO', observaciones: [],
+        ...resto, id: Math.max(0, ...documentos.map((d) => d.id)) + 1, nombre: datos.nombre.trim(),
+        tipo: tipo?.nombre ?? 'Escaneo', tipo_documento_id: tipo?.id ?? null,
+        fecha_vencimiento: vencimiento(tipo, hoy, datos.fecha_vencimiento),
+        fecha_carga: hoy, origen: 'ESCANEO', observaciones: [],
       }
       documentos.push(doc)
       return esperar(doc)
@@ -546,7 +583,8 @@ export function crearMockApi(retardoMs = 250): MockApi {
       if (archivos.length > MAX_ARCHIVOS_LOTE) throw new ApiError(`Máximo ${MAX_ARCHIVOS_LOTE} archivos por carga`, 400)
       const carpeta = carpetas.find((c) => c.id === datos.carpeta_id && (c.empresa_id === null || c.empresa_id === datos.empresa_id))
       if (!carpeta) throw new ApiError('Elige la carpeta de destino', 400)
-      if (!datos.tipo.trim()) throw new ApiError('Indica el tipo de documento', 400)
+      const tipo = tipoDelCatalogo(datos.tipo_id, true)!
+      const hoy = hoyIso()
       const guardados: Documento[] = []
       const rechazados: { archivo: string; motivo: string }[] = []
       for (const a of archivos) {
@@ -555,8 +593,8 @@ export function crearMockApi(retardoMs = 250): MockApi {
         const doc: Documento = {
           id: Math.max(0, ...documentos.map((d) => d.id)) + 1, empresa_id: datos.empresa_id,
           nombre: a.nombre.replace(/\.[^.]+$/, ''), nombre_original: a.nombre, tamano_bytes: a.tamano,
-          departamento: carpeta.departamento, carpeta: carpeta.nombre, trabajador: '—', tipo: datos.tipo.trim(),
-          fecha_carga: new Date().toISOString().slice(0, 10), fecha_vencimiento: datos.fecha_vencimiento,
+          departamento: carpeta.departamento, carpeta: carpeta.nombre, trabajador: '—', tipo: tipo.nombre, tipo_documento_id: tipo.id,
+          fecha_carga: hoy, fecha_vencimiento: vencimiento(tipo, hoy, datos.fecha_vencimiento),
           obligatorio: true, origen: 'CARGA', archivos: [a.contenido], observaciones: [],
         }
         documentos.push(doc)
@@ -594,6 +632,7 @@ export function crearMockApi(retardoMs = 250): MockApi {
     async crearFormato(datos) {
       soloSanti()
       validarCodigo(datos.codigo)
+      tipoDelCatalogo(datos.tipo_documento_id, false)
       const nuevo: Formato = {
         ...datosDeFormato(datos), id: Math.max(0, ...formatos.map((f) => f.id)) + 1, estado: 'SIN_CONFIGURAR', versiones: [],
       }
@@ -605,6 +644,7 @@ export function crearMockApi(retardoMs = 250): MockApi {
       soloSanti()
       const f = buscarFormato(id)
       validarCodigo(datos.codigo, id)
+      tipoDelCatalogo(datos.tipo_documento_id, false, f.tipo_documento_id)
       return reemplazar({ ...f, ...datosDeFormato(datos) })
     },
 
@@ -653,10 +693,13 @@ export function crearMockApi(retardoMs = 250): MockApi {
       const carpeta = carpetas.find((c) => c.id === f.carpeta_id)
       const idDocumento = documentos.length + 100
       participantes.set(idDocumento, [...new Set(trabajadoresDelRegistro(version.campos, datos.valores).map(Number))])
+      registroDeDocumento.set(idDocumento, registro.id)
+      const tipo = tiposDocumento.find((t) => t.id === f.tipo_documento_id)
       documentos.push({
         id: idDocumento, empresa_id: datos.empresa_id, nombre: `${f.codigo} · ${f.nombre}`,
         departamento: f.departamento, carpeta: carpeta?.nombre ?? 'Sin carpeta', trabajador: datos.automaticos.usuario,
-        fecha_carga: datos.automaticos.fecha, fecha_vencimiento: null, obligatorio: true, origen: 'FORMATO',
+        fecha_carga: datos.automaticos.fecha, fecha_vencimiento: vencimiento(tipo, datos.automaticos.fecha, null), obligatorio: true,
+        origen: 'FORMATO', tipo: tipo?.nombre ?? 'Registro', tipo_documento_id: tipo?.id ?? null,
       })
       return esperar(registro)
     },
@@ -678,6 +721,26 @@ export function crearMockApi(retardoMs = 250): MockApi {
       return esperar(actualizado)
     },
 
+    // RF_07 CA1 (HR-07): catálogo global de tipos de documento
+    async listarTiposDocumento(todos) {
+      const u = usuarioActual()
+      return esperar(tiposDocumento.filter((t) => t.activo || (todos && u.rol === 'SUPER_ADMIN')))
+    },
+    async crearTipoDocumento(datos) {
+      const t = validarTipo({ ...datos, id: Math.max(0, ...tiposDocumento.map((x) => x.id)) + 1 })
+      tiposDocumento = [...tiposDocumento, t]
+      auditar('CREAR', 'tipo_documento', t.nombre, null)
+      return esperar(t)
+    },
+    async editarTipoDocumento(id, cambios) {
+      const antes = tiposDocumento.find((x) => x.id === id)
+      if (!antes) throw new ApiError('Tipo de documento no encontrado', 404)
+      const t = validarTipo({ ...antes, ...cambios })
+      tiposDocumento = tiposDocumento.map((x) => (x.id === id ? t : x))
+      auditar(antes.activo && !t.activo ? 'DESACTIVAR' : !antes.activo && t.activo ? 'ACTIVAR' : 'EDITAR', 'tipo_documento', t.nombre, null)
+      return esperar(t)
+    },
+
     // RF_07: requisitos por mandante y alertas
     async listarRequisitos() {
       const u = usuarioActual()
@@ -688,9 +751,14 @@ export function crearMockApi(retardoMs = 250): MockApi {
       const u = usuarioActual()
       if (u.rol !== 'SUPER_ADMIN' && u.rol !== 'ADMIN_CLIENTE') throw new ApiError('Tu rol no puede definir requisitos', 403)
       if (!puedeAccederEmpresa(u, datos.empresa_id)) throw new ApiError('No tienes acceso a esa empresa', 403)
-      if (!datos.mandante.trim() || !datos.nombre.trim() || !datos.tipo_documento.trim()) throw new ApiError('Indica mandante, nombre y tipo de documento', 400)
+      if (!datos.mandante.trim() || !datos.nombre.trim()) throw new ApiError('Indica mandante y nombre del requisito', 400)
+      const tipo = tipoDelCatalogo(datos.tipo_id, true)!
       if (!(datos.dias_aviso >= 1 && datos.dias_aviso <= 365)) throw new ApiError('Los días de aviso deben estar entre 1 y 365', 400)
-      const r = { ...datos, id: Math.max(0, ...requisitos.map((x) => x.id)) + 1, activo: true }
+      if (requisitos.some((x) => x.activo && x.empresa_id === datos.empresa_id && x.mandante === datos.mandante.trim() && x.tipo_id === tipo.id)) {
+        throw new ApiError('Ese mandante ya exige ese tipo de documento', 400)
+      }
+      const r = { ...datos, mandante: datos.mandante.trim(), nombre: datos.nombre.trim(), tipo_documento: tipo.nombre,
+        id: Math.max(0, ...requisitos.map((x) => x.id)) + 1, activo: true }
       requisitos.push(r)
       auditar('CREAR', 'requisito', r.nombre, r.empresa_id)
       return esperar(conEstado(r))

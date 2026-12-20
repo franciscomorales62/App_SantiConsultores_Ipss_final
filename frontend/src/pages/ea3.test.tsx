@@ -16,7 +16,7 @@ describe('RF_07 requisitos y alertas', () => {
     expect(await within(form).findByRole('alert')).toHaveTextContent('Indica mandante')
     await user.type(within(form).getByLabelText('Mandante'), 'Codelco Demo')
     await user.type(within(form).getByLabelText('Requisito'), 'Curso de altura')
-    await user.type(within(form).getByLabelText('Tipo de documento'), 'Altura')
+    await user.selectOptions(within(form).getByLabelText('Tipo de documento'), 'RIOHS')
     await user.click(within(form).getByRole('button', { name: 'Guardar requisito' }))
     expect((await screen.findAllByText('Curso de altura')).length).toBe(2)
     expect(screen.getAllByText('Falta documento').length).toBeGreaterThan(0)

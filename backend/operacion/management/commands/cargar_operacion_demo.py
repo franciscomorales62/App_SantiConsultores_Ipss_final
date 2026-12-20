@@ -55,6 +55,13 @@ class Command(BaseCommand):
         # RF_07 y RF_13: requisitos por mandante y calendario de la primera faena de cada empresa.
         from datetime import date, timedelta
         from operacion.models import Requisito, TareaProgramada
+        from usuarios.models import TipoDocumento
+        # RF_07 CA1 (HR-07): tipos de la base legal común en el catálogo global.
+        catalogo = {}
+        for tipo, departamento in (('F30', 'ADMINISTRACION'), ('F30-1', 'ADMINISTRACION'), ('Seguro', 'ADMINISTRACION'),
+                                   ('RIOHS', 'PREVENCION')):
+            catalogo[tipo] = TipoDocumento.objects.filter(nombre__iexact=tipo).first() or TipoDocumento.objects.create(
+                nombre=tipo, departamento=departamento, base_legal=True)
         for empresa in empresas:
             s = Servicio.objects.filter(empresa=empresa).first()
             mandante = (s.mandante if s and s.mandante else 'Mandante Demo')
@@ -62,8 +69,9 @@ class Command(BaseCommand):
                                  ('Certificado F30-1 de cumplimiento laboral', 'F30-1'),
                                  ('Póliza de seguro de accidentes (Ley 16.744)', 'Seguro'),
                                  ('Reglamento interno de orden, higiene y seguridad', 'RIOHS')):
-                Requisito.objects.get_or_create(empresa=empresa, mandante=mandante, tipo_documento=tipo,
-                                                defaults={'nombre': nombre, 'dias_aviso': 30})
+                Requisito.objects.get_or_create(empresa=empresa, mandante=mandante, tipo=catalogo[tipo], activo=True,
+                                                defaults={'nombre': nombre, 'dias_aviso': 30,
+                                                          'tipo_documento': catalogo[tipo].nombre})
             if s is None:
                 continue
             lunes = date.today() - timedelta(days=date.today().weekday())

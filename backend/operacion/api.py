@@ -6,7 +6,7 @@ Reutiliza la validación de archivos y el guardado privado de documentos de la a
 """
 import base64
 import binascii
-from datetime import date
+from datetime import date, timedelta
 
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.db import IntegrityError, transaction
@@ -22,7 +22,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from usuarios.estructura_documental import DocumentoCargaSerializer, descargar_documento, guardar_documento
-from usuarios.models import Carpeta, Departamento, Documento, Empresa
+from usuarios.models import Carpeta, Departamento, Documento, Empresa, TipoDocumento
 from usuarios.vinculos_empresa import normalizar_rut
 from usuarios.permisos_empresa import (
     GERENTE, PREVENCIONISTA, REVISOR, SUPER_ADMIN, SUPERVISOR, TRABAJADOR,
@@ -544,7 +544,7 @@ def documento_json(d):
         'carpeta': d.carpeta.nombre, 'trabajador': d.trabajador or '—',
         'fecha_carga': timezone.localdate(d.fecha_carga).isoformat() if d.fecha_carga else None,
         'fecha_vencimiento': d.fecha_vencimiento.isoformat() if d.fecha_vencimiento else None,
-        'obligatorio': d.obligatorio, 'origen': d.origen, 'tipo': d.tipo,
+        'obligatorio': d.obligatorio, 'origen': d.origen, 'tipo': d.tipo, 'tipo_documento_id': d.tipo_documento_id,
         'nombre_original': d.nombre_original or None, 'tamano_bytes': d.tamano_bytes,
         'archivos': [f'/api/documentos/{d.id}/descargar/'] if d.archivo else [],
         'observaciones': [observacion_json(o) for o in d.observaciones.all()],
@@ -605,6 +605,29 @@ def guardar_archivo(usuario, carpeta, nombre, tipo, archivo, **extra):
     return documento
 
 
+def tipo_del_catalogo(valor, obligatorio=True, actual=None):
+    """RF_07 CA1 (HR-07): tipo activo del catálogo. `actual` se acepta aunque esté desactivado (ya estaba asignado)."""
+    if valor in (None, '', 0, '0'):
+        if obligatorio:
+            error('Elige el tipo de documento del catálogo')
+        return None
+    try:
+        pk = int(valor)
+    except (TypeError, ValueError):
+        error('Tipo de documento no válido')
+    tipo = TipoDocumento.objects.filter(pk=pk).first()
+    if tipo is None or (not tipo.activo and pk != actual):
+        error('El tipo de documento no existe o está desactivado')
+    return tipo
+
+
+def vencimiento(tipo, fecha_documento, vence):
+    """RF_07 (HR-07): sin fecha de vencimiento, el documento vence fecha_documento + vigencia del tipo."""
+    if vence is None and tipo is not None and tipo.vigencia_dias:
+        return fecha_documento + timedelta(days=tipo.vigencia_dias)
+    return vence
+
+
 def fecha_o_nada(valor):
     if not valor:
         return None
@@ -638,12 +661,14 @@ class DocumentosView(APIView):
         if not archivos:
             error('Adjunta el documento escaneado')
         carpeta = carpeta_de_empresa(empresa, d.get('departamento'), d['carpeta'])
+        tipo = tipo_del_catalogo(d.get('tipo_id'), obligatorio=False)
         extension = '.pdf' if 'application/pdf' in archivos[0][:40] else '.png' if 'image/png' in archivos[0][:40] else '.jpg'
         try:
             documento = guardar_archivo(
-                request.user, carpeta, nombre, 'Escaneo', archivo_desde_data_url(nombre + extension, archivos[0]),
-                trabajador=str(d.get('trabajador') or ''), fecha_vencimiento=fecha_o_nada(d.get('fecha_vencimiento')),
-                obligatorio=bool(d.get('obligatorio', True)), origen=Documento.Origen.ESCANEO)
+                request.user, carpeta, nombre, tipo.nombre if tipo else 'Escaneo',
+                archivo_desde_data_url(nombre + extension, archivos[0]), trabajador=str(d.get('trabajador') or ''),
+                fecha_vencimiento=vencimiento(tipo, date.today(), fecha_o_nada(d.get('fecha_vencimiento'))),
+                obligatorio=bool(d.get('obligatorio', True)), origen=Documento.Origen.ESCANEO, tipo_documento=tipo)
         except ValueError as e:
             error(str(e))
         _auditar(request, 'ESCANEAR', 'documento', documento.id, documento.nombre, empresa)
@@ -672,17 +697,15 @@ class CargaMasivaView(APIView):
         carpeta = Carpeta.objects.filter(pk=d.get('carpeta_id'), departamento__empresa=empresa).first()
         if carpeta is None:
             error('Elige la carpeta de destino')
-        tipo = str(d.get('tipo', '')).strip()
-        if not tipo:
-            error('Indica el tipo de documento')
-        vence = fecha_o_nada(d.get('fecha_vencimiento'))
+        tipo = tipo_del_catalogo(d.get('tipo_id'))
+        vence = vencimiento(tipo, date.today(), fecha_o_nada(d.get('fecha_vencimiento')))
         guardados, rechazados = [], []
         for a in archivos:
             nombre = str(a.get('nombre', 'archivo'))
             try:
                 archivo = a.get('archivo') or archivo_desde_data_url(nombre, a.get('contenido'))
-                doc = guardar_archivo(request.user, carpeta, nombre.rsplit('.', 1)[0], tipo, archivo,
-                                      fecha_vencimiento=vence, origen=Documento.Origen.CARGA)
+                doc = guardar_archivo(request.user, carpeta, nombre.rsplit('.', 1)[0], tipo.nombre, archivo,
+                                      fecha_vencimiento=vence, origen=Documento.Origen.CARGA, tipo_documento=tipo)
                 guardados.append(documento_json(doc))
             except (ValueError, ValidationError) as e:
                 rechazados.append({'archivo': nombre, 'motivo': motivo_de(getattr(e, 'detail', str(e)))})
@@ -789,7 +812,7 @@ def formato_json(f):
         'id': f.id, 'codigo': f.codigo, 'codigo_ref': f.codigo_ref or None, 'nombre': f.nombre,
         'departamento': f.departamento, 'carpeta_id': f.carpeta_id, 'ola': f.ola, 'captura': f.captura,
         'frecuencia': f.frecuencia, 'hora_limite': f.hora_limite, 'llena': f.llena, 'firma': f.firma,
-        'valida': f.valida, 'evidencia': f.evidencia, 'estado': f.estado,
+        'valida': f.valida, 'evidencia': f.evidencia, 'estado': f.estado, 'tipo_documento_id': f.tipo_documento_id,
         'versiones': [{'version': v.version, 'fecha': v.fecha.isoformat(), 'autor': v.autor, 'campos': v.campos}
                       for v in f.versiones.all()],
     }
@@ -800,6 +823,10 @@ def aplicar_ficha(formato, datos):
     for campo in CAMPOS_FICHA:
         if campo in datos:
             setattr(formato, 'carpeta_id' if campo == 'carpeta_id' else campo, datos[campo])
+    if 'tipo_documento_id' in datos:
+        # RF_07 (HR-07, H-21): un registro aprobado de este formato cumple los requisitos de ese tipo.
+        formato.tipo_documento = tipo_del_catalogo(datos['tipo_documento_id'], obligatorio=False,
+                                                   actual=formato.tipo_documento_id)
     formato.codigo = str(formato.codigo).strip().upper()
     if not PATRON_CODIGO.match(formato.codigo):
         error('El código debe seguir el patrón SC-[ÁREA]-[TIPO]-[N°], por ejemplo SC-PRP-CHA-01')
@@ -958,8 +985,11 @@ class RegistrosView(APIView):
                             'fecha_servidor': ahora.isoformat()})
         with transaction.atomic():
             carpeta = carpeta_de_empresa(empresa, formato.departamento, formato.carpeta.nombre)
+            tipo = formato.tipo_documento
             documento = Documento.objects.create(
-                carpeta=carpeta, nombre=f'{formato.codigo} · {formato.nombre}'[:180], tipo='Registro',
+                carpeta=carpeta, nombre=f'{formato.codigo} · {formato.nombre}'[:180],
+                tipo=tipo.nombre if tipo else 'Registro', tipo_documento=tipo,
+                fecha_vencimiento=vencimiento(tipo, ahora.date(), None),
                 fecha_documento=ahora.date(), fecha_carga=ahora, cargado_por=usuario, trabajador=nombre_de(usuario),
                 origen=Documento.Origen.FORMATO, obligatorio=True)
             registro = Registro.objects.create(formato=formato, version=version.version, empresa=empresa,

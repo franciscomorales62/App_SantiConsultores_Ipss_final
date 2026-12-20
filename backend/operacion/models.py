@@ -6,7 +6,7 @@ La configuración de campos de cada versión y los valores de cada registro se g
 from django.conf import settings
 from django.db import models
 
-from usuarios.models import Documento, Empresa
+from usuarios.models import Documento, Empresa, TipoDocumento
 
 DEPARTAMENTOS = (('PRP', 'Prevención de Riesgos'), ('RRHH', 'RRHH y Relaciones Laborales'),
                  ('OPE', 'Operaciones'), ('ADM', 'Administración General'))
@@ -90,6 +90,9 @@ class Formato(models.Model):
     valida = models.CharField(max_length=120, blank=True, default='')
     evidencia = models.CharField(max_length=180, blank=True, default='')
     estado = models.CharField(max_length=15, choices=Estado.choices, default=Estado.SIN_CONFIGURAR)
+    # RF_07 (HR-07, H-21): tipo de documento que cumple un registro aprobado de este formato.
+    tipo_documento = models.ForeignKey(TipoDocumento, on_delete=models.PROTECT, null=True, blank=True,
+                                       related_name='formatos')
 
     class Meta:
         ordering = ('id',)
@@ -155,13 +158,17 @@ class Requisito(models.Model):
     empresa = models.ForeignKey(Empresa, on_delete=models.PROTECT, related_name='requisitos')
     mandante = models.CharField(max_length=180)
     nombre = models.CharField(max_length=180)
+    # Etiqueta: el nombre del tipo al crearse. El cruce con los documentos usa `tipo` (HR-07).
     tipo_documento = models.CharField(max_length=100)
+    tipo = models.ForeignKey(TipoDocumento, on_delete=models.PROTECT, null=True, related_name='requisitos')
     dias_aviso = models.PositiveSmallIntegerField(default=30)
     activo = models.BooleanField(default=True)
 
     class Meta:
         ordering = ('mandante', 'nombre', 'id')
-        constraints = [models.UniqueConstraint(fields=('empresa', 'mandante', 'tipo_documento'), name='requisito_unico')]
+        # Un mandante exige cada tipo una vez; un requisito desactivado no impide volver a crearlo.
+        constraints = [models.UniqueConstraint(fields=('empresa', 'mandante', 'tipo'), condition=models.Q(activo=True),
+                                               name='requisito_unico_por_tipo')]
 
 
 class TareaProgramada(models.Model):

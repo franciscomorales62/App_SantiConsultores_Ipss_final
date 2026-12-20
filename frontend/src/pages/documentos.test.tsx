@@ -136,7 +136,7 @@ describe('Documentos · RF_06 carga masiva', () => {
     await user.click(within(form).getByRole('button', { name: 'Subir archivos' }))
     expect(within(form).getByRole('alert')).toHaveTextContent('carpeta de destino')
     await user.selectOptions(within(form).getByLabelText('Carpeta de destino'), 'Carpeta de ingreso')
-    await user.type(within(form).getByLabelText('Tipo de documento'), 'Certificado')
+    await user.selectOptions(within(form).getByLabelText('Tipo de documento'), 'Certificado')
     await user.click(within(form).getByRole('button', { name: 'Subir archivos' }))
     expect(within(form).getByRole('alert')).toHaveTextContent('al menos un archivo')
 

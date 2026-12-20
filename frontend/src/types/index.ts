@@ -193,6 +193,8 @@ export interface Formato {
   firma: string
   valida: string
   evidencia: string
+  /** RF_07 (HR-07): tipo del catálogo que cumple un registro aprobado de este formato. */
+  tipo_documento_id?: number | null
   estado: EstadoFormato
   /** Historial: los registros guardan la versión con que se llenaron. */
   versiones: VersionFormato[]
@@ -276,6 +278,8 @@ export interface Documento {
   origen?: OrigenDocumento
   /** Clasificación del documento (contrato, certificado, registro…), usada en la búsqueda (RF_05). */
   tipo?: string
+  /** RF_07 CA1 (HR-07): tipo del catálogo; `tipo` es su etiqueta. */
+  tipo_documento_id?: number | null
   nombre_original?: string
   tamano_bytes?: number
   /** Archivos del documento escaneado (imágenes en base64 o nombres de PDF). */
@@ -293,6 +297,8 @@ export interface DocumentoInput {
   fecha_vencimiento: string | null
   obligatorio: boolean
   archivos: string[]
+  /** Tipo del catálogo (opcional en el escaneo). */
+  tipo_id?: number | null
 }
 
 /** Archivo leído en el navegador para la carga masiva (RF_06). */
@@ -307,7 +313,8 @@ export interface ArchivoCarga {
 export interface CargaMasivaInput {
   empresa_id: number
   carpeta_id: number
-  tipo: string
+  /** Tipo del catálogo (HR-07). */
+  tipo_id: number
   fecha_vencimiento: string | null
 }
 
@@ -346,7 +353,9 @@ export interface Requisito {
   empresa_id: number
   mandante: string
   nombre: string
+  /** Nombre del tipo del catálogo. */
   tipo_documento: string
+  tipo_id: number | null
   dias_aviso: number
   activo: boolean
   estado: EstadoRequisito
@@ -357,9 +366,24 @@ export interface RequisitoInput {
   empresa_id: number
   mandante: string
   nombre: string
-  tipo_documento: string
+  /** Tipo del catálogo (HR-07): ya no es texto libre. */
+  tipo_id: number
   dias_aviso: number
 }
+
+/** RF_07 CA1 (HR-07): tipo del catálogo global de documentos (base legal común y tipos adicionales). */
+export interface TipoDocumento {
+  id: number
+  nombre: string
+  departamento: Departamento | null
+  obligatorio: boolean
+  /** Días de vigencia: sin fecha de vencimiento, el documento vence en su fecha + estos días. */
+  vigencia_dias: number | null
+  base_legal: boolean
+  requiere_aprobacion: boolean
+  activo: boolean
+}
+export type TipoDocumentoInput = Omit<TipoDocumento, 'id'>
 export interface Alerta {
   tipo: 'VENCIDO' | 'FALTA' | 'OBSERVACION' | 'POR_VENCER'
   empresa_id: number

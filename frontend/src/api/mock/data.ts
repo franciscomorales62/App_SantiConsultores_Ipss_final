@@ -1,6 +1,6 @@
 // Datos ficticios (pauta, etapa 0: 3 clientes y 20 trabajadores ficticios).
 // No contienen información real de personas ni empresas.
-import type { Documento, Empresa, Servicio, Trabajador, Usuario } from '../../types'
+import type { Documento, Empresa, Servicio, TipoDocumento, Trabajador, Usuario } from '../../types'
 
 export const CLAVE_DEMO = 'demo1234'
 /** Clave con que parte una cuenta nueva; se cambia en el primer ingreso. */
@@ -67,6 +67,18 @@ function enDias(dias: number): string {
   const d = new Date()
   d.setDate(d.getDate() + dias)
   return d.toISOString().slice(0, 10)
+}
+
+/** RF_07 CA1 (HR-07): catálogo global de tipos de documento de la demo (base legal común y tipos adicionales). */
+export function tiposDocumentoIniciales(): TipoDocumento[] {
+  const tipos: [string, TipoDocumento['departamento'], boolean][] = [
+    ['F30', 'ADM', true], ['Seguro', 'ADM', true], ['RIOHS', 'PRP', true], ['Certificado', 'ADM', false],
+    ['Contrato', 'RRHH', false], ['Remuneraciones', 'RRHH', false], ['Examen', 'PRP', false],
+    ['Capacitación', 'PRP', false], ['Plan', 'OPE', false],
+  ]
+  return tipos.map(([nombre, departamento, base_legal], i) => ({
+    id: i + 1, nombre, departamento, obligatorio: true, vigencia_dias: null, base_legal, requiere_aprobacion: false, activo: true,
+  }))
 }
 
 export function documentosIniciales(): Documento[] {

@@ -3,7 +3,7 @@ import { ApiError } from './types'
 import type {
   Carpeta, Documento, DocumentoInput, Empresa, EmpresaInput, Formato, Registro, ResumenCarga, Rol, Servicio, Sesion, SupervisorFaena,
   Trabajador, Usuario, UsuarioInput,
-  Alerta, EntradaBitacora, EventoCalendario, Requisito, TareaProgramada,
+  Alerta, EntradaBitacora, EventoCalendario, Requisito, TareaProgramada, TipoDocumento,
 } from '../types'
 import { formatearRut } from '../utils/rut'
 
@@ -255,7 +255,7 @@ export function crearHttpApi(baseUrl: string, almacen: AlmacenTokens | (() => st
       const form = new FormData()
       form.append('empresa_id', String(datos.empresa_id))
       form.append('carpeta_id', String(datos.carpeta_id))
-      form.append('tipo', datos.tipo)
+      form.append('tipo_id', String(datos.tipo_id))
       if (datos.fecha_vencimiento) form.append('fecha_vencimiento', datos.fecha_vencimiento)
       for (const a of archivos) form.append('archivos', await aBlob(a.contenido), a.nombre)
       return pedir<ResumenCarga>('/documentos/carga-masiva/', { method: 'POST', body: form })
@@ -282,6 +282,9 @@ export function crearHttpApi(baseUrl: string, almacen: AlmacenTokens | (() => st
 
     crearRegistro: (datos) => post<Registro>('/registros/', datos),
     listarRegistros: () => pedir<Registro[]>('/registros/'),
+    listarTiposDocumento: (todos) => pedir<TipoDocumento[]>(`/tipos-documento/${todos ? '?todos=1' : ''}`),
+    crearTipoDocumento: (datos) => post<TipoDocumento>('/tipos-documento/', datos),
+    editarTipoDocumento: (id, cambios) => post<TipoDocumento>(`/tipos-documento/${id}/`, cambios, 'PATCH'),
     listarRequisitos: () => pedir<Requisito[]>('/requisitos/'),
     crearRequisito: (datos) => post<Requisito>('/requisitos/', datos),
     desactivarRequisito: (id) => pedir<void>(`/requisitos/${id}/`, { method: 'DELETE' }),
