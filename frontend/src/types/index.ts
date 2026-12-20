@@ -280,6 +280,10 @@ export interface Documento {
   tipo?: string
   /** RF_07 CA1 (HR-07): tipo del catálogo; `tipo` es su etiqueta. */
   tipo_documento_id?: number | null
+  /** RF_05 CA4 (HR-08): faena del documento (null: documento de la empresa) y trabajadores de la nómina asociados. */
+  servicio_id?: number | null
+  servicio?: string | null
+  trabajadores?: { id: number; nombre: string }[]
   nombre_original?: string
   tamano_bytes?: number
   /** Archivos del documento escaneado (imágenes en base64 o nombres de PDF). */
@@ -299,6 +303,9 @@ export interface DocumentoInput {
   archivos: string[]
   /** Tipo del catálogo (opcional en el escaneo). */
   tipo_id?: number | null
+  /** HR-08: faena (null: documento de la empresa) y trabajadores de la nómina. */
+  servicio_id?: number | null
+  trabajadores?: number[]
 }
 
 /** Archivo leído en el navegador para la carga masiva (RF_06). */
@@ -316,6 +323,9 @@ export interface CargaMasivaInput {
   /** Tipo del catálogo (HR-07). */
   tipo_id: number
   fecha_vencimiento: string | null
+  /** HR-08: faena y trabajadores de la nómina, para todo el lote. */
+  servicio_id?: number | null
+  trabajadores?: number[]
 }
 
 export interface ResumenCarga {

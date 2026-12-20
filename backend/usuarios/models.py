@@ -223,6 +223,11 @@ class Documento(models.Model):
     # RF_07 CA1 (HR-07): tipo del catálogo. `tipo` (texto) queda como etiqueta visible.
     tipo_documento = models.ForeignKey(TipoDocumento, on_delete=models.PROTECT, null=True, blank=True,
                                        related_name='documentos')
+    # RF_05 CA4 (HR-08): faena y trabajadores de la nómina a los que se refiere el documento.
+    # `trabajador` (texto) queda como respaldo y etiqueta visible.
+    servicio = models.ForeignKey('operacion.Servicio', on_delete=models.PROTECT, null=True, blank=True,
+                                 related_name='documentos')
+    trabajadores = models.ManyToManyField('operacion.TrabajadorNomina', blank=True, related_name='documentos')
 
     class Meta:
         ordering = ('-fecha_documento', 'id')

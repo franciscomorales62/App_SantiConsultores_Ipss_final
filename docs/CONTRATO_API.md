@@ -1,6 +1,6 @@
 # Contrato de API entre frontend y backend · SantiApp
 
-Versión del contrato: **2.8** (20-12-2026) · **implementado y verificado** en el backend de este repositorio
+Versión del contrato: **2.9** (20-12-2026) · **implementado y verificado** en el backend de este repositorio
 
 Este documento es el acuerdo entre el frontend (React + TypeScript) y el backend (Django REST Framework).
 Si alguna de las dos partes necesita cambiar algo de lo que aquí se describe, se actualiza este archivo **antes** de programar, se sube la versión del contrato y se avisa al equipo.
@@ -180,9 +180,9 @@ Reglas: nombre único por departamento y empresa; renombrar actualiza la carpeta
    "fecha_carga": "2026-04-29", "fecha_vencimiento": "2026-11-30", "obligatorio": true }]
 ```
 
-`fecha_carga = null` significa documento faltante. Campos opcionales: `origen`, `tipo` (etiqueta), `tipo_documento_id` (tipo del catálogo, HR-07), `nombre_original`, `tamano_bytes`, `archivos` (arreglo) y `observaciones` (ver abajo).
+`fecha_carga = null` significa documento faltante. Campos opcionales: `origen`, `tipo` (etiqueta), `tipo_documento_id` (tipo del catálogo, HR-07), `servicio_id` y `servicio` (faena, o `null` si es de la empresa), `trabajadores` (`[{ "id", "nombre" }]` de la nómina, HR-08), `nombre_original`, `tamano_bytes`, `archivos` (arreglo) y `observaciones` (ver abajo).
 
-**`POST /api/documentos/carga-masiva/`** · RF_06 · `multipart/form-data` (campos `empresa_id`, `carpeta_id`, `tipo_id` (obligatorio, del catálogo), `fecha_vencimiento` y uno o más `archivos`). También acepta el JSON de abajo con archivos en base64.
+**`POST /api/documentos/carga-masiva/`** · RF_06 · `multipart/form-data` (campos `empresa_id`, `carpeta_id`, `tipo_id` (obligatorio, del catálogo), `fecha_vencimiento`, `servicio_id` y `trabajadores` (opcionales; en multipart, un campo `trabajadores` por ID) y uno o más `archivos`). También acepta el JSON de abajo con archivos en base64.
 
 ```json
 // Solicitud
@@ -203,6 +203,16 @@ Límites: **50 archivos por carga** y **10 MB por archivo**; tipos PDF, JPG, PNG
 ```
 
 Acepta además `tipo_id` (opcional, del catálogo). Respuesta `201`: el `Documento` con `origen: "ESCANEO"` y `fecha_carga` de hoy; su `tipo` es el nombre del tipo elegido, o `"Escaneo"` si no se eligió. Errores: `400` sin nombre, sin carpeta o sin archivos; `403` si el rol no puede subir o la empresa no es la suya.
+
+**Faena y trabajadores del documento (RF_05 CA3 y CA4, HR-08)**
+- **Carga:** la carga masiva y el escaneo aceptan `servicio_id` (o `null`: documento de la empresa) y `trabajadores` (lista de IDs de la nómina). En la carga masiva se aplican a todo el lote.
+  - La faena y los trabajadores deben ser de la empresa del documento (`400 "La faena no pertenece a la empresa"` / `"Los trabajadores deben ser de la nómina de la empresa"`). Se aceptan faenas y trabajadores desactivados: el archivo guarda también lo de faenas cerradas.
+  - El SUPERVISOR carga siempre en una de sus faenas: sin faena, `400 "Elige una de tus faenas para el documento"`; otra faena, `403`.
+  - Con trabajadores, `trabajador` (texto) muestra sus nombres separados por coma.
+  - El documento de un registro de formato toma la faena y los trabajadores del registro.
+- **Búsqueda:** `GET /api/documentos/` acepta además `?servicio={id}` (o `?servicio=sin` para los de la empresa), `?trabajador_id={id}` y `?estado=VIGENTE|POR_VENCER|VENCIDO` (a 30 días). Un valor no válido da `400`.
+- **Alcance:** el SUPERVISOR ve los documentos de sus faenas y los de la empresa sin faena, en `/api/documentos/`, la descarga y `/api/alertas/`.
+- **Migración `0017` (backfill):** enlaza el texto `trabajador` con la nómina de la empresa cuando el nombre coincide (sin distinguir mayúsculas ni espacios) con **un solo** trabajador; con homónimos no se enlaza. Los documentos de registros toman la faena y los trabajadores del registro. El texto se conserva.
 
 **Catálogo de tipos de documento (RF_07 CA1, HR-07)**
 - **`GET /api/tipos-documento/`** → `[{ "id", "nombre", "departamento", "obligatorio", "vigencia_dias", "base_legal", "requiere_aprobacion", "activo" }]`.
@@ -243,8 +253,10 @@ Acepta además `tipo_id` (opcional, del catálogo). Respuesta `201`: el `Documen
 ```
 
 `actualizar_hasta` es opcional. Errores: `400` texto vacío, `403` rol sin permiso, `404` documento inexistente o de otra empresa. El frontend calcula el estado (vigente, por vencer a 30 días, vencido, faltante). Si el usuario es `TRABAJADOR`, solo se devuelven sus documentos (RF_02 CA3, HR-04). Su cuenta se vincula con su **ficha de nómina** por el RUT de su vínculo con la empresa. Ve:
-- los documentos de los registros donde participa (asistentes, firmantes…), por la relación `Registro.trabajadores`;
-- los documentos cargados con su nombre en `trabajador`, solo si nadie más en la nómina de la empresa se llama igual. Mientras HR-08 no ligue los documentos cargados a la nómina, un homónimo nunca ve documentos ajenos.
+- los documentos asociados a su ficha (`Documento.trabajadores`, HR-08);
+- los documentos de los registros donde participa (asistentes, firmantes…), por la relación `Registro.trabajadores`.
+
+El texto `trabajador` ya no da acceso: un homónimo nunca ve documentos ajenos.
 
 Una cuenta sin ficha de nómina recibe `[]`. `GET /api/documentos/{id}/descargar/` sigue el mismo alcance (`404` para el resto), y `/api/registros/` sigue respondiendo `403` al TRABAJADOR.
 
@@ -352,7 +364,7 @@ Errores: `400` si el formato no está publicado, si la versión no existe o si f
 
 **`GET /api/registros/`** → `Registro[]` de la empresa del usuario. Al SUPERVISOR, solo los de sus faenas asignadas y los que él mismo envió; con el mismo alcance, `GET /api/registros/{id}/pdf/` y `/verificar/` dan `404` para los demás. El PDF muestra la faena del registro.
 
-**Alcance del SUPERVISOR en el calendario y las alertas (RF_02 CA4):** `GET /api/tareas-programadas/` y `GET /api/calendario/` solo incluyen las tareas de sus faenas asignadas. Un día queda `CUMPLIDA` cuando hay un registro de ese formato **en esa faena** ese día. En `GET /api/alertas/`, los requisitos sin documento (`FALTA`) son solo los de los mandantes de sus faenas; las alertas de documentos siguen siendo de su empresa, porque los documentos aún no se ligan a una faena. El ADMIN_CLIENTE y el PREVENCIONISTA siguen viendo toda su empresa.
+**Alcance del SUPERVISOR en el calendario y las alertas (RF_02 CA4):** `GET /api/tareas-programadas/` y `GET /api/calendario/` solo incluyen las tareas de sus faenas asignadas. Un día queda `CUMPLIDA` cuando hay un registro de ese formato **en esa faena** ese día. En `GET /api/alertas/`, los requisitos sin documento (`FALTA`) son solo los de los mandantes de sus faenas, y las alertas de documentos, las de sus faenas y las de la empresa sin faena (HR-08). El ADMIN_CLIENTE y el PREVENCIONISTA siguen viendo toda su empresa.
 
 **`POST /api/registros/{id}/validacion/`** → `{ "estado": "APROBADO" | "RECHAZADO", "motivo": "texto" }` → `Registro`.
 `400 { "detail": "Indica el motivo del rechazo" }` si se rechaza sin motivo. Solo roles validadores (sección 4).
@@ -373,6 +385,7 @@ Errores: `400` si el formato no está publicado, si la versión no existe o si f
 | 1.1 | 29-11-2026 | Reunión con la clienta: subida de documentos escaneados, observaciones con fecha "actualizar hasta", campo `escaneo` y `codigo_ref` en formatos. |
 | 1.2 | 29-11-2026 | RF_01 login con RUT de empresa y bloqueo 5/15 min; RF_04 crear/editar/desactivar usuarios; RF_05 carpetas por empresa (crear, renombrar, eliminar vacía) y filtros; RF_06 carga masiva con validación por archivo. |
 | 2.1 | 29-11-2026 | Ingreso solo con correo y contraseña; si la persona está en varias empresas, `409` con la lista para elegir. `POST /api/auth/cambiar-empresa/` y `empresas_disponibles` en `/auth/yo/`. El RUT de empresa ya no se escribe al iniciar sesión. |
+| 2.9 | 20-12-2026 | RF_05 CA3 y CA4 (HR-08): documentos con `servicio_id` y `trabajadores` (nómina); búsqueda por `servicio`, `trabajador_id` y `estado`; el trabajador ve sus documentos por la relación, ya no por el nombre; el supervisor ve los de sus faenas y los de la empresa; backfill por nombre único. |
 | 2.8 | 20-12-2026 | RF_07 CA1 (HR-07): catálogo global `/api/tipos-documento/` (SUPER_ADMIN escribe); requisitos, cargas y formatos usan `tipo_id`/`tipo_documento_id`; el cruce requisito ↔ documento es por FK y un registro solo cuenta aprobado; vencimiento por vigencia del tipo; backfill desde los textos existentes. |
 | 2.7 | 20-12-2026 | RF_01 (HR-06): `POST /api/auth/logout/` revoca el refresh (lista negra de simplejwt, bitácora `LOGOUT`); cada refresh sirve una sola vez al renovar. |
 | 2.6 | 20-12-2026 | RF_01 CA4 (HR-05): el enlace de recuperación abre `#/restablecer`; sin RUT se envía un correo por cada cuenta de la persona (también las de empresas cliente), con la razón social; restablecer desbloquea, quita la clave inicial y queda en la bitácora. |

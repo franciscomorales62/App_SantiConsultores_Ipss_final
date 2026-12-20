@@ -397,10 +397,13 @@ class DocumentosTests(Base):
         self.assertEqual(self.client.post('/api/documentos/carga-masiva/', datos, format='json').status_code, 403)
 
     def test_escaneo_observacion_del_revisor_y_trabajador_ve_solo_lo_suyo(self):
+        # HR-04: la cuenta ve lo suyo según su ficha de nómina (mismo RUT que su vínculo con la empresa).
+        ficha = TrabajadorNomina.objects.create(empresa=self.empresa, nombre='Trabajador Prueba', rut='13111111-1',
+                                                cargo='Rigger')
         self.como('Prevencionista')
         r = self.client.post('/api/documentos/', {
             'empresa_id': self.empresa.pk, 'nombre': 'Anexo', 'departamento': 'RRHH', 'carpeta': 'Carpeta de ingreso',
-            'trabajador': 'Trabajador Prueba', 'fecha_vencimiento': '2027-06-30', 'obligatorio': True, 'archivos': [PDF],
+            'trabajadores': [ficha.pk], 'fecha_vencimiento': '2027-06-30', 'obligatorio': True, 'archivos': [PDF],
         }, format='json')
         self.assertEqual(r.status_code, 201, r.data)
         self.assertEqual((r.data['origen'], r.data['trabajador']), ('ESCANEO', 'Trabajador Prueba'))
@@ -417,8 +420,6 @@ class DocumentosTests(Base):
         self.assertEqual(r.data['observaciones'][0]['actualizar_hasta'], '2026-12-15')
         Documento.objects.create(carpeta_id=Documento.objects.get(pk=doc).carpeta_id, nombre='Ajeno', tipo='C',
                                  fecha_documento='2026-11-01', trabajador='Otra Persona')
-        # HR-04: la cuenta ve lo suyo según su ficha de nómina (mismo RUT que su vínculo con la empresa).
-        TrabajadorNomina.objects.create(empresa=self.empresa, nombre='Trabajador Prueba', rut='13111111-1', cargo='Rigger')
         self.como('Trabajador')
         self.assertEqual([d['nombre'] for d in self.client.get('/api/documentos/').data], ['Anexo'])
 
@@ -797,7 +798,12 @@ class TrabajadorVeLoSuyoTests(Base):
         carpeta = propia.documento.carpeta
         contrato = Documento.objects.create(carpeta=carpeta, nombre='Contrato', tipo='Contrato',
                                             fecha_documento='2026-11-01', trabajador='Trabajador Prueba')
-        self.assertIn(contrato.pk, self.documentos())  # nombre único en la nómina: es suyo
+        contrato.trabajadores.add(self.ficha)  # HR-08: asociado a su ficha
+        solo_nombre = Documento.objects.create(carpeta=carpeta, nombre='Anexo', tipo='Contrato',
+                                               fecha_documento='2026-11-01', trabajador='Trabajador Prueba')
+        # El texto `trabajador` ya no da acceso: solo la relación con la ficha (HR-08).
+        self.assertEqual(self.documentos(), {propia.documento_id, contrato.pk})
+        self.assertNotIn(solo_nombre.pk, self.documentos())
         # Otra persona con el mismo nombre (otro RUT) y su propia cuenta.
         homonima = TrabajadorNomina.objects.create(empresa=self.empresa, servicio=self.faena, nombre='Trabajador Prueba',
                                                    rut='12345678-5', cargo='Soldador')
@@ -806,8 +812,7 @@ class TrabajadorVeLoSuyoTests(Base):
         cuenta.groups.add(Group.objects.get(name='Trabajador'))
         VinculoEmpresa.objects.create(usuario=cuenta, empresa=self.empresa, rut=homonima.rut, correo=cuenta.email)
         self.assertEqual(self.documentos(cuenta), set())
-        # Con homónimos en la nómina, un documento ligado solo por el nombre no lo ve ninguno (hasta HR-08).
-        self.assertEqual(self.documentos(), {propia.documento_id})
+        self.assertEqual(self.documentos(), {propia.documento_id, contrato.pk})
 
     def test_cuenta_sin_ficha_recibe_lista_vacia(self):
         self.charla(self.otro)

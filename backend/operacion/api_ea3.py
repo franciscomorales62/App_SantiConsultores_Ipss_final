@@ -12,7 +12,7 @@ from usuarios.models import Documento, TipoDocumento
 from usuarios.permisos_empresa import GERENTE, PREVENCIONISTA, REVISOR, SUPER_ADMIN, SUPERVISOR, empresa_usuario
 
 from .api import (
-    CODIGO_ROL, empresa_permitida, empresas_visibles, error, faenas_asignadas, fecha_o_nada, negar_trabajador, nombre_de,
+    CODIGO_ROL, documentos_visibles, empresa_permitida, empresas_visibles, error, faenas_asignadas, fecha_o_nada, negar_trabajador, nombre_de,
     puede, rol_actual, tipo_del_catalogo,
 )
 from .models import (
@@ -242,8 +242,9 @@ class AlertasView(APIView):
         hoy = date.today()
         empresas = empresas_visibles(request.user)
         alertas = []
-        for d in Documento.objects.filter(carpeta__departamento__empresa__in=empresas, fecha_vencimiento__isnull=False,
-                                          fecha_vencimiento__lte=hoy + timedelta(days=30)):
+        # RF_02 CA4 (HR-08): al supervisor, los documentos de sus faenas y los de la empresa sin faena.
+        documentos = documentos_visibles(request.user)
+        for d in documentos.filter(fecha_vencimiento__isnull=False, fecha_vencimiento__lte=hoy + timedelta(days=30)):
             estado = estado_documento(d, hoy)
             alertas.append({'tipo': estado, 'empresa_id': d.carpeta.departamento.empresa_id, 'documento_id': d.id,
                             'titulo': d.nombre, 'fecha': d.fecha_vencimiento.isoformat(),
@@ -251,8 +252,7 @@ class AlertasView(APIView):
         requisitos = Requisito.objects.filter(empresa__in=empresas, activo=True)
         asignadas = faenas_asignadas(request.user)
         if asignadas is not None:
-            # RF_02 CA4: el supervisor ve los requisitos de los mandantes de sus faenas. Los documentos aún no
-            # están ligados a una faena (HR-08), así que sus alertas siguen siendo de la empresa.
+            # RF_02 CA4: el supervisor ve los requisitos de los mandantes de sus faenas.
             requisitos = requisitos.filter(
                 mandante__in=Servicio.objects.filter(pk__in=asignadas).values_list('mandante', flat=True))
         for r in requisitos:
@@ -260,8 +260,8 @@ class AlertasView(APIView):
             if j['estado'] == 'FALTA':
                 alertas.append({'tipo': 'FALTA', 'empresa_id': r.empresa_id, 'documento_id': None,
                                 'titulo': r.nombre, 'fecha': None, 'detalle': f'Exigido por {r.mandante}; sin documento'})
-        for o in Observacion.objects.filter(documento__carpeta__departamento__empresa__in=empresas,
-                                            actualizar_hasta__lt=hoy):
+        for o in Observacion.objects.filter(documento__in=documentos, actualizar_hasta__lt=hoy).select_related(
+                'documento__carpeta__departamento'):
             alertas.append({'tipo': 'OBSERVACION', 'empresa_id': o.documento.carpeta.departamento.empresa_id,
                             'documento_id': o.documento_id, 'titulo': o.documento.nombre,
                             'fecha': o.actualizar_hasta.isoformat(), 'detalle': f'Plazo de observación vencido: {o.texto}'})

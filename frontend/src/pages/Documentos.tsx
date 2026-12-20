@@ -5,21 +5,72 @@ import { NOMBRE_ROL, puedeCargarDocumentos, puedeGestionarCarpetas, puedeObserva
 import { FotoInput } from '../components/campos/FotoInput'
 import { EstadoBadge } from '../components/EstadoBadge'
 import { useCarga } from '../hooks/useCarga'
-import type { ArchivoCarga, Carpeta, Departamento, Documento, ResumenCarga, TipoDocumento, Trabajador } from '../types'
+import type { ArchivoCarga, Carpeta, Departamento, Documento, ResumenCarga, Servicio, TipoDocumento, Trabajador } from '../types'
 import { agruparDocumentos, filtrarDocumentos, NOMBRE_DEPTO, tiposDocumento } from '../utils/documentos'
 import { formatearTamano, MAX_ARCHIVO_BYTES, MAX_ARCHIVOS_LOTE } from '../utils/archivos'
 import { estadoDocumento } from '../utils/cumplimiento'
 
+interface Asociacion { servicioId: number | ''; trabajadores: number[] }
+
+/**
+ * RF_05 CA4 (HR-08): faena y trabajadores de la nómina a los que se refiere el documento.
+ * Con una faena elegida se ofrecen sus trabajadores; sin faena, toda la nómina de la empresa.
+ * El supervisor siempre carga en una de sus faenas.
+ */
+function FaenaYTrabajadores({ prefijo, faenas, nomina, empresaId, valor, onCambio }: {
+  prefijo: string; faenas: Servicio[]; nomina: Trabajador[]; empresaId: number; valor: Asociacion; onCambio(v: Asociacion): void
+}) {
+  const usuario = useUsuario()
+  const propias = faenas.filter((f) => f.empresa_id === empresaId)
+  const ofrecidos = nomina.filter((t) => t.empresa_id === empresaId && t.activo && (valor.servicioId === '' || t.servicio_id === valor.servicioId))
+  const elegirFaena = (id: number | '') => {
+    const quedan = nomina.filter((t) => id === '' || t.servicio_id === id).map((t) => t.id)
+    onCambio({ servicioId: id, trabajadores: valor.trabajadores.filter((t) => quedan.includes(t)) })
+  }
+  const marcar = (id: number, si: boolean) =>
+    onCambio({ ...valor, trabajadores: si ? [...valor.trabajadores, id] : valor.trabajadores.filter((x) => x !== id) })
+  return (
+    <>
+      <div className="campo">
+        <label htmlFor={`${prefijo}-faena`}>Faena</label>
+        <select id={`${prefijo}-faena`} value={valor.servicioId} onChange={(e) => elegirFaena(e.target.value ? Number(e.target.value) : '')}>
+          <option value="">{usuario.rol === 'SUPERVISOR' ? 'Elige una de tus faenas…' : '— Documento de la empresa —'}</option>
+          {propias.map((f) => <option key={f.id} value={f.id}>{f.nombre}{f.activa ? '' : ' (desactivada)'}</option>)}
+        </select>
+      </div>
+      <div className="campo ancho">
+        <span className="etq-campo">Trabajadores (opcional)</span>
+        {ofrecidos.length === 0 ? <small>No hay trabajadores en la nómina{valor.servicioId === '' ? '' : ' de esta faena'}.</small> : (
+          <div className="checklist" role="group" aria-label="Trabajadores del documento">
+            {ofrecidos.map((t) => (
+              <label key={t.id} className={`check-op ${valor.trabajadores.includes(t.id) ? 'activo' : ''}`}>
+                <input type="checkbox" checked={valor.trabajadores.includes(t.id)} onChange={(e) => marcar(t.id, e.target.checked)} />
+                {t.nombre}
+              </label>
+            ))}
+          </div>
+        )}
+      </div>
+    </>
+  )
+}
+
+/** El supervisor parte con su faena si tiene una sola. */
+const asociacionInicial = (faenas: Servicio[], empresaId: number, rol: string): Asociacion => {
+  const propias = faenas.filter((f) => f.empresa_id === empresaId && f.activa)
+  return { servicioId: rol === 'SUPERVISOR' && propias.length === 1 ? propias[0].id : '', trabajadores: [] }
+}
+
 /** Formulario para subir un documento en papel escaneado (captura E de la pauta). */
-function CargaEscaneo({ carpetas, nomina, tipos, empresaId, onListo, onCancelar }: {
-  carpetas: Carpeta[]; nomina: Trabajador[]; tipos: TipoDocumento[]; empresaId: number; onListo(): void; onCancelar(): void
+function CargaEscaneo({ carpetas, nomina, faenas, tipos, empresaId, onListo, onCancelar }: {
+  carpetas: Carpeta[]; nomina: Trabajador[]; faenas: Servicio[]; tipos: TipoDocumento[]; empresaId: number; onListo(): void; onCancelar(): void
 }) {
   const api = useApi()
   const usuario = useUsuario()
   const [carpetaId, setCarpetaId] = useState<number | ''>('')
   const [nombre, setNombre] = useState('')
   const [tipoId, setTipoId] = useState<number | ''>('')
-  const [trabajador, setTrabajador] = useState('')
+  const [asociacion, setAsociacion] = useState<Asociacion>(() => asociacionInicial(faenas, empresaId, usuario.rol))
   const [vence, setVence] = useState('')
   const [obligatorio, setObligatorio] = useState(true)
   const [archivos, setArchivos] = useState<string[]>([])
@@ -34,7 +85,8 @@ function CargaEscaneo({ carpetas, nomina, tipos, empresaId, onListo, onCancelar 
     try {
       await api.cargarDocumento(usuario, {
         empresa_id: empresaId, nombre, departamento: carpeta.departamento, carpeta: carpeta.nombre,
-        trabajador: trabajador || '—', fecha_vencimiento: vence || null, obligatorio, archivos, tipo_id: tipoId || null,
+        trabajador: '—', fecha_vencimiento: vence || null, obligatorio, archivos, tipo_id: tipoId || null,
+        servicio_id: asociacion.servicioId || null, trabajadores: asociacion.trabajadores,
       })
       onListo()
     } catch (err) {
@@ -68,16 +120,10 @@ function CargaEscaneo({ carpetas, nomina, tipos, empresaId, onListo, onCancelar 
         </select>
       </div>
       <div className="campo">
-        <label htmlFor="esc-trab">Trabajador (opcional)</label>
-        <select id="esc-trab" value={trabajador} onChange={(e) => setTrabajador(e.target.value)}>
-          <option value="">— Documento de la empresa —</option>
-          {nomina.filter((t) => t.empresa_id === empresaId).map((t) => <option key={t.id} value={t.nombre}>{t.nombre}</option>)}
-        </select>
-      </div>
-      <div className="campo">
         <label htmlFor="esc-vence">Vence el (opcional)</label>
         <input id="esc-vence" type="date" value={vence} onChange={(e) => setVence(e.target.value)} />
       </div>
+      <FaenaYTrabajadores prefijo="esc" faenas={faenas} nomina={nomina} empresaId={empresaId} valor={asociacion} onCambio={setAsociacion} />
       <label className="check"><input type="checkbox" checked={obligatorio} onChange={(e) => setObligatorio(e.target.checked)} /> Cuenta para el cumplimiento</label>
       <div className="campo ancho">
         <span className="etq-campo">Documento</span>
@@ -158,13 +204,15 @@ const opcionesCarpetas = (carpetas: Carpeta[]) => (Object.keys(NOMBRE_DEPTO) as 
 ))
 
 /** RF_06: carga masiva de archivos a una carpeta, con validación por archivo y resumen del lote. */
-function CargaMasiva({ carpetas, tipos, empresaId, onListo, onCancelar }: {
-  carpetas: Carpeta[]; tipos: TipoDocumento[]; empresaId: number; onListo(r: ResumenCarga): void; onCancelar(): void
+function CargaMasiva({ carpetas, tipos, nomina, faenas, empresaId, onListo, onCancelar }: {
+  carpetas: Carpeta[]; tipos: TipoDocumento[]; nomina: Trabajador[]; faenas: Servicio[]; empresaId: number
+  onListo(r: ResumenCarga): void; onCancelar(): void
 }) {
   const api = useApi()
   const usuario = useUsuario()
   const [carpetaId, setCarpetaId] = useState<number | ''>('')
   const [tipoId, setTipoId] = useState<number | ''>('')
+  const [asociacion, setAsociacion] = useState<Asociacion>(() => asociacionInicial(faenas, empresaId, usuario.rol))
   const [vence, setVence] = useState('')
   const [archivos, setArchivos] = useState<File[]>([])
   const [error, setError] = useState<string | null>(null)
@@ -180,7 +228,10 @@ function CargaMasiva({ carpetas, tipos, empresaId, onListo, onCancelar }: {
     setEnviando(true)
     try {
       const leidos = await Promise.all(archivos.map(leerArchivo))
-      onListo(await api.cargarDocumentosMasivo(usuario, { empresa_id: empresaId, carpeta_id: carpetaId, tipo_id: tipoId, fecha_vencimiento: vence || null }, leidos))
+      onListo(await api.cargarDocumentosMasivo(usuario, {
+        empresa_id: empresaId, carpeta_id: carpetaId, tipo_id: tipoId, fecha_vencimiento: vence || null,
+        servicio_id: asociacion.servicioId || null, trabajadores: asociacion.trabajadores,
+      }, leidos))
     } catch (err) {
       setError((err as Error).message)
     } finally {
@@ -209,6 +260,7 @@ function CargaMasiva({ carpetas, tipos, empresaId, onListo, onCancelar }: {
         <label htmlFor="cm-vence">Vence el (opcional)</label>
         <input id="cm-vence" type="date" value={vence} onChange={(e) => setVence(e.target.value)} />
       </div>
+      <FaenaYTrabajadores prefijo="cm" faenas={faenas} nomina={nomina} empresaId={empresaId} valor={asociacion} onCambio={setAsociacion} />
       <div className="campo ancho">
         <label htmlFor="cm-archivos">Archivos</label>
         <input id="cm-archivos" type="file" multiple accept=".pdf,.jpg,.jpeg,.png,.docx,.xlsx"
@@ -273,6 +325,7 @@ export function Documentos() {
     () => Promise.all([
       api.listarDocumentos(usuario), api.listarCarpetas(empresaSel === '' ? undefined : empresaSel),
       api.listarEmpresas(usuario), api.listarTrabajadores(usuario), api.listarTiposDocumento(),
+      api.listarServicios(usuario),
     ]),
     [api, usuario, empresaSel],
   )
@@ -280,6 +333,7 @@ export function Documentos() {
   const [texto, setTexto] = useState('')
   const [depto, setDepto] = useState<Departamento | ''>('')
   const [tipo, setTipo] = useState('')
+  const [faena, setFaena] = useState('')
   const [desde, setDesde] = useState('')
   const [hasta, setHasta] = useState('')
   const [panel, setPanel] = useState<Panel>(null)
@@ -287,13 +341,13 @@ export function Documentos() {
   const [resumen, setResumen] = useState<ResumenCarga | null>(null)
 
   const docsEmpresa = useMemo(() => (datos?.[0] ?? []).filter((d) => empresaSel === '' || d.empresa_id === empresaSel), [datos, empresaSel])
-  const hayFiltro = !!(texto.trim() || tipo || desde || hasta)
+  const hayFiltro = !!(texto.trim() || tipo || faena || desde || hasta)
   const grupos = useMemo(() => {
-    const filtrados = filtrarDocumentos(docsEmpresa, texto, depto, { tipo, desde, hasta })
+    const filtrados = filtrarDocumentos(docsEmpresa, texto, depto, { tipo, faena, desde, hasta })
     // Sin filtros de contenido se muestra la estructura completa, incluidas las carpetas vacías.
     const carpetas = !hayFiltro && empresaSel !== '' ? (datos?.[1] ?? []).filter((c) => !depto || c.departamento === depto) : []
     return agruparDocumentos(filtrados, carpetas)
-  }, [docsEmpresa, datos, texto, depto, tipo, desde, hasta, hayFiltro, empresaSel])
+  }, [docsEmpresa, datos, texto, depto, tipo, faena, desde, hasta, hayFiltro, empresaSel])
 
   const carpetas = datos?.[1] ?? []
   const gestiona = puedeGestionarCarpetas(usuario.rol) && empresaSel !== ''
@@ -366,11 +420,11 @@ export function Documentos() {
         </div>
       )}
       {panel === 'escaneo' && datos && empresaSel !== '' && (
-        <CargaEscaneo carpetas={carpetas} nomina={datos[3]} tipos={datos[4]} empresaId={empresaSel} onCancelar={() => setPanel(null)}
+        <CargaEscaneo carpetas={carpetas} nomina={datos[3]} faenas={datos[5]} tipos={datos[4]} empresaId={empresaSel} onCancelar={() => setPanel(null)}
           onListo={() => { setPanel(null); setAviso('Documento guardado en la carpeta'); recargar() }} />
       )}
       {panel === 'masiva' && datos && empresaSel !== '' && (
-        <CargaMasiva carpetas={carpetas} tipos={datos[4]} empresaId={empresaSel} onCancelar={() => setPanel(null)}
+        <CargaMasiva carpetas={carpetas} tipos={datos[4]} nomina={datos[3]} faenas={datos[5]} empresaId={empresaSel} onCancelar={() => setPanel(null)}
           onListo={(r) => { setPanel(null); setResumen(r); recargar() }} />
       )}
       {panel === 'carpeta' && empresaSel !== '' && (
@@ -387,6 +441,11 @@ export function Documentos() {
         <select value={tipo} onChange={(e) => setTipo(e.target.value)} aria-label="Tipo de documento">
           <option value="">Todos los tipos</option>
           {tiposDocumento(docsEmpresa).map((t) => <option key={t} value={t}>{t}</option>)}
+        </select>
+        <select value={faena} onChange={(e) => setFaena(e.target.value)} aria-label="Faena">
+          <option value="">Todas las faenas</option>
+          <option value="sin">Sin faena (empresa)</option>
+          {(datos?.[5] ?? []).filter((f) => empresaSel === '' || f.empresa_id === empresaSel).map((f) => <option key={f.id} value={f.id}>{f.nombre}</option>)}
         </select>
         <label className="filtro-fecha">Cargado desde<input type="date" value={desde} onChange={(e) => setDesde(e.target.value)} /></label>
         <label className="filtro-fecha">Cargado hasta<input type="date" value={hasta} onChange={(e) => setHasta(e.target.value)} /></label>
@@ -421,6 +480,7 @@ export function Documentos() {
                             <strong>{d.nombre}</strong>
                             <small>
                               {d.tipo ? `${d.tipo} · ` : ''}{d.trabajador}
+                              {d.servicio ? ` · faena ${d.servicio}` : ''}
                               {d.fecha_vencimiento ? ` · vence ${d.fecha_vencimiento}` : ''}
                               {d.origen === 'ESCANEO' && ' · escaneado'}
                               {d.fecha_carga ? ` · cargado ${d.fecha_carga}` : ''}

@@ -55,7 +55,11 @@ describe('Documentos · escaneo de un documento en papel', () => {
     await user.click(within(form).getByRole('button', { name: 'Guardar en la carpeta' }))
     expect(within(form).getByRole('alert')).toHaveTextContent('Escanea')
 
-    await user.selectOptions(within(form).getByLabelText('Trabajador (opcional)'), 'Carlos Soto')
+    // HR-08: faena y trabajadores de la nómina (con la faena elegida se ofrecen sus trabajadores).
+    await user.selectOptions(within(form).getByLabelText('Faena'), 'Montaje estructural Galpón 3')
+    const trabajadores = within(form).getByRole('group', { name: 'Trabajadores del documento' })
+    await user.click(within(trabajadores).getByLabelText('Carlos Soto'))
+    await user.click(within(trabajadores).getByLabelText('Pedro Rojas'))
     await user.type(within(form).getByLabelText('Vence el (opcional)'), '2027-06-30')
     await user.click(within(form).getByRole('button', { name: /Escanear documento/ }))
     const escaner = within(form).getByRole('dialog', { name: 'Escáner de documentos' })
@@ -66,7 +70,7 @@ describe('Documentos · escaneo de un documento en papel', () => {
 
     expect(await screen.findByText('Documento guardado en la carpeta')).toBeInTheDocument()
     expect(screen.getByText('Anexo de contrato')).toBeInTheDocument()
-    expect(screen.getByText(/Carlos Soto · vence 2027-06-30 · escaneado/)).toBeInTheDocument()
+    expect(screen.getByText(/Pedro Rojas, Carlos Soto · faena Montaje estructural Galpón 3 · vence 2027-06-30 · escaneado/)).toBeInTheDocument()
   })
 
   it('el super administrador elige la empresa y puede cancelar', async () => {

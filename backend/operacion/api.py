@@ -545,6 +545,9 @@ def documento_json(d):
         'fecha_carga': timezone.localdate(d.fecha_carga).isoformat() if d.fecha_carga else None,
         'fecha_vencimiento': d.fecha_vencimiento.isoformat() if d.fecha_vencimiento else None,
         'obligatorio': d.obligatorio, 'origen': d.origen, 'tipo': d.tipo, 'tipo_documento_id': d.tipo_documento_id,
+        # RF_05 CA4 (HR-08): faena y trabajadores de la nómina asociados.
+        'servicio_id': d.servicio_id, 'servicio': d.servicio.nombre if d.servicio_id else None,
+        'trabajadores': [{'id': t.id, 'nombre': t.nombre} for t in d.trabajadores.all()],
         'nombre_original': d.nombre_original or None, 'tamano_bytes': d.tamano_bytes,
         'archivos': [f'/api/documentos/{d.id}/descargar/'] if d.archivo else [],
         'observaciones': [observacion_json(o) for o in d.observaciones.all()],
@@ -553,19 +556,95 @@ def documento_json(d):
 
 def documentos_visibles(usuario):
     qs = Documento.objects.filter(carpeta__departamento__empresa__in=empresas_visibles(usuario)).select_related(
-        'carpeta__departamento').prefetch_related('observaciones__autor')
-    # RF_02 CA3: el trabajador ve solo sus propios documentos (pauta, sección 4), según su ficha de nómina.
+        'carpeta__departamento', 'servicio').prefetch_related('observaciones__autor', 'trabajadores')
+    # RF_02 CA3: el trabajador ve solo sus propios documentos (pauta, sección 4), según su ficha de nómina:
+    # los asociados a su ficha (HR-08) y los de los registros donde participa (charla, AST, EPP…).
     if puede(usuario, TRABAJADOR):
         ficha = nomina_de(usuario, empresa_usuario(usuario))
         if ficha is None:
             return qs.none()
-        # Registros donde participa (charla, AST, EPP…), por la relación con la nómina.
-        propios = Q(registro__trabajadores=ficha)
-        # Documentos cargados: mientras HR-08 no los ligue a la nómina, por el nombre de la ficha, y solo si nadie
-        # más en la nómina de la empresa se llama igual (un homónimo nunca ve documentos ajenos).
-        if TrabajadorNomina.objects.filter(empresa=ficha.empresa, nombre__iexact=ficha.nombre).count() == 1:
-            propios |= Q(trabajador__iexact=ficha.nombre) & ~Q(origen=Documento.Origen.FORMATO)
-        qs = qs.filter(propios).distinct()
+        return qs.filter(Q(trabajadores=ficha) | Q(registro__trabajadores=ficha)).distinct()
+    # RF_02 CA4: el supervisor ve los documentos de sus faenas y los de la empresa sin faena (HR-08).
+    asignadas = faenas_asignadas(usuario)
+    if asignadas is not None:
+        qs = qs.filter(Q(servicio__isnull=True) | Q(servicio_id__in=asignadas))
+    return qs
+
+
+def faena_y_trabajadores(usuario, empresa, servicio_id, trabajador_ids):
+    """RF_05 CA4 (HR-08): faena y trabajadores de un documento nuevo, validados contra la empresa.
+
+    El supervisor carga siempre en una de sus faenas (igual que sus registros); los demás roles pueden dejar el
+    documento sin faena (documento de la empresa). Se aceptan faenas y trabajadores desactivados: el archivo
+    documental guarda también lo de faenas cerradas.
+    """
+    asignadas = faenas_asignadas(usuario)
+    servicio = None
+    if servicio_id is None or servicio_id == '':
+        if asignadas is not None:
+            error('Elige una de tus faenas para el documento')
+    else:
+        if not isinstance(servicio_id, bool) and str(servicio_id).isdigit():
+            servicio = Servicio.objects.filter(pk=servicio_id, empresa=empresa).first()
+        if servicio is None:
+            error('La faena no pertenece a la empresa')
+        if asignadas is not None and servicio.id not in asignadas:
+            error('No tienes asignada esa faena', 403)
+    if isinstance(trabajador_ids, str):
+        trabajador_ids = [x for x in trabajador_ids.split(',') if x.strip()]
+    if not isinstance(trabajador_ids, (list, tuple)):
+        trabajador_ids = [] if trabajador_ids in (None, '') else [trabajador_ids]
+    if any(isinstance(x, bool) or not str(x).strip().isdigit() for x in trabajador_ids):
+        error('Trabajador no válido')
+    ids = {int(str(x).strip()) for x in trabajador_ids}
+    trabajadores = list(TrabajadorNomina.objects.filter(empresa=empresa, pk__in=ids))
+    if len(trabajadores) != len(ids):
+        error('Los trabajadores deben ser de la nómina de la empresa')
+    return servicio, trabajadores
+
+
+def asociar(documento, servicio, trabajadores):
+    """Guarda la faena y los trabajadores; el texto `trabajador` muestra sus nombres."""
+    documento.servicio = servicio
+    campos = ['servicio']
+    if trabajadores:
+        documento.trabajador = ', '.join(t.nombre for t in trabajadores)[:180]
+        campos.append('trabajador')
+    documento.save(update_fields=campos)
+    documento.trabajadores.set(trabajadores)
+
+
+ESTADOS_BUSQUEDA = ('VIGENTE', 'POR_VENCER', 'VENCIDO')
+
+
+def filtrar_documentos(qs, p):
+    """RF_05 CA3 (HR-08): búsqueda por faena (`servicio`, o `sin` para los de la empresa), trabajador y estado."""
+    if p.get('empresa'):
+        qs = qs.filter(carpeta__departamento__empresa_id=p['empresa'])
+    servicio = p.get('servicio')
+    if servicio:
+        if servicio == 'sin':
+            qs = qs.filter(servicio__isnull=True)
+        elif servicio.isdigit():
+            qs = qs.filter(servicio_id=servicio)
+        else:
+            error('Faena no válida')
+    trabajador = p.get('trabajador_id')
+    if trabajador:
+        if not trabajador.isdigit():
+            error('Trabajador no válido')
+        qs = qs.filter(Q(trabajadores=trabajador) | Q(registro__trabajadores=trabajador)).distinct()
+    estado = p.get('estado')
+    if estado:
+        if estado not in ESTADOS_BUSQUEDA:
+            error('Estado no válido')
+        hoy = date.today()
+        limite = hoy + timedelta(days=30)
+        qs = qs.filter({
+            'VENCIDO': Q(fecha_vencimiento__lt=hoy),
+            'POR_VENCER': Q(fecha_vencimiento__gte=hoy, fecha_vencimiento__lte=limite),
+            'VIGENTE': Q(fecha_vencimiento__isnull=True) | Q(fecha_vencimiento__gt=limite),
+        }[estado])
     return qs
 
 
@@ -641,9 +720,7 @@ class DocumentosView(APIView):
     permission_classes = (IsAuthenticated,)
 
     def get(self, request):
-        qs = documentos_visibles(request.user)
-        if request.query_params.get('empresa'):
-            qs = qs.filter(carpeta__departamento__empresa_id=request.query_params['empresa'])
+        qs = filtrar_documentos(documentos_visibles(request.user), request.query_params)
         return Response([documento_json(d) for d in qs])
 
     def post(self, request):
@@ -662,6 +739,7 @@ class DocumentosView(APIView):
             error('Adjunta el documento escaneado')
         carpeta = carpeta_de_empresa(empresa, d.get('departamento'), d['carpeta'])
         tipo = tipo_del_catalogo(d.get('tipo_id'), obligatorio=False)
+        servicio, trabajadores = faena_y_trabajadores(request.user, empresa, d.get('servicio_id'), d.get('trabajadores'))
         extension = '.pdf' if 'application/pdf' in archivos[0][:40] else '.png' if 'image/png' in archivos[0][:40] else '.jpg'
         try:
             documento = guardar_archivo(
@@ -671,6 +749,7 @@ class DocumentosView(APIView):
                 obligatorio=bool(d.get('obligatorio', True)), origen=Documento.Origen.ESCANEO, tipo_documento=tipo)
         except ValueError as e:
             error(str(e))
+        asociar(documento, servicio, trabajadores)
         _auditar(request, 'ESCANEAR', 'documento', documento.id, documento.nombre, empresa)
         return Response(documento_json(documento), status=201)
 
@@ -699,6 +778,9 @@ class CargaMasivaView(APIView):
             error('Elige la carpeta de destino')
         tipo = tipo_del_catalogo(d.get('tipo_id'))
         vence = vencimiento(tipo, date.today(), fecha_o_nada(d.get('fecha_vencimiento')))
+        # HR-08: la faena y los trabajadores se aplican a todo el lote.
+        ids = d.getlist('trabajadores') if hasattr(d, 'getlist') else d.get('trabajadores')
+        servicio, trabajadores = faena_y_trabajadores(request.user, empresa, d.get('servicio_id'), ids)
         guardados, rechazados = [], []
         for a in archivos:
             nombre = str(a.get('nombre', 'archivo'))
@@ -706,6 +788,7 @@ class CargaMasivaView(APIView):
                 archivo = a.get('archivo') or archivo_desde_data_url(nombre, a.get('contenido'))
                 doc = guardar_archivo(request.user, carpeta, nombre.rsplit('.', 1)[0], tipo.nombre, archivo,
                                       fecha_vencimiento=vence, origen=Documento.Origen.CARGA, tipo_documento=tipo)
+                asociar(doc, servicio, trabajadores)
                 guardados.append(documento_json(doc))
             except (ValueError, ValidationError) as e:
                 rechazados.append({'archivo': nombre, 'motivo': motivo_de(getattr(e, 'detail', str(e)))})
@@ -991,7 +1074,7 @@ class RegistrosView(APIView):
                 tipo=tipo.nombre if tipo else 'Registro', tipo_documento=tipo,
                 fecha_vencimiento=vencimiento(tipo, ahora.date(), None),
                 fecha_documento=ahora.date(), fecha_carga=ahora, cargado_por=usuario, trabajador=nombre_de(usuario),
-                origen=Documento.Origen.FORMATO, obligatorio=True)
+                origen=Documento.Origen.FORMATO, obligatorio=True, servicio=servicio)
             registro = Registro.objects.create(formato=formato, version=version.version, empresa=empresa,
                                                servicio=servicio, usuario=usuario, valores=valores,
                                                automaticos=automaticos, documento=documento)
@@ -1001,6 +1084,8 @@ class RegistrosView(APIView):
             registro.save(update_fields=['hash_sha256'])
             # RF_08 CA4: el registro queda asociado a los trabajadores involucrados (ya validados contra la nómina).
             registro.trabajadores.set({int(v) for _, v in pares})
+            # HR-08: el documento del registro queda con la faena y los trabajadores del registro.
+            documento.trabajadores.set({int(v) for _, v in pares})
         _auditar(request, 'ENVIAR', 'registro', registro.id, formato.codigo, empresa)
         return Response(registro_json(registro), status=201)
 

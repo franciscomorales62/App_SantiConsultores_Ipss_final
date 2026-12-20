@@ -129,7 +129,16 @@ export function crearMockApi(retardoMs = 250): MockApi {
   // RF_07 CA1 (HR-07): catálogo global de tipos; cada documento de la demo se liga a su tipo.
   let tiposDocumento: TipoDocumento[] = tiposDocumentoIniciales()
   const tipoPorNombre = (nombre?: string) => tiposDocumento.find((t) => t.nombre.toLowerCase() === (nombre ?? '').trim().toLowerCase())
-  const documentos: Documento[] = documentosIniciales().map((d) => ({ ...d, tipo_documento_id: tipoPorNombre(d.tipo)?.id ?? null }))
+  /** HR-08 (igual que la migración 0017): el texto `trabajador` se enlaza con la nómina si el nombre es único en la empresa. */
+  const enlazarPorNombre = (d: Documento) => {
+    const clave = (x: string) => x.trim().replace(/\s+/g, ' ').toLowerCase()
+    const candidatos = trabajadoresIniciales.filter((t) => t.empresa_id === d.empresa_id && clave(t.nombre) === clave(d.trabajador))
+    return candidatos.length === 1 ? [{ id: candidatos[0].id, nombre: candidatos[0].nombre }] : []
+  }
+  const documentos: Documento[] = documentosIniciales().map((d) => ({
+    ...d, tipo_documento_id: tipoPorNombre(d.tipo)?.id ?? null, servicio_id: d.servicio_id ?? null,
+    servicio: serviciosIniciales.find((s) => s.id === d.servicio_id)?.nombre ?? null, trabajadores: enlazarPorNombre(d),
+  }))
   /** Documento de cada registro: un registro de formato solo cumple un requisito si está APROBADO (HR-07). */
   const registroDeDocumento = new Map<number, number>()
   /** Tipo activo del catálogo; `actual` se acepta aunque esté desactivado (ya estaba asignado). */
@@ -147,10 +156,39 @@ export function crearMockApi(retardoMs = 250): MockApi {
     vence ?? (tipo?.vigencia_dias ? sumarDias(fecha, tipo.vigencia_dias) : null)
   let formatos: Formato[] = formatosIniciales()
   let registros: Registro[] = []
-  /** RF_08 CA4 (HR-04): trabajadores de la nómina que participan en cada registro, por id del documento del registro. */
-  const participantes = new Map<number, number[]>()
   /** RF_02 CA3 (HR-04): ficha de nómina de la cuenta, por el RUT de la cuenta dentro de su empresa. */
   const nominaDe = (u: Usuario) => trabajadores.find((t) => t.empresa_id === u.empresa_id && !!u.rut && limpiarRut(t.rut) === limpiarRut(u.rut))
+
+  /**
+   * RF_02 CA3 y CA4: el trabajador ve solo los documentos asociados a su ficha de nómina (HR-08) o de los registros
+   * donde participa; el supervisor, los de sus faenas y los de la empresa sin faena.
+   */
+  const documentoVisible = (u: Usuario, d: Documento) => {
+    if (u.rol === 'TRABAJADOR') {
+      const ficha = nominaDe(u)
+      return !!ficha && !!d.trabajadores?.some((t) => t.id === ficha.id)
+    }
+    return d.servicio_id == null || enSusFaenas(u, d.servicio_id)
+  }
+  /** RF_05 CA4 (HR-08): faena y trabajadores de un documento nuevo, validados contra la empresa. */
+  const faenaYTrabajadores = (u: Usuario, empresaId: number, servicioId?: number | null, ids: number[] = []) => {
+    let faena: Servicio | undefined
+    if (servicioId == null) {
+      if (asignadasDe(u)) throw new ApiError('Elige una de tus faenas para el documento', 400)
+    } else {
+      faena = servicios.find((s) => s.id === servicioId && s.empresa_id === empresaId)
+      if (!faena) throw new ApiError('La faena no pertenece a la empresa', 400)
+      if (!enSusFaenas(u, faena.id)) throw new ApiError('No tienes asignada esa faena', 403)
+    }
+    const unicos = [...new Set(ids)]
+    const elegidos = trabajadores.filter((t) => t.empresa_id === empresaId && unicos.includes(t.id))
+    if (elegidos.length !== unicos.length) throw new ApiError('Los trabajadores deben ser de la nómina de la empresa', 400)
+    return {
+      servicio_id: faena?.id ?? null, servicio: faena?.nombre ?? null,
+      trabajadores: elegidos.map((t) => ({ id: t.id, nombre: t.nombre })),
+      ...(elegidos.length ? { trabajador: elegidos.map((t) => t.nombre).join(', ') } : {}),
+    }
+  }
 
   // RF_07, RF_12 y RF_13 (datos de la demo sin backend)
   const usuarioActual = () => usuarios.find((u) => u.id === sesionActual) ?? usuarios[0]
@@ -548,13 +586,7 @@ export function crearMockApi(retardoMs = 250): MockApi {
 
     async listarDocumentos(usuario, empresaId) {
       const visibles = documentos.filter((d) => puedeAccederEmpresa(usuario, d.empresa_id))
-      // El trabajador ve solo sus propios documentos (pauta, sección 4).
-      // Por su ficha de nómina: los registros donde participa y, hasta que HR-08 ligue los documentos cargados a la
-      // nómina, los cargados a su nombre si nadie más en la nómina de la empresa se llama igual.
-      const ficha = usuario.rol === 'TRABAJADOR' ? nominaDe(usuario) : undefined
-      const nombreUnico = !!ficha && trabajadores.filter((t) => t.empresa_id === ficha.empresa_id && t.nombre.toLowerCase() === ficha.nombre.toLowerCase()).length === 1
-      const propios = usuario.rol !== 'TRABAJADOR' ? visibles : !ficha ? [] : visibles.filter((d) => participantes.get(d.id)?.includes(ficha.id)
-        || (nombreUnico && d.origen !== 'FORMATO' && (d.trabajador ?? '').toLowerCase() === ficha.nombre.toLowerCase()))
+      const propios = visibles.filter((d) => documentoVisible(usuario, d))
       return esperar(empresaId ? propios.filter((d) => d.empresa_id === empresaId) : propios)
     },
 
@@ -565,13 +597,14 @@ export function crearMockApi(retardoMs = 250): MockApi {
       if (!datos.carpeta) throw new ApiError('Elige la carpeta de destino', 400)
       if (!datos.archivos.length) throw new ApiError('Adjunta el documento escaneado', 400)
       const tipo = tipoDelCatalogo(datos.tipo_id, false)
+      const asociacion = faenaYTrabajadores(usuario, datos.empresa_id, datos.servicio_id, datos.trabajadores)
       const hoy = hoyIso()
-      const { tipo_id: _tipo, ...resto } = datos
+      const { tipo_id: _tipo, servicio_id: _faena, trabajadores: _trab, ...resto } = datos
       const doc: Documento = {
         ...resto, id: Math.max(0, ...documentos.map((d) => d.id)) + 1, nombre: datos.nombre.trim(),
         tipo: tipo?.nombre ?? 'Escaneo', tipo_documento_id: tipo?.id ?? null,
         fecha_vencimiento: vencimiento(tipo, hoy, datos.fecha_vencimiento),
-        fecha_carga: hoy, origen: 'ESCANEO', observaciones: [],
+        fecha_carga: hoy, origen: 'ESCANEO', observaciones: [], ...asociacion,
       }
       documentos.push(doc)
       return esperar(doc)
@@ -584,6 +617,8 @@ export function crearMockApi(retardoMs = 250): MockApi {
       const carpeta = carpetas.find((c) => c.id === datos.carpeta_id && (c.empresa_id === null || c.empresa_id === datos.empresa_id))
       if (!carpeta) throw new ApiError('Elige la carpeta de destino', 400)
       const tipo = tipoDelCatalogo(datos.tipo_id, true)!
+      // HR-08: la faena y los trabajadores se aplican a todo el lote.
+      const asociacion = faenaYTrabajadores(usuario, datos.empresa_id, datos.servicio_id, datos.trabajadores)
       const hoy = hoyIso()
       const guardados: Documento[] = []
       const rechazados: { archivo: string; motivo: string }[] = []
@@ -595,7 +630,7 @@ export function crearMockApi(retardoMs = 250): MockApi {
           nombre: a.nombre.replace(/\.[^.]+$/, ''), nombre_original: a.nombre, tamano_bytes: a.tamano,
           departamento: carpeta.departamento, carpeta: carpeta.nombre, trabajador: '—', tipo: tipo.nombre, tipo_documento_id: tipo.id,
           fecha_carga: hoy, fecha_vencimiento: vencimiento(tipo, hoy, datos.fecha_vencimiento),
-          obligatorio: true, origen: 'CARGA', archivos: [a.contenido], observaciones: [],
+          obligatorio: true, origen: 'CARGA', archivos: [a.contenido], observaciones: [], ...asociacion,
         }
         documentos.push(doc)
         guardados.push(doc)
@@ -692,7 +727,7 @@ export function crearMockApi(retardoMs = 250): MockApi {
       // El registro queda guardado en la carpeta del formato.
       const carpeta = carpetas.find((c) => c.id === f.carpeta_id)
       const idDocumento = documentos.length + 100
-      participantes.set(idDocumento, [...new Set(trabajadoresDelRegistro(version.campos, datos.valores).map(Number))])
+      const ids = new Set(trabajadoresDelRegistro(version.campos, datos.valores).map(Number))
       registroDeDocumento.set(idDocumento, registro.id)
       const tipo = tiposDocumento.find((t) => t.id === f.tipo_documento_id)
       documentos.push({
@@ -700,6 +735,9 @@ export function crearMockApi(retardoMs = 250): MockApi {
         departamento: f.departamento, carpeta: carpeta?.nombre ?? 'Sin carpeta', trabajador: datos.automaticos.usuario,
         fecha_carga: datos.automaticos.fecha, fecha_vencimiento: vencimiento(tipo, datos.automaticos.fecha, null), obligatorio: true,
         origen: 'FORMATO', tipo: tipo?.nombre ?? 'Registro', tipo_documento_id: tipo?.id ?? null,
+        // HR-08: el documento del registro toma la faena y los trabajadores del registro.
+        servicio_id: faena?.id ?? null, servicio: faena?.nombre ?? null,
+        trabajadores: trabajadores.filter((t) => ids.has(t.id)).map((t) => ({ id: t.id, nombre: t.nombre })),
       })
       return esperar(registro)
     },
@@ -777,12 +815,12 @@ export function crearMockApi(retardoMs = 250): MockApi {
       const limite = sumarDias(hoy, 30)
       const alertas: Alerta[] = []
       for (const d of documentos) {
-        if (!puedeAccederEmpresa(u, d.empresa_id) || !d.fecha_vencimiento || d.fecha_vencimiento > limite) continue
+        if (!puedeAccederEmpresa(u, d.empresa_id) || !documentoVisible(u, d) || !d.fecha_vencimiento || d.fecha_vencimiento > limite) continue
         const vencido = d.fecha_vencimiento < hoy
         alertas.push({ tipo: vencido ? 'VENCIDO' : 'POR_VENCER', empresa_id: d.empresa_id, documento_id: d.id, titulo: d.nombre,
           fecha: d.fecha_vencimiento, detalle: vencido ? 'Documento vencido' : 'Documento por vencer' })
       }
-      // El supervisor ve los requisitos de los mandantes de sus faenas (los documentos aún no se ligan a una faena).
+      // El supervisor ve los requisitos de los mandantes de sus faenas.
       const asignadas = asignadasDe(u)
       const mandantes = asignadas && servicios.filter((s) => asignadas.includes(s.id)).map((s) => s.mandante)
       for (const r of requisitos.filter((x) => x.activo && puedeAccederEmpresa(u, x.empresa_id) && (!mandantes || mandantes.includes(x.mandante))).map(conEstado)) {

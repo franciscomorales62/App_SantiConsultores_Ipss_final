@@ -89,7 +89,7 @@ export function documentosIniciales(): Documento[] {
     { id: 4, empresa_id: 1, nombre: 'Inducción ODI / Derecho a Saber', tipo: 'Capacitación', departamento: 'PRP', carpeta: 'Capacitación', trabajador: 'Luis Muñoz', fecha_carga: enDias(-400), fecha_vencimiento: enDias(-5), obligatorio: true },
     { id: 5, empresa_id: 1, nombre: 'Liquidación de sueldo', tipo: 'Remuneraciones', departamento: 'RRHH', carpeta: 'Control documental mensual', trabajador: 'Luis Muñoz', fecha_carga: null, fecha_vencimiento: null, obligatorio: true },
     { id: 6, empresa_id: 1, nombre: 'Certificado F30-1', tipo: 'Certificado', departamento: 'ADM', carpeta: 'Acreditación', trabajador: '—', fecha_carga: enDias(-10), fecha_vencimiento: enDias(20), obligatorio: true },
-    { id: 7, empresa_id: 1, nombre: 'Plan de faena', tipo: 'Plan', departamento: 'OPE', carpeta: 'Reportes diarios', trabajador: '—', fecha_carga: enDias(-60), fecha_vencimiento: enDias(300), obligatorio: false },
+    { id: 7, empresa_id: 1, nombre: 'Plan de faena', tipo: 'Plan', departamento: 'OPE', carpeta: 'Reportes diarios', trabajador: '—', fecha_carga: enDias(-60), fecha_vencimiento: enDias(300), obligatorio: false, servicio_id: 1 },
     { id: 8, empresa_id: 2, nombre: 'Contrato de trabajo', departamento: 'RRHH', tipo: 'Contrato', carpeta: 'Carpeta de ingreso', trabajador: 'Javier Araya', fecha_carga: enDias(-90), fecha_vencimiento: null, obligatorio: true },
     { id: 9, empresa_id: 2, nombre: 'Examen preocupacional', tipo: 'Examen', departamento: 'PRP', carpeta: 'Capacitación', trabajador: 'Javier Araya', fecha_carga: enDias(-100), fecha_vencimiento: enDias(200), obligatorio: true },
   ]
