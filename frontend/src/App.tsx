@@ -12,6 +12,7 @@ import { Formatos } from './pages/Formatos'
 import { LlenarFormato } from './pages/LlenarFormato'
 import { Login } from './pages/Login'
 import { RecuperarClave } from './pages/RecuperarClave'
+import { RestablecerClave } from './pages/RestablecerClave'
 import { CambiarClave } from './pages/CambiarClave'
 import { ElegirEmpresa } from './pages/ElegirEmpresa'
 import { Registros } from './pages/Registros'
@@ -28,6 +29,7 @@ export function AppRoutes() {
     <Routes>
       <Route path="/login" element={<Login />} />
       <Route path="/recuperar" element={<RecuperarClave />} />
+      <Route path="/restablecer" element={<RestablecerClave />} />
       <Route path="/cambiar-clave" element={<CambiarClave />} />
       <Route path="/elegir-empresa" element={<ElegirEmpresa />} />
       <Route element={<RutaProtegida><Layout /></RutaProtegida>}>

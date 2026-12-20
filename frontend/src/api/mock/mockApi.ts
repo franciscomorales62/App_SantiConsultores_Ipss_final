@@ -16,8 +16,14 @@ import {
 } from './data'
 import { carpetasIniciales, formatosIniciales } from './formatos'
 
+/** Correo simulado de la demo: el enlace de recuperación que recibiría la persona (RF_01 CA4). */
+export interface CorreoMock { para: string; empresa: string; enlace: string }
+export type MockApi = ApiService & { buzon: CorreoMock[] }
+
+const ENLACE_INVALIDO = 'El enlace es inválido o venció. Solicita uno nuevo.'
+
 /** Implementación en memoria del contrato de la API, para pruebas sin backend. */
-export function crearMockApi(retardoMs = 250): ApiService {
+export function crearMockApi(retardoMs = 250): MockApi {
   let empresas: Empresa[] = empresasIniciales.map((e) => ({ ...e }))
   let usuarios: Usuario[] = usuariosIniciales.map((u) => ({ ...u }))
   // Sesión de la demo: cuenta actual y cuentas de la misma persona verificadas con la clave.
@@ -35,6 +41,11 @@ export function crearMockApi(retardoMs = 250): ApiService {
     const faenas = faenasDeSesion(u)
     return { token: `mock-token-${u.id}`, usuario: { ...u, empresas_disponibles: disponibles, servicios: faenas, servicio_id: faenas.length === 1 ? faenas[0] : null } }
   }
+  // RF_01 CA4 (HR-05): contraseñas restablecidas, enlaces de recuperación vigentes y buzón simulado.
+  const clavesPropias = new Map<number, string>()
+  const solicitudes = new Map<string, number>()
+  const buzon: CorreoMock[] = []
+  let folioSolicitud = 0
   // RF_13: faenas editables y faenas asignadas a cada supervisor (igual que AsignacionServicio del backend).
   let servicios: Servicio[] = serviciosIniciales.map((s) => ({ ...s }))
   const asignaciones: { usuario_id: number; servicio_id: number }[] = usuariosIniciales
@@ -223,11 +234,11 @@ export function crearMockApi(retardoMs = 250): ApiService {
     if (formatos.some((f) => f.codigo === codigo && f.id !== idActual)) throw new ApiError('Ya existe un formato con ese código', 400)
   }
 
-  return {
+  const api: ApiService = {
     async login(correo, clave, rutEmpresa) {
       const incorrecto = new ApiError('Correo o contraseña incorrectos', 401)
       const c = correo.trim().toLowerCase()
-      const claveDe = (u: Usuario) => (u.debe_cambiar_clave ? CLAVE_INICIAL : CLAVE_DEMO)
+      const claveDe = (u: Usuario) => clavesPropias.get(u.id) ?? (u.debe_cambiar_clave ? CLAVE_INICIAL : CLAVE_DEMO)
       const candidatas = usuarios.filter((u) => u.correo === c && u.activo !== false)
       let usuario: Usuario | undefined
       if (rutEmpresa) {
@@ -248,7 +259,7 @@ export function crearMockApi(retardoMs = 250): ApiService {
       if (reg.bloqueadoHasta > ahora) {
         throw new ApiError('Cuenta bloqueada temporalmente por intentos fallidos. Intenta nuevamente en 15 minutos.', 423)
       }
-      const claveValida = usuario.debe_cambiar_clave ? clave === CLAVE_INICIAL : clave === CLAVE_DEMO
+      const claveValida = clave === claveDe(usuario)
       if (!claveValida || usuario.activo === false) {
         reg.fallidos = reg.bloqueadoHasta && reg.bloqueadoHasta <= ahora ? 1 : reg.fallidos + 1
         reg.bloqueadoHasta = reg.fallidos >= 5 ? ahora + 15 * 60 * 1000 : 0
@@ -277,7 +288,34 @@ export function crearMockApi(retardoMs = 250): ApiService {
 
     async recuperarClave(correo) {
       if (!correo.includes('@')) throw new ApiError('Correo no válido', 400)
+      // Igual que el backend: un correo por cada cuenta habilitada de la persona (Santi y cada empresa cliente).
+      const c = correo.trim().toLowerCase()
+      for (const u of usuarios.filter((x) => x.correo === c && x.activo !== false)) {
+        if (u.empresa_id !== null && empresas.find((e) => e.id === u.empresa_id)?.activo === false) continue
+        const solicitud = `rst-${u.id}-${++folioSolicitud}`
+        solicitudes.set(solicitud, u.id)
+        buzon.push({ para: u.correo, empresa: opcionDe(u).empresa, enlace: `#/restablecer?solicitud=${solicitud}` })
+      }
       // Por seguridad la respuesta es la misma exista o no el correo.
+      return esperar(undefined)
+    },
+
+    async verificarRestablecimiento(solicitud) {
+      if (!solicitudes.has(solicitud)) throw new ApiError(ENLACE_INVALIDO, 400)
+      return esperar(undefined)
+    },
+
+    async restablecerClave(solicitud, clave) {
+      const id = solicitudes.get(solicitud)
+      if (id === undefined) throw new ApiError(ENLACE_INVALIDO, 400)
+      if (clave.length < 8 || !/[a-zA-Z]/.test(clave) || !/\d/.test(clave)) {
+        throw new ApiError('La contraseña debe tener al menos 8 caracteres, con letras y números', 400)
+      }
+      clavesPropias.set(id, clave)
+      // La clave nueva invalida todos los enlaces de esa cuenta (un solo uso), la desbloquea y quita la clave inicial.
+      for (const [s, u] of [...solicitudes]) if (u === id) solicitudes.delete(s)
+      intentos.delete(id)
+      usuarios = usuarios.map((u) => (u.id === id ? { ...u, debe_cambiar_clave: false } : u))
       return esperar(undefined)
     },
 
@@ -729,4 +767,5 @@ export function crearMockApi(retardoMs = 250): ApiService {
       return esperar(eventos)
     },
   }
+  return Object.assign(api, { buzon })
 }

@@ -193,4 +193,15 @@ describe('httpApi · elegir y cambiar empresa', () => {
     expect([listar[0], listar[1].method ?? 'GET']).toEqual(['/api/servicios/4/supervisores/', 'GET'])
     expect([asignar[0], asignar[1].method, cuerpo(asignar)]).toEqual(['/api/servicios/4/supervisores/', 'PUT', { usuario_ids: [3, 8] }])
   })
+
+  it('restablecer: verifica el enlace y envía la clave nueva sin token (HR-05)', async () => {
+    const fetchMock = vi.fn(() => respuesta(204))
+    vi.stubGlobal('fetch', fetchMock)
+    const api = crearHttpApi('/api', () => null)
+    await api.verificarRestablecimiento('abc')
+    await api.restablecerClave('abc', 'Nueva2026')
+    const [verificar, restablecer] = llamadasDe(fetchMock)
+    expect([verificar[0], verificar[1].method, cuerpo(verificar)]).toEqual(['/api/auth/verificar-restablecimiento/', 'POST', { solicitud: 'abc' }])
+    expect([restablecer[0], restablecer[1].method, cuerpo(restablecer)]).toEqual(['/api/auth/restablecer/', 'POST', { solicitud: 'abc', password: 'Nueva2026' }])
+  })
 })

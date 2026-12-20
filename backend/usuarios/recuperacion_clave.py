@@ -16,7 +16,9 @@ from rest_framework.response import Response
 from rest_framework.throttling import SimpleRateThrottle
 from rest_framework.views import APIView
 
-from .acceso_correo import AccesoCorreoSerializer
+from .acceso_correo import AccesoCorreoSerializer, _bitacora_acceso, cuentas_de_correo, opcion_de
+from .models import ClaveInicial, IntentosAcceso
+from .vinculos_empresa import correo_normalizado
 
 AVISO = 'Si los datos coinciden con una cuenta habilitada, recibirás un enlace por correo.'
 ENLACE_INVALIDO = 'El enlace es inválido o venció. Solicita uno nuevo.'
@@ -91,17 +93,25 @@ def cuenta_habilitada(cuenta):
     return cuenta.is_active and (vinculo is None or vinculo.empresa.activa)
 
 
+def enlace_de(solicitud):
+    """La app usa HashRouter: la ruta va después de '#/'."""
+    return url_publica().rstrip('/') + '/#/restablecer?' + urlencode({'solicitud': solicitud})
+
+
 def enviar_enlace(cuenta):
     solicitud = signing.dumps({
         'uid': str(cuenta.pk),
         'token': default_token_generator.make_token(cuenta),
     }, salt=SELLO)
-    enlace = url_publica() + '#restablecer?' + urlencode({'solicitud': solicitud})
+    enlace = enlace_de(solicitud)
+    # Una persona puede tener cuenta en varias empresas: cada correo indica de cuál es el enlace.
+    empresa = opcion_de(cuenta)['empresa']
     conexion = correo_saliente()
     if getattr(conexion, 'stream', None) is not None:
         raise ValueError('La recuperación necesita un buzón de correo.')
     mensaje = EmailMultiAlternatives(
-        'Restablece tu contraseña de SantiApp',
+        f'Restablece tu contraseña de SantiApp · {empresa}',
+        f'Cuenta: {empresa}\n\n'
         'Abre este enlace para elegir una contraseña nueva. Vence en una hora.\n\n'
         + enlace + '\n\nSi no pediste este cambio, puedes ignorar el correo.',
         os.environ.get('SANTIAPP_SMTP_REMITENTE') or settings.DEFAULT_FROM_EMAIL,
@@ -112,12 +122,14 @@ def enviar_enlace(cuenta):
         format_html(
             '<div lang="es" style="font-family:Arial,sans-serif;color:#172338;line-height:1.5">'
             '<h1 style="font-size:22px">Restablece tu contraseña de SantiApp</h1>'
+            '<p>Cuenta: <strong>{}</strong></p>'
             '<p>Usa el botón para elegir una contraseña nueva. El enlace vence en una hora.</p>'
             '<p><a href="{}" style="display:inline-block;padding:12px 20px;'
             'border-radius:6px;background-color:#1746b5;color:#ffffff;text-decoration:none;'
             'font-weight:bold">Restablecer contraseña</a></p>'
             '<p>Si no pediste este cambio, puedes ignorar el correo.</p>'
             '</div>',
+            empresa,
             enlace,
         ),
         'text/html',
@@ -134,15 +146,27 @@ class SolicitarRecuperacionView(APIView):
     def post(self, request):
         serializer = SolicitudSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        try:
-            cuenta = AccesoCorreoSerializer().buscar_usuario(serializer.validated_data)
-        except serializers.ValidationError:
-            cuenta = None
-        if cuenta is not None and cuenta_habilitada(cuenta):
+        datos = serializer.validated_data
+        if datos.get('rut_empresa'):
+            try:
+                cuentas = [AccesoCorreoSerializer().buscar_usuario(datos)]
+            except serializers.ValidationError:
+                cuentas = []
+        else:
+            # RF_01 CA4: sin RUT, todas las cuentas de la persona (la interna de Santi y las de cada empresa
+            # cliente). Cada una recibe su propio correo con su enlace.
+            cuentas = cuentas_de_correo(correo_normalizado(datos['email']))
+        for cuenta in cuentas:
+            if cuenta is None or not cuenta_habilitada(cuenta):
+                continue
+            _bitacora_acceso(cuenta, 'SOLICITAR_RESTABLECER', request)
             try:
                 enviar_enlace(cuenta)
             except Exception as error:
-                logger.error('Falló el envío de recuperación (%s).', type(error).__name__)
+                # Sin URL pública o sin SMTP la respuesta no cambia (no revela si el correo existe): queda en el log.
+                logger.error('No se pudo enviar el correo de recuperación de la cuenta %s: %s: %s',
+                             cuenta.pk, type(error).__name__, error)
+        # La respuesta es siempre la misma: no revela si el correo existe.
         return Response({'detail': AVISO}, status=202)
 
 
@@ -192,6 +216,11 @@ class CambiarClaveView(APIView):
                 password_validation.validate_password(clave, cuenta)
             except ValidacionDjango as error:
                 raise serializers.ValidationError({'password': error.messages}) from error
+            # Cambiar la clave invalida el enlace (el token depende de ella): es de un solo uso.
             cuenta.set_password(clave)
             cuenta.save(update_fields=['password'])
+            # Quien recupera su clave queda desbloqueado y ya no usa la clave inicial.
+            IntentosAcceso.objects.filter(usuario=cuenta).update(fallidos=0, bloqueado_hasta=None)
+            ClaveInicial.objects.filter(usuario=cuenta).delete()
+        _bitacora_acceso(cuenta, 'RESTABLECER_CLAVE', request)
         return Response({'detail': 'Contraseña actualizada.'})

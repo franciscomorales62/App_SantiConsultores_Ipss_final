@@ -1,6 +1,6 @@
 # Contrato de API entre frontend y backend · SantiApp
 
-Versión del contrato: **2.5** (20-12-2026) · **implementado y verificado** en el backend de este repositorio
+Versión del contrato: **2.6** (20-12-2026) · **implementado y verificado** en el backend de este repositorio
 
 Este documento es el acuerdo entre el frontend (React + TypeScript) y el backend (Django REST Framework).
 Si alguna de las dos partes necesita cambiar algo de lo que aquí se describe, se actualiza este archivo **antes** de programar, se sube la versión del contrato y se avisa al equipo.
@@ -129,7 +129,17 @@ También incluye `servicios` (IDs de las faenas **activas** donde registra: las 
 **Clave inicial.** Un usuario creado sin contraseña queda con la clave `1234` y `debe_cambiar_clave: true`. El frontend lo envía a la pantalla "Elige tu contraseña" antes de cualquier otra.
 **`POST /api/auth/cambiar-clave/`** `{ "clave_actual", "clave_nueva" }` → `204`. La nueva debe cumplir RNF_04 (8 caracteres, letras y números, no común) y ser distinta de `1234`.
 
-**Recuperación:** `POST /api/auth/recuperar/` `{ "email" }` → responde igual exista o no la cuenta; `verificar-restablecimiento/` y `restablecer/` completan el flujo por correo.
+**Recuperación (RF_01 CA4, HR-05):** tres endpoints públicos, sin token.
+- `POST /api/auth/recuperar/` `{ "email", "rut_empresa"? }` → `202 { "detail": "Si los datos coinciden con una cuenta habilitada, recibirás un enlace por correo." }`. La respuesta es siempre la misma, exista o no la cuenta.
+  - Sin `rut_empresa`, cada cuenta habilitada de la persona recibe **su propio correo**: la interna de Santi y la de cada empresa cliente activa. El asunto y el cuerpo indican la empresa (`Cuenta: <razón social>`).
+  - El enlace es `<SANTIAPP_PUBLIC_URL>/#/restablecer?solicitud=…` y vence en una hora.
+  - Si falta `SANTIAPP_PUBLIC_URL` o falla el SMTP, la respuesta no cambia y el error queda en el log del backend.
+  - Límite de 5 solicitudes por hora por IP (`429`). Bitácora `SOLICITAR_RESTABLECER` por cuenta.
+- `POST /api/auth/verificar-restablecimiento/` `{ "solicitud" }` → `204` si el enlace sirve; `400 { "detail": "El enlace es inválido o venció. Solicita uno nuevo." }` si no.
+- `POST /api/auth/restablecer/` `{ "solicitud", "password" }` → `200 { "detail": "Contraseña actualizada." }`. La clave pasa por los validadores de RNF_04 (`400 { "password": [...] }`).
+  - El enlace es de un solo uso: cambiar la clave lo invalida.
+  - Al restablecer se desbloquea la cuenta (`IntentosAcceso` en cero) y se quita la clave inicial (`ClaveInicial`). Bitácora `RESTABLECER_CLAVE`.
+- Frontend: la ruta pública `#/restablecer` verifica el enlace, pide la clave nueva dos veces y vuelve a `#/login` con un aviso.
 
 ### 5.2 Clientes, usuarios, servicios y nómina
 
@@ -334,6 +344,7 @@ Errores: `400` si el formato no está publicado, si la versión no existe o si f
 | 1.1 | 29-11-2026 | Reunión con la clienta: subida de documentos escaneados, observaciones con fecha "actualizar hasta", campo `escaneo` y `codigo_ref` en formatos. |
 | 1.2 | 29-11-2026 | RF_01 login con RUT de empresa y bloqueo 5/15 min; RF_04 crear/editar/desactivar usuarios; RF_05 carpetas por empresa (crear, renombrar, eliminar vacía) y filtros; RF_06 carga masiva con validación por archivo. |
 | 2.1 | 29-11-2026 | Ingreso solo con correo y contraseña; si la persona está en varias empresas, `409` con la lista para elegir. `POST /api/auth/cambiar-empresa/` y `empresas_disponibles` en `/auth/yo/`. El RUT de empresa ya no se escribe al iniciar sesión. |
+| 2.6 | 20-12-2026 | RF_01 CA4 (HR-05): el enlace de recuperación abre `#/restablecer`; sin RUT se envía un correo por cada cuenta de la persona (también las de empresas cliente), con la razón social; restablecer desbloquea, quita la clave inicial y queda en la bitácora. |
 | 2.5 | 20-12-2026 | RF_02 CA3 (HR-04): la cuenta del trabajador se vincula con su ficha de nómina por RUT; ve los registros donde participa (`Registro.trabajadores`, con backfill) y sus documentos cargados por nombre solo si no hay homónimos en la nómina. Una cuenta sin ficha recibe `[]`. |
 | 2.4 | 20-12-2026 | RF_02 CA4 (HR-03): el supervisor ve y registra solo en sus faenas asignadas (servicios, nómina, registros, calendario, tareas y alertas); `GET` y `PUT /api/servicios/{id}/supervisores/`; `servicio_id` obligatorio para el supervisor y trabajadores de la nómina de la faena; `servicios` y `servicio_id` en `/auth/yo/`. |
 | 2.3 | 19-12-2026 | RF_13 CA1 (HR-02): nómina administrable: `activo`, `servicio_id` opcional, `?todos=1`, `POST /api/trabajadores/` y `PATCH /api/trabajadores/{id}/`. |

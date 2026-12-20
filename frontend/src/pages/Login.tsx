@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react'
-import { Link, Navigate, useNavigate } from 'react-router-dom'
+import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../auth/AuthContext'
 import { seccionInicial } from '../auth/permissions'
 import { MODO_DEMO } from '../api'
@@ -21,6 +21,8 @@ const CUENTAS_DEMO = [
 export function Login() {
   const { usuario, iniciarSesion, eligiendoEmpresa } = useAuth()
   const navigate = useNavigate()
+  // HR-05: aviso al volver de restablecer la contraseña.
+  const aviso = (useLocation().state as { aviso?: string } | null)?.aviso
   const [correo, setCorreo] = useState('')
   const [clave, setClave] = useState('')
   const [error, setError] = useState<string | null>(null)
@@ -86,6 +88,7 @@ export function Login() {
         <span className="eyebrow">Acceso · Plataforma</span>
         <h1>Iniciar sesión</h1>
         <p className="sub">Entra con tu cuenta para llenar formatos y revisar el cumplimiento.</p>
+        {aviso && <p className="aviso aviso-ok" role="status">{aviso}</p>}
 
         <label>
           Correo

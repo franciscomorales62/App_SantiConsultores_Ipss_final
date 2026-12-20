@@ -196,6 +196,8 @@ export function crearHttpApi(baseUrl: string, almacen: AlmacenTokens | (() => st
       return sesionCon(await post<{ access: string; refresh: string }>('/auth/cambiar-empresa/', { seleccion }))
     },
     recuperarClave: (correo) => post<void>('/auth/recuperar/', { email: correo }),
+    verificarRestablecimiento: (solicitud) => post<void>('/auth/verificar-restablecimiento/', { solicitud }),
+    restablecerClave: (solicitud, clave) => post<void>('/auth/restablecer/', { solicitud, password: clave }),
     cambiarClave: (actual, nueva) => post<void>('/auth/cambiar-clave/', { clave_actual: actual, clave_nueva: nueva }),
 
     async listarEmpresas(usuario) {

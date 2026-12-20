@@ -31,6 +31,10 @@ export interface ApiService {
   /** RF_01: las cuentas de empresas cliente ingresan con su correo y el RUT de la empresa. */
   login(correo: string, clave: string, rutEmpresa?: string): Promise<Sesion>
   recuperarClave(correo: string): Promise<void>
+  /** RF_01 CA4 (HR-05): comprueba el enlace del correo de recuperación (un solo uso, vence en una hora). */
+  verificarRestablecimiento(solicitud: string): Promise<void>
+  /** Fija la contraseña nueva con el enlace del correo. Desbloquea la cuenta. */
+  restablecerClave(solicitud: string, clave: string): Promise<void>
   /** Cambio de contraseña (obligatorio si la cuenta tiene la clave inicial). */
   cambiarClave(actual: string, nueva: string): Promise<void>
   /** Cambia la sesión a otra empresa de la misma persona, sin pedir la contraseña. */
