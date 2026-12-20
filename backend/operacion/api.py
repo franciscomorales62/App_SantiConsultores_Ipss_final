@@ -1188,12 +1188,22 @@ class RegistrosView(APIView):
             # HR-08: el documento del registro queda con la faena y los trabajadores del registro.
             documento.trabajadores.set(ids_trabajadores)
             actualizar_requeridos_de([documento.pk])
+            # HR-16 (RF_10 CA4): constancia de cada firma (metadatos y hash de la imagen); va antes del PDF, que
+            # muestra los datos de cada firma.
+            from .firmas import nombre_firmante, registrar_firmas
+            firmas = registrar_firmas(
+                registro, version.campos, capturada_por=usuario, rol_usuario=rol_actual(usuario),
+                dispositivo=request.META.get('HTTP_USER_AGENT', ''), ip=request.META.get('REMOTE_ADDR'),
+                nomina={t.pk: t for t in TrabajadorNomina.objects.filter(pk__in=ids_trabajadores)})
             # HR-13 (RF_08 CA4): el PDF del registro queda guardado en su carpeta, con su SHA-256.
             from .pdf_registro import guardar_pdf
             guardar_pdf(registro)
             # HR-14: un AST NO APTO avisa a los prevencionistas de la empresa (app y correo).
             avisados = avisar_no_apto(registro, criticos) if avisa_no_apto else None
         _auditar(request, 'ENVIAR', 'registro', registro.id, formato.codigo, empresa)
+        for f in firmas:
+            _auditar(request, 'FIRMAR', 'firma', f.id,
+                     f'{formato.codigo} folio {registro.id:06d} · {f.etiqueta} · {nombre_firmante(f)} · presencial', empresa)
         if avisados is not None:
             _auditar(request, 'NO_APTO', 'registro', registro.id,
                      f'{formato.codigo}: {"; ".join(criticos)}. Avisados: {len(avisados)} prevencionista(s).', empresa)

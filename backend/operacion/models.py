@@ -314,3 +314,49 @@ class Notificacion(models.Model):
     class Meta:
         ordering = ('-creada', '-id')
         indexes = [models.Index(fields=('usuario', 'leida'))]
+
+
+class Firma(models.Model):
+    """RF_10 CA4 (HR-16; H-11): constancia de cada firma dibujada en el canvas.
+
+    La imagen sigue en `Registro.valores` (no se rompe la huella ni el PDF); aquí quedan los metadatos y el hash de
+    la imagen. Inmodificable como la bitácora, y sin CASCADE: se conserva aunque se desactive al usuario (RF_04 CA3).
+    La FK a la solicitud de firma a distancia se agrega en HR-18.
+    """
+    class Modalidad(models.TextChoices):
+        PRESENCIAL = 'PRESENCIAL', 'Presencial'
+        DISTANCIA = 'DISTANCIA', 'A distancia'
+
+    class Identificacion(models.TextChoices):
+        SELECCION_NOMINA = 'SELECCION_NOMINA', 'Elegido de la nómina'
+        SESION = 'SESION', 'Sesión del firmante'
+        SIN_DATO = 'SIN_DATO', 'Sin dato (registro anterior)'
+
+    registro = models.ForeignKey(Registro, on_delete=models.PROTECT, null=True, blank=True, related_name='firmas')
+    documento = models.ForeignKey(Documento, on_delete=models.PROTECT, null=True, blank=True, related_name='firmas')
+    campo_id = models.CharField(max_length=80)
+    fila = models.PositiveIntegerField(null=True, blank=True)
+    etiqueta = models.CharField(max_length=180, blank=True, default='')
+    firmante_nomina = models.ForeignKey(TrabajadorNomina, on_delete=models.PROTECT, null=True, blank=True,
+                                        related_name='firmas')
+    firmante_usuario = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, blank=True,
+                                         related_name='firmas_propias')
+    modalidad = models.CharField(max_length=10, choices=Modalidad.choices, default=Modalidad.PRESENCIAL)
+    identificacion = models.CharField(max_length=16, choices=Identificacion.choices)
+    imagen_sha256 = models.CharField(max_length=64)
+    capturada_en = models.DateTimeField()
+    capturada_por = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, blank=True,
+                                      related_name='firmas_capturadas')
+    dispositivo = models.CharField(max_length=255, blank=True, default='')
+    ip = models.GenericIPAddressField(null=True, blank=True)
+
+    class Meta:
+        ordering = ('registro_id', 'campo_id', 'fila', 'id')
+
+    def save(self, *args, **kwargs):
+        if self.pk:
+            raise ValueError('Una firma no se modifica')
+        super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise ValueError('Una firma no se elimina')

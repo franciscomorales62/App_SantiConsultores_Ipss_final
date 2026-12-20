@@ -1,6 +1,6 @@
 # Contrato de API entre frontend y backend · SantiApp
 
-Versión del contrato: **2.15** (20-12-2026) · **implementado y verificado** en el backend de este repositorio
+Versión del contrato: **2.16** (20-12-2026) · **implementado y verificado** en el backend de este repositorio
 
 Este documento es el acuerdo entre el frontend (React + TypeScript) y el backend (Django REST Framework).
 Si alguna de las dos partes necesita cambiar algo de lo que aquí se describe, se actualiza este archivo **antes** de programar, se sube la versión del contrato y se avisa al equipo.
@@ -395,6 +395,8 @@ Respuesta `201`: el `Registro` con `id` y `estado: "ENVIADO"`. El backend ademá
 - `GET /api/notificaciones/` → las notificaciones de la propia cuenta (hasta 100, las más recientes primero): `{id, tipo, mensaje, registro_id, documento_id, leida, creada}`.
 - `POST /api/notificaciones/{id}/leida/` → la marca como leída y la devuelve. Una notificación de otra cuenta da `404`.
 
+**Constancia de firma (RF_10 CA4, HR-16):** la API no cambia. Al recibir un registro, el servidor guarda una `Firma` por cada firma dibujada (campos `firma` y celdas `firma` de las tablas): firmante (trabajador de la nómina o cuenta), modalidad `PRESENCIAL`, identificación `SELECCION_NOMINA`, SHA-256 de la imagen, hora del servidor, quién la capturó, dispositivo (*user agent*) e IP. Es inmodificable. La imagen sigue en `valores`. Cada firma queda en la bitácora (`FIRMAR`) y el PDF muestra bajo cada firma quién firmó, cuándo y la modalidad.
+
 **PDF guardado del registro (RF_08 CA4, HR-13):**
 - El documento del registro guarda el PDF como su archivo: `nombre_original` (`<código>_<AAAAMMDD>_folio<NNNNNN>.pdf`), `tamano_bytes`, tipo `application/pdf` y `hash_sha256` del archivo. Tiene la faena (`servicio_id`), los trabajadores, el tipo del formato y queda `PENDIENTE` hasta que se valide.
 - `trabajador` (texto) son los nombres de los trabajadores del registro, separados por coma; ya no es quien lo envió.
@@ -445,6 +447,7 @@ Errores: `400` si el formato no está publicado, si la versión no existe o si f
 | 1.1 | 29-11-2026 | Reunión con la clienta: subida de documentos escaneados, observaciones con fecha "actualizar hasta", campo `escaneo` y `codigo_ref` en formatos. |
 | 1.2 | 29-11-2026 | RF_01 login con RUT de empresa y bloqueo 5/15 min; RF_04 crear/editar/desactivar usuarios; RF_05 carpetas por empresa (crear, renombrar, eliminar vacía) y filtros; RF_06 carga masiva con validación por archivo. |
 | 2.1 | 29-11-2026 | Ingreso solo con correo y contraseña; si la persona está en varias empresas, `409` con la lista para elegir. `POST /api/auth/cambiar-empresa/` y `empresas_disponibles` en `/auth/yo/`. El RUT de empresa ya no se escribe al iniciar sesión. |
+| 2.16 | 20-12-2026 | RF_10 CA4 (HR-16): constancia `Firma` de cada firma del registro (sin cambios en la API), bitácora `FIRMAR` y metadatos de la firma en el PDF. |
 | 2.15 | 20-12-2026 | RF_08 CA5 (HR-14): `automaticos.resultado` y `criticos_en_no` calculados por el servidor; notificaciones `NO_APTO` del AST a los prevencionistas; `GET /api/notificaciones/` y `POST /api/notificaciones/{id}/leida/`. |
 | 2.14 | 20-12-2026 | RF_08 CA4 (HR-13): el documento de un registro guarda su PDF con `hash_sha256`; ambas descargas entregan ese archivo; se regenera al validar; `trabajador` son los trabajadores del registro. |
 | 2.13 | 20-12-2026 | RF_13 CA2 (HR-27): el SUPERVISOR programa tareas en sus faenas; las tareas guardan `nombre`, `cargos`, `procedimiento_id`, `documentos_requeridos` y quién las creó (`creada_por`); el supervisor elimina solo las suyas (`puede_eliminar`). |

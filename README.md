@@ -49,7 +49,7 @@ Se ingresa solo con correo y contraseña.
 ## Pruebas
 
 ```bash
-cd backend && python manage.py test usuarios operacion     # 298 pruebas
+cd backend && python manage.py test usuarios operacion     # 303 pruebas
 cd frontend && npm test                                    # 224 pruebas · casos CP por requerimiento
 ```
 

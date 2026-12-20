@@ -20,7 +20,7 @@ from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.lib.units import cm
 from reportlab.platypus import Image, KeepTogether, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
-from .models import TrabajadorNomina, VersionFormato
+from .models import Firma, TrabajadorNomina, VersionFormato
 
 AZUL = colors.HexColor('#0b76a8')
 GRIS = colors.HexColor('#f1f4f6')
@@ -93,6 +93,18 @@ def _celda(campo, valor, nomina):
     return Paragraph(_txt(valor), N)
 
 
+def _texto_firma(f):
+    """HR-16 (RF_10 CA4): quién firmó, cuándo (hora del servidor) y la modalidad, bajo cada firma."""
+    from .firmas import nombre_firmante
+    cuando = timezone.localtime(f.capturada_en).strftime('%d-%m-%Y %H:%M:%S')
+    extra = ' · registro anterior a la constancia de firma' if f.identificacion == Firma.Identificacion.SIN_DATO else ''
+    return Paragraph(_txt(f'Firmó: {nombre_firmante(f)} · {cuando} · {f.get_modalidad_display().lower()}{extra}'), CHICO)
+
+
+def _con_firma(flowable, firma):
+    return [flowable, _texto_firma(firma)] if firma is not None else flowable
+
+
 def huella(registro):
     """SHA-256 del contenido del registro: qué formato, de quién, de qué empresa y faena, y todos los valores
     (firmas dibujadas y fotos incluidas). Se guarda al enviar y se recalcula para verificar (RNF_03)."""
@@ -116,6 +128,8 @@ def generar_pdf(registro):
     campos = version.campos if version else []
     formato, empresa, servicio = registro.formato, registro.empresa, registro.servicio
     nomina = {str(t.pk): t for t in TrabajadorNomina.objects.filter(empresa=registro.empresa_id)}
+    firmas = {(f.campo_id, f.fila): f for f in Firma.objects.filter(registro=registro).select_related(
+        'firmante_nomina', 'firmante_usuario__vinculo_empresa')} if registro.pk else {}
     local = timezone.localtime(registro.creado)
 
     h = []
@@ -154,8 +168,9 @@ def generar_pdf(registro):
         if tipo == 'tabla':
             cols = campo.get('columnas') or []
             filas = [[Paragraph(f'<b>{_txt(c.get("etiqueta"))}</b>', N) for c in cols]]
-            for fila in (valor or []):
-                filas.append([_celda(c, (fila or {}).get(c.get('id')), nomina) for c in cols])
+            for i, fila in enumerate(valor or []):
+                filas.append([_con_firma(_celda(c, (fila or {}).get(c.get('id')), nomina),
+                                         firmas.get((cid, i)) if c.get('tipo') == 'firma' else None) for c in cols])
             if len(filas) == 1:
                 filas.append([Paragraph('—', N)] * len(cols))
             tt = Table(filas, colWidths=[16.5 * cm / max(len(cols), 1)] * len(cols), repeatRows=1)
@@ -164,6 +179,8 @@ def generar_pdf(registro):
             bloque.append(tt)
         else:
             bloque.append(_celda(campo, valor, nomina))
+            if tipo == 'firma' and (cid, None) in firmas:
+                bloque.append(_texto_firma(firmas[(cid, None)]))
         obs, fotos = valores.get(f'{cid}__obs'), valores.get(f'{cid}__fotos')
         if obs:
             bloque.append(Paragraph(f'<i>Observación:</i> {_txt(obs)}', N))
