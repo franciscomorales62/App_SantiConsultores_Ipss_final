@@ -19,8 +19,10 @@ function MensajeError({ id, errores }: { id: string; errores: Errores }) {
 }
 
 /** Control para un campo simple (todo excepto tabla y sna). Se usa también dentro de las tablas. */
-function Control({ campo, valor, onCambio, nomina, idHtml, etiqueta }: {
+function Control({ campo, valor, onCambio, nomina, idHtml, etiqueta, firmante }: {
   campo: Campo; valor: ValorCampo | undefined; onCambio(v: ValorCampo): void; nomina: Trabajador[]; idHtml: string; etiqueta: string
+  /** HR-17: en una tabla con trabajador, quién firma esa fila (null si aún no se elige). */
+  firmante?: string | null
 }) {
   const texto = (valor ?? '') as string
   switch (campo.tipo) {
@@ -69,7 +71,7 @@ function Control({ campo, valor, onCambio, nomina, idHtml, etiqueta }: {
     case 'escaneo':
       return <FotoInput valor={(Array.isArray(valor) ? valor : []) as string[]} onCambio={onCambio} etiqueta={etiqueta} modo={campo.tipo} />
     case 'firma':
-      return <FirmaPad valor={(valor as string) || null} onCambio={onCambio} etiqueta={etiqueta} />
+      return <FirmaPad valor={(valor as string) || null} onCambio={onCambio} etiqueta={etiqueta} firmante={firmante} />
     default:
       return <input id={idHtml} value={texto} onChange={(e) => onCambio(e.target.value)} />
   }
@@ -122,6 +124,13 @@ function CampoTabla({ campo, valores, errores, onCambio, nomina }: Props & { cam
   const cambiarCelda = (i: number, col: string, v: ValorCampo) =>
     onCambio(campo.id, filas.map((f, j) => (j === i ? { ...f, [col]: v } : f)))
   const nuevaFila = () => Object.fromEntries(columnas.map((c) => [c.id, null]))
+  // RF_10 CA3 (HR-17): la firma de cada fila es del trabajador elegido de la nómina en esa misma fila.
+  const colTrabajador = columnas.find((c) => c.tipo === 'trabajador')?.id
+  const firmanteDe = (fila: Record<string, ValorCampo>) => {
+    if (!colTrabajador) return undefined
+    const t = nomina.find((n) => String(n.id) === String(fila[colTrabajador] ?? ''))
+    return t ? `${t.nombre} (RUT ${t.rut})` : null
+  }
 
   return (
     <div className="tabla-rep">
@@ -134,7 +143,8 @@ function CampoTabla({ campo, valores, errores, onCambio, nomina }: Props & { cam
             return (
               <div key={col.id} className="tabla-celda">
                 {col.tipo !== 'firma' ? <label htmlFor={idHtml}>{etiqueta}</label> : <span className="etq">{etiqueta}</span>}
-                <Control campo={col} valor={fila[col.id]} nomina={nomina} idHtml={idHtml} etiqueta={etiqueta} onCambio={(v) => cambiarCelda(i, col.id, v)} />
+                <Control campo={col} valor={fila[col.id]} nomina={nomina} idHtml={idHtml} etiqueta={etiqueta} onCambio={(v) => cambiarCelda(i, col.id, v)}
+                  firmante={col.tipo === 'firma' ? firmanteDe(fila) : undefined} />
                 <MensajeError id={`${campo.id}.${i}.${col.id}`} errores={errores} />
               </div>
             )

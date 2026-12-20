@@ -164,9 +164,16 @@ def validar_registro(campos, valores):
             if len(filas) < minimo:
                 errores[cid] = 'Agrega al menos una fila' if minimo == 1 else f'Agrega al menos {minimo} filas'
             vistos = set()
+            columnas = campo.get('columnas') or []
+            col_trab = next((c.get('id') for c in columnas if c.get('tipo') == 'trabajador'), None)
             for i, fila in enumerate(filas):
                 fila = fila if isinstance(fila, dict) else {}
-                for col in campo.get('columnas') or []:
+                # RF_10 CA3 (HR-17): la firma presencial de una fila es del trabajador elegido de la nómina en esa
+                # fila; una firma sin trabajador no identifica a nadie y se rechaza.
+                if col_trab and fila.get(col_trab) in (None, '') and any(
+                        c.get('tipo') == 'firma' and fila.get(c.get('id')) for c in columnas):
+                    errores[f'{cid}.{i}.{col_trab}'] = 'Elige al trabajador que firma en esta fila'
+                for col in columnas:
                     valor_celda = fila.get(col.get('id'))
                     e = _validar_simple(col, valor_celda)
                     # Cada trabajador firma una sola vez por tabla (lista de asistentes).
@@ -175,7 +182,7 @@ def validar_registro(campos, valores):
                             e = 'Este trabajador ya está en la lista'
                         vistos.add((col.get('id'), str(valor_celda)))
                     if e:
-                        errores[f'{cid}.{i}.{col.get("id")}'] = e
+                        errores.setdefault(f'{cid}.{i}.{col.get("id")}', e)
             continue
         e = _validar_simple(campo, valor)
         if e:

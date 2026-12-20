@@ -98,7 +98,12 @@ def _texto_firma(f):
     from .firmas import nombre_firmante
     cuando = timezone.localtime(f.capturada_en).strftime('%d-%m-%Y %H:%M:%S')
     extra = ' · registro anterior a la constancia de firma' if f.identificacion == Firma.Identificacion.SIN_DATO else ''
-    return Paragraph(_txt(f'Firmó: {nombre_firmante(f)} · {cuando} · {f.get_modalidad_display().lower()}{extra}'), CHICO)
+    texto = f'Firmó: {nombre_firmante(f)} · {cuando} · {f.get_modalidad_display().lower()}{extra}'
+    # RF_10 CA3 (HR-17): quien eligió al trabajador de la nómina declara haber verificado su cédula en persona.
+    if f.identificacion == Firma.Identificacion.SELECCION_NOMINA and f.firmante_nomina_id and f.capturada_por_id:
+        u = f.capturada_por
+        texto += f'. Identidad verificada presencialmente por: {u.get_full_name().strip() or u.username}'
+    return Paragraph(_txt(texto), CHICO)
 
 
 def _con_firma(flowable, firma):
@@ -129,7 +134,7 @@ def generar_pdf(registro):
     formato, empresa, servicio = registro.formato, registro.empresa, registro.servicio
     nomina = {str(t.pk): t for t in TrabajadorNomina.objects.filter(empresa=registro.empresa_id)}
     firmas = {(f.campo_id, f.fila): f for f in Firma.objects.filter(registro=registro).select_related(
-        'firmante_nomina', 'firmante_usuario__vinculo_empresa')} if registro.pk else {}
+        'firmante_nomina', 'firmante_usuario__vinculo_empresa', 'capturada_por')} if registro.pk else {}
     local = timezone.localtime(registro.creado)
 
     h = []

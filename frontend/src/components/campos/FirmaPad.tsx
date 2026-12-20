@@ -4,7 +4,14 @@ import { useEffect, useRef, useState, type PointerEvent } from 'react'
  * Firma manuscrita en pantalla (captura Fi): la persona dibuja con el dedo o el mouse sobre un canvas
  * y la firma se guarda como imagen PNG en base64. No se acepta un lienzo sin trazo.
  */
-export function FirmaPad({ valor, onCambio, etiqueta }: { valor: string | null; onCambio(v: string | null): void; etiqueta: string }) {
+export function FirmaPad({ valor, onCambio, etiqueta, firmante }: {
+  valor: string | null; onCambio(v: string | null): void; etiqueta: string
+  /**
+   * RF_10 CA3 (HR-17): firma presencial de un trabajador elegido de la nómina (filas de asistentes, cuadrilla…).
+   * `undefined`: el campo no es de un trabajador de la nómina; `null`: aún no se elige al trabajador de la fila.
+   */
+  firmante?: string | null
+}) {
   const lienzo = useRef<HTMLCanvasElement>(null)
   const dibujando = useRef(false)
   const movio = useRef(false)
@@ -84,6 +91,14 @@ export function FirmaPad({ valor, onCambio, etiqueta }: { valor: string | null; 
     )
   }
   if (!abierta) {
+    if (firmante === null) {
+      return (
+        <>
+          <button type="button" className="btn btn-sec btn-chico firma-boton" disabled>✍ Firmar</button>
+          <p className="ayuda">Elige primero al trabajador que firma en esta fila.</p>
+        </>
+      )
+    }
     return <button type="button" className="btn btn-sec btn-chico firma-boton" onClick={() => setAbierta(true)}>✍ Firmar</button>
   }
   return (
@@ -92,6 +107,7 @@ export function FirmaPad({ valor, onCambio, etiqueta }: { valor: string | null; 
         ref={lienzo} width={520} height={160} aria-label={`Área de firma: ${etiqueta}`}
         onPointerDown={inicio} onPointerMove={mover} onPointerUp={fin} onPointerLeave={fin} onPointerCancel={fin}
       />
+      {firmante && <p className="ayuda">Firma: <strong>{firmante}</strong>. Verifica su cédula de identidad antes de que firme.</p>}
       {!conTrazo && <p className="ayuda">Dibuja la firma con el dedo o el mouse dentro del recuadro.</p>}
       <div className="acciones">
         <button type="button" className="btn btn-chico" onClick={aceptar} disabled={!conTrazo}>Aceptar firma</button>

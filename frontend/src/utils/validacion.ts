@@ -60,7 +60,14 @@ export function validarRegistro(campos: Campo[], valores: Valores): Errores {
       const min = campo.min_filas ?? (campo.obligatorio ? 1 : 0)
       if (filas.length < min) errores[campo.id] = min === 1 ? 'Agrega al menos una fila' : `Agrega al menos ${min} filas`
       const vistos = new Set<string>()
+      const colTrab = (campo.columnas ?? []).find((c) => c.tipo === 'trabajador')?.id
       filas.forEach((fila, i) => {
+        // RF_10 CA3 (HR-17): una firma sin trabajador en su fila no identifica a nadie. Misma regla en el backend.
+        const t = colTrab ? fila[colTrab] : undefined
+        if (colTrab && (t === null || t === undefined || t === '') &&
+            (campo.columnas ?? []).some((c) => c.tipo === 'firma' && fila[c.id])) {
+          errores[`${campo.id}.${i}.${colTrab}`] = 'Elige al trabajador que firma en esta fila'
+        }
         for (const col of campo.columnas ?? []) {
           let e = validarSimple(col, fila[col.id])
           // Cada trabajador firma una sola vez por tabla (lista de asistentes). Misma regla en el backend.
@@ -70,7 +77,7 @@ export function validarRegistro(campos: Campo[], valores: Valores): Errores {
             if (vistos.has(k)) e = 'Este trabajador ya está en la lista'
             vistos.add(k)
           }
-          if (e) errores[`${campo.id}.${i}.${col.id}`] = e
+          if (e) errores[`${campo.id}.${i}.${col.id}`] ??= e
         }
       })
       continue
