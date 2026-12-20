@@ -117,6 +117,10 @@ export function crearMockApi(retardoMs = 250): ApiService {
   const documentos: Documento[] = documentosIniciales()
   let formatos: Formato[] = formatosIniciales()
   let registros: Registro[] = []
+  /** RF_08 CA4 (HR-04): trabajadores de la nómina que participan en cada registro, por id del documento del registro. */
+  const participantes = new Map<number, number[]>()
+  /** RF_02 CA3 (HR-04): ficha de nómina de la cuenta, por el RUT de la cuenta dentro de su empresa. */
+  const nominaDe = (u: Usuario) => trabajadores.find((t) => t.empresa_id === u.empresa_id && !!u.rut && limpiarRut(t.rut) === limpiarRut(u.rut))
 
   // RF_07, RF_12 y RF_13 (datos de la demo sin backend)
   const usuarioActual = () => usuarios.find((u) => u.id === sesionActual) ?? usuarios[0]
@@ -470,7 +474,12 @@ export function crearMockApi(retardoMs = 250): ApiService {
     async listarDocumentos(usuario, empresaId) {
       const visibles = documentos.filter((d) => puedeAccederEmpresa(usuario, d.empresa_id))
       // El trabajador ve solo sus propios documentos (pauta, sección 4).
-      const propios = usuario.rol === 'TRABAJADOR' ? visibles.filter((d) => d.trabajador === usuario.nombre) : visibles
+      // Por su ficha de nómina: los registros donde participa y, hasta que HR-08 ligue los documentos cargados a la
+      // nómina, los cargados a su nombre si nadie más en la nómina de la empresa se llama igual.
+      const ficha = usuario.rol === 'TRABAJADOR' ? nominaDe(usuario) : undefined
+      const nombreUnico = !!ficha && trabajadores.filter((t) => t.empresa_id === ficha.empresa_id && t.nombre.toLowerCase() === ficha.nombre.toLowerCase()).length === 1
+      const propios = usuario.rol !== 'TRABAJADOR' ? visibles : !ficha ? [] : visibles.filter((d) => participantes.get(d.id)?.includes(ficha.id)
+        || (nombreUnico && d.origen !== 'FORMATO' && (d.trabajador ?? '').toLowerCase() === ficha.nombre.toLowerCase()))
       return esperar(empresaId ? propios.filter((d) => d.empresa_id === empresaId) : propios)
     },
 
@@ -599,8 +608,10 @@ export function crearMockApi(retardoMs = 250): ApiService {
       registros = [...registros, registro]
       // El registro queda guardado en la carpeta del formato.
       const carpeta = carpetas.find((c) => c.id === f.carpeta_id)
+      const idDocumento = documentos.length + 100
+      participantes.set(idDocumento, [...new Set(trabajadoresDelRegistro(version.campos, datos.valores).map(Number))])
       documentos.push({
-        id: documentos.length + 100, empresa_id: datos.empresa_id, nombre: `${f.codigo} · ${f.nombre}`,
+        id: idDocumento, empresa_id: datos.empresa_id, nombre: `${f.codigo} · ${f.nombre}`,
         departamento: f.departamento, carpeta: carpeta?.nombre ?? 'Sin carpeta', trabajador: datos.automaticos.usuario,
         fecha_carga: datos.automaticos.fecha, fecha_vencimiento: null, obligatorio: true, origen: 'FORMATO',
       })

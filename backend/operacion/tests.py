@@ -412,6 +412,8 @@ class DocumentosTests(Base):
         self.assertEqual(r.data['observaciones'][0]['actualizar_hasta'], '2026-12-15')
         Documento.objects.create(carpeta_id=Documento.objects.get(pk=doc).carpeta_id, nombre='Ajeno', tipo='C',
                                  fecha_documento='2026-11-01', trabajador='Otra Persona')
+        # HR-04: la cuenta ve lo suyo según su ficha de nómina (mismo RUT que su vínculo con la empresa).
+        TrabajadorNomina.objects.create(empresa=self.empresa, nombre='Trabajador Prueba', rut='13111111-1', cargo='Rigger')
         self.como('Trabajador')
         self.assertEqual([d['nombre'] for d in self.client.get('/api/documentos/').data], ['Anexo'])
 
@@ -740,3 +742,80 @@ class FaenasAsignadasTests(Base):
         self.assertTrue(titulos)  # los de su faena siguen apareciendo
         self.como('Prevencionista')
         self.assertIn('Solo de B', {a['titulo'] for a in self.client.get('/api/alertas/').data})
+
+
+class TrabajadorVeLoSuyoTests(Base):
+    """RF_02 CA3 (HR-04): la cuenta del trabajador se vincula con su ficha de nómina por el RUT."""
+
+    def setUp(self):
+        super().setUp()
+        self.faena = Servicio.objects.filter(empresa=self.empresa).order_by('id').first()
+        AsignacionServicio.objects.create(usuario=self.cuentas['Supervisor'], servicio=self.faena)
+        # La cuenta 'Trabajador' de Base tiene el RUT 13111111-1 en su vínculo.
+        self.ficha = TrabajadorNomina.objects.create(empresa=self.empresa, servicio=self.faena, nombre='Trabajador Prueba',
+                                                     rut='13111111-1', cargo='Rigger')
+        self.otro = TrabajadorNomina.objects.filter(empresa=self.empresa, servicio=self.faena).exclude(pk=self.ficha.pk).first()
+
+    def charla(self, *fichas):
+        self.como('Supervisor')
+        formato = Formato.objects.get(codigo='SC-PRP-CHA-01')
+        r = self.client.post('/api/registros/', {
+            'formato_id': formato.pk, 'version': 1, 'empresa_id': self.empresa.pk, 'servicio_id': self.faena.pk,
+            'valores': {'tema': 'Uso de EPP', 'asistentes': [{'trabajador': str(f.pk), 'firma': FIRMA} for f in fichas],
+                        'foto': [PNG], 'firma_supervisor': FIRMA},
+            'automaticos': {}}, format='json')
+        self.assertEqual(r.status_code, 201, r.data)
+        return Registro.objects.get(pk=r.data['id'])
+
+    def documentos(self, cuenta=None):
+        self.client.force_authenticate(cuenta or self.cuentas['Trabajador'])
+        r = self.client.get('/api/documentos/')
+        self.assertEqual(r.status_code, 200)
+        return {d['id'] for d in r.data}
+
+    def test_ve_el_pdf_de_la_charla_donde_firmo_y_no_el_de_otra(self):
+        propia, ajena = self.charla(self.ficha, self.otro), self.charla(self.otro)
+        self.assertEqual(set(propia.trabajadores.all()), {self.ficha, self.otro})
+        self.assertEqual(list(ajena.trabajadores.all()), [self.otro])
+        visibles = self.documentos()
+        self.assertIn(propia.documento_id, visibles)
+        self.assertNotIn(ajena.documento_id, visibles)
+        r = self.client.get(f'/api/documentos/{propia.documento_id}/descargar/')
+        self.assertEqual((r.status_code, r['Content-Type']), (200, 'application/pdf'))
+        self.assertEqual(self.client.get(f'/api/documentos/{ajena.documento_id}/descargar/').status_code, 404)
+        # Los registros de la empresa siguen cerrados para el trabajador (P0).
+        self.assertEqual(self.client.get('/api/registros/').status_code, 403)
+        self.assertEqual(self.client.get(f'/api/registros/{propia.pk}/pdf/').status_code, 403)
+
+    def test_un_homonimo_en_otra_ficha_no_ve_documentos_ajenos(self):
+        propia = self.charla(self.ficha)
+        carpeta = propia.documento.carpeta
+        contrato = Documento.objects.create(carpeta=carpeta, nombre='Contrato', tipo='Contrato',
+                                            fecha_documento='2026-11-01', trabajador='Trabajador Prueba')
+        self.assertIn(contrato.pk, self.documentos())  # nombre único en la nómina: es suyo
+        # Otra persona con el mismo nombre (otro RUT) y su propia cuenta.
+        homonima = TrabajadorNomina.objects.create(empresa=self.empresa, servicio=self.faena, nombre='Trabajador Prueba',
+                                                   rut='12345678-5', cargo='Soldador')
+        cuenta = get_user_model().objects.create_user('homonimo', email='h@op.test', first_name='Trabajador',
+                                                      last_name='Prueba')
+        cuenta.groups.add(Group.objects.get(name='Trabajador'))
+        VinculoEmpresa.objects.create(usuario=cuenta, empresa=self.empresa, rut=homonima.rut, correo=cuenta.email)
+        self.assertEqual(self.documentos(cuenta), set())
+        # Con homónimos en la nómina, un documento ligado solo por el nombre no lo ve ninguno (hasta HR-08).
+        self.assertEqual(self.documentos(), {propia.documento_id})
+
+    def test_cuenta_sin_ficha_recibe_lista_vacia(self):
+        self.charla(self.otro)
+        self.ficha.delete()
+        self.assertEqual(self.documentos(), set())
+        from .api import nomina_de
+        self.assertIsNone(nomina_de(self.cuentas['Trabajador'], self.otra))  # tampoco tiene ficha en otra empresa
+
+    def test_backfill_enlaza_los_registros_existentes(self):
+        from importlib import import_module
+
+        from django.apps import apps
+        registro = self.charla(self.ficha, self.otro)
+        registro.trabajadores.clear()
+        import_module('operacion.migrations.0007_registro_trabajadores').enlazar_trabajadores(apps, None)
+        self.assertEqual(set(registro.trabajadores.all()), {self.ficha, self.otro})

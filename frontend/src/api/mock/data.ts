@@ -40,10 +40,14 @@ function rutFicticio(cuerpo: number): string {
   return `${String(cuerpo).replace(/\B(?=(\d{3})+(?!\d))/g, '.')}-${dv}`
 }
 
-/** 20 trabajadores: 12 en el servicio 1, 6 en el 2 y 2 en el 3. */
+/**
+ * 20 trabajadores: 12 en el servicio 1, 6 en el 2 y 2 en el 3.
+ * Pedro Rojas tiene el mismo RUT que la cuenta trabajador@andinos.cl: así se vincula su cuenta con su ficha (HR-04).
+ */
 export const trabajadoresIniciales: Trabajador[] = NOMBRES.map((nombre, i) => {
   const servicio_id = i < 12 ? 1 : i < 18 ? 2 : 3
-  return { id: i + 1, empresa_id: servicio_id, servicio_id, nombre, rut: rutFicticio(15000000 + i * 137911), cargo: CARGOS[i % CARGOS.length], activo: true }
+  const rut = i === 0 ? '16.789.012-1' : rutFicticio(15000000 + i * 137911)
+  return { id: i + 1, empresa_id: servicio_id, servicio_id, nombre, rut, cargo: CARGOS[i % CARGOS.length], activo: true }
 })
 
 export const usuariosIniciales: Usuario[] = [

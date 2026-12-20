@@ -1,6 +1,6 @@
 # Contrato de API entre frontend y backend · SantiApp
 
-Versión del contrato: **2.4** (20-12-2026) · **implementado y verificado** en el backend de este repositorio
+Versión del contrato: **2.5** (20-12-2026) · **implementado y verificado** en el backend de este repositorio
 
 Este documento es el acuerdo entre el frontend (React + TypeScript) y el backend (Django REST Framework).
 Si alguna de las dos partes necesita cambiar algo de lo que aquí se describe, se actualiza este archivo **antes** de programar, se sube la versión del contrato y se avisa al equipo.
@@ -203,7 +203,11 @@ Respuesta `201`: el `Documento` con `origen: "ESCANEO"` y `fecha_carga` de hoy. 
   "fecha": "2026-11-29T14:00:00Z", "actualizar_hasta": "2026-12-15" }
 ```
 
-`actualizar_hasta` es opcional. Errores: `400` texto vacío, `403` rol sin permiso, `404` documento inexistente o de otra empresa. El frontend calcula el estado (vigente, por vencer a 30 días, vencido, faltante). Si el usuario es `TRABAJADOR`, solo se devuelven sus documentos.
+`actualizar_hasta` es opcional. Errores: `400` texto vacío, `403` rol sin permiso, `404` documento inexistente o de otra empresa. El frontend calcula el estado (vigente, por vencer a 30 días, vencido, faltante). Si el usuario es `TRABAJADOR`, solo se devuelven sus documentos (RF_02 CA3, HR-04). Su cuenta se vincula con su **ficha de nómina** por el RUT de su vínculo con la empresa. Ve:
+- los documentos de los registros donde participa (asistentes, firmantes…), por la relación `Registro.trabajadores`;
+- los documentos cargados con su nombre en `trabajador`, solo si nadie más en la nómina de la empresa se llama igual. Mientras HR-08 no ligue los documentos cargados a la nómina, un homónimo nunca ve documentos ajenos.
+
+Una cuenta sin ficha de nómina recibe `[]`. `GET /api/documentos/{id}/descargar/` sigue el mismo alcance (`404` para el resto), y `/api/registros/` sigue respondiendo `403` al TRABAJADOR.
 
 ### 5.4 Formatos (constructor)
 
@@ -303,6 +307,7 @@ Errores: `400` si el formato no está publicado, si la versión no existe o si f
 - Los demás roles pueden enviar `servicio_id: null` (registro sin faena) o una faena de su empresa. Un ID que no corresponde, incluido `0`, da `400` (`"La faena no pertenece a la empresa"`).
 - Una faena desactivada no recibe registros (`400`).
 - Los trabajadores del registro deben ser de la nómina activa **de esa faena** (si el registro no tiene faena, de la empresa). Si no, el error va en `errores` del campo: `"El trabajador no pertenece a la nómina de la faena"`.
+- Al guardarse, el registro queda asociado a esos trabajadores (RF_08 CA4, HR-04). Así cada trabajador ve el documento del registro en su sección Documentos.
 
 > En una versión siguiente del contrato, las fotos y firmas deberían subirse como archivos (`multipart/form-data` o almacenamiento S3) y el registro guardar solo la URL. Mientras tanto se aceptan en base64.
 
@@ -329,6 +334,7 @@ Errores: `400` si el formato no está publicado, si la versión no existe o si f
 | 1.1 | 29-11-2026 | Reunión con la clienta: subida de documentos escaneados, observaciones con fecha "actualizar hasta", campo `escaneo` y `codigo_ref` en formatos. |
 | 1.2 | 29-11-2026 | RF_01 login con RUT de empresa y bloqueo 5/15 min; RF_04 crear/editar/desactivar usuarios; RF_05 carpetas por empresa (crear, renombrar, eliminar vacía) y filtros; RF_06 carga masiva con validación por archivo. |
 | 2.1 | 29-11-2026 | Ingreso solo con correo y contraseña; si la persona está en varias empresas, `409` con la lista para elegir. `POST /api/auth/cambiar-empresa/` y `empresas_disponibles` en `/auth/yo/`. El RUT de empresa ya no se escribe al iniciar sesión. |
+| 2.5 | 20-12-2026 | RF_02 CA3 (HR-04): la cuenta del trabajador se vincula con su ficha de nómina por RUT; ve los registros donde participa (`Registro.trabajadores`, con backfill) y sus documentos cargados por nombre solo si no hay homónimos en la nómina. Una cuenta sin ficha recibe `[]`. |
 | 2.4 | 20-12-2026 | RF_02 CA4 (HR-03): el supervisor ve y registra solo en sus faenas asignadas (servicios, nómina, registros, calendario, tareas y alertas); `GET` y `PUT /api/servicios/{id}/supervisores/`; `servicio_id` obligatorio para el supervisor y trabajadores de la nómina de la faena; `servicios` y `servicio_id` en `/auth/yo/`. |
 | 2.3 | 19-12-2026 | RF_13 CA1 (HR-02): nómina administrable: `activo`, `servicio_id` opcional, `?todos=1`, `POST /api/trabajadores/` y `PATCH /api/trabajadores/{id}/`. |
 | 2.2 | 17-12-2026 | RF_13 CA1: faenas con `lugar` y `activa`, `POST /api/servicios/` y `PATCH /api/servicios/{id}/`; el supervisor crea faenas y queda asignado (`AsignacionServicio`). Formatos editables solo por SUPER_ADMIN. |

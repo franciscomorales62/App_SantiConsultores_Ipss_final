@@ -128,6 +128,8 @@ class Registro(models.Model):
     fecha_validacion = models.DateTimeField(null=True, blank=True)
     creado = models.DateTimeField(auto_now_add=True)
     documento = models.OneToOneField(Documento, on_delete=models.SET_NULL, null=True, blank=True, related_name='registro')
+    # RF_02 CA3 y RF_08 CA4 (HR-04): trabajadores de la nómina que participan en el registro (asistentes, firmantes…).
+    trabajadores = models.ManyToManyField(TrabajadorNomina, blank=True, related_name='registros')
     # RNF_03: huella SHA-256 del contenido calculada al enviar; permite detectar alteraciones posteriores.
     hash_sha256 = models.CharField(max_length=64, blank=True, default='')
 

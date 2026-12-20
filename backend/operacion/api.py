@@ -292,6 +292,18 @@ def puede_editar_trabajador(editables, servicio_id):
     return editables is True or servicio_id is None or servicio_id in editables
 
 
+def nomina_de(usuario, empresa):
+    """RF_02 CA3 (HR-04): ficha de nómina de la cuenta en esa empresa, por el RUT de su vínculo. None si no tiene."""
+    vinculo = getattr(usuario, 'vinculo_empresa', None)
+    if empresa is None or vinculo is None or vinculo.empresa_id != empresa.pk or not vinculo.rut:
+        return None
+    try:
+        rut = normalizar_rut(vinculo.rut)
+    except ValidationError:
+        rut = vinculo.rut
+    return TrabajadorNomina.objects.filter(empresa=empresa, rut=rut).first()
+
+
 def al_asignar_faena(trabajador, servicio_anterior_id):
     """Gancho de HR-11: al asignar o cambiar la faena se generarán los documentos requeridos del trabajador.
 
@@ -542,9 +554,18 @@ def documento_json(d):
 def documentos_visibles(usuario):
     qs = Documento.objects.filter(carpeta__departamento__empresa__in=empresas_visibles(usuario)).select_related(
         'carpeta__departamento').prefetch_related('observaciones__autor')
-    # El trabajador ve solo sus propios documentos (pauta, sección 4).
+    # RF_02 CA3: el trabajador ve solo sus propios documentos (pauta, sección 4), según su ficha de nómina.
     if puede(usuario, TRABAJADOR):
-        qs = qs.filter(trabajador__iexact=nombre_de(usuario))
+        ficha = nomina_de(usuario, empresa_usuario(usuario))
+        if ficha is None:
+            return qs.none()
+        # Registros donde participa (charla, AST, EPP…), por la relación con la nómina.
+        propios = Q(registro__trabajadores=ficha)
+        # Documentos cargados: mientras HR-08 no los ligue a la nómina, por el nombre de la ficha, y solo si nadie
+        # más en la nómina de la empresa se llama igual (un homónimo nunca ve documentos ajenos).
+        if TrabajadorNomina.objects.filter(empresa=ficha.empresa, nombre__iexact=ficha.nombre).count() == 1:
+            propios |= Q(trabajador__iexact=ficha.nombre) & ~Q(origen=Documento.Origen.FORMATO)
+        qs = qs.filter(propios).distinct()
     return qs
 
 
@@ -948,6 +969,8 @@ class RegistrosView(APIView):
             from .pdf_registro import huella
             registro.hash_sha256 = huella(registro)
             registro.save(update_fields=['hash_sha256'])
+            # RF_08 CA4: el registro queda asociado a los trabajadores involucrados (ya validados contra la nómina).
+            registro.trabajadores.set({int(v) for _, v in pares})
         _auditar(request, 'ENVIAR', 'registro', registro.id, formato.codigo, empresa)
         return Response(registro_json(registro), status=201)
 
