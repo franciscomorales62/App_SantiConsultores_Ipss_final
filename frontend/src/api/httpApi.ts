@@ -3,7 +3,7 @@ import { ApiError } from './types'
 import type {
   CambioEstadoDocumento, Carpeta, Documento, DocumentoRequerido, DocumentoInput, Empresa, EmpresaInput, Formato, Registro, ResumenCarga, Rol, Servicio, Sesion, SupervisorFaena,
   Trabajador, Usuario, UsuarioInput,
-  Alerta, EntradaBitacora, EventoCalendario, Requisito, TareaProgramada, TipoDocumento,
+  Alerta, EntradaBitacora, EventoCalendario, Notificacion, Requisito, TareaProgramada, TipoDocumento,
 } from '../types'
 import { formatearRut } from '../utils/rut'
 
@@ -295,6 +295,8 @@ export function crearHttpApi(baseUrl: string, almacen: AlmacenTokens | (() => st
     crearRequisito: (datos) => post<Requisito>('/requisitos/', datos),
     desactivarRequisito: (id) => pedir<void>(`/requisitos/${id}/`, { method: 'DELETE' }),
     listarAlertas: () => pedir<Alerta[]>('/alertas/'),
+    listarNotificaciones: () => pedir<Notificacion[]>('/notificaciones/'),
+    marcarNotificacionLeida: (id) => post<Notificacion>(`/notificaciones/${id}/leida/`, {}),
     listarBitacora: () => pedir<EntradaBitacora[]>('/bitacora/'),
     listarTareasProgramadas: () => pedir<TareaProgramada[]>('/tareas-programadas/'),
     programarTarea: (datos) => post<TareaProgramada>('/tareas-programadas/', datos),

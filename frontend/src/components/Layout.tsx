@@ -1,5 +1,7 @@
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { LogoMarca } from './Iconos'
+import { BotonAvisos, PanelAvisos } from './Avisos'
+import { useAvisos } from '../hooks/useAvisos'
 import { useAuth, useUsuario } from '../auth/AuthContext'
 import { NOMBRE_ROL, puedeVer, seccionInicial, type Seccion } from '../auth/permissions'
 import { MODO_DEMO } from '../api'
@@ -30,6 +32,7 @@ export function Layout() {
   }
   const navigate = useNavigate()
   const { pathname } = useLocation()
+  const avisos = useAvisos(pathname)
 
   function salir() {
     cerrarSesion()
@@ -67,6 +70,7 @@ export function Layout() {
               </select>
             )}
           </div>
+          <BotonAvisos sinLeer={avisos.sinLeer} abierto={avisos.abierto} alternar={() => avisos.setAbierto(!avisos.abierto)} />
           <button className="btn btn-sec" onClick={salir}>
             Cerrar sesión
           </button>
@@ -74,6 +78,7 @@ export function Layout() {
       </header>
       {/* key: cada cambio de ruta reinicia la animación de entrada */}
       <main className="contenido entrada" key={pathname}>
+        {avisos.abierto && <PanelAvisos avisos={avisos.avisos} cerrar={() => avisos.setAbierto(false)} marcarLeido={avisos.marcarLeido} />}
         <Outlet />
       </main>
     </div>

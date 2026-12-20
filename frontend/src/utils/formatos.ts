@@ -73,6 +73,12 @@ function orden(e: EstadoTarea) {
   return { ATRASADA: 0, PENDIENTE: 1, A_DEMANDA: 2, HECHA: 3 }[e]
 }
 
+/** RF_08 CA5 (HR-14): hay un registro de hoy de ese formato con resultado NO APTO (calculado por el servidor). */
+export function astNoAptoHoy(registros: Registro[], formatoId: number, ahora = new Date()): boolean {
+  const hoy = hoyIso(ahora)
+  return registros.some((r) => r.formato_id === formatoId && r.automaticos.fecha === hoy && r.automaticos.resultado === 'NO_APTO')
+}
+
 /** Porcentaje de tareas diarias cumplidas hoy. */
 export function avanceDiario(tareas: Tarea[]): number {
   const diarias = tareas.filter((t) => t.formato.frecuencia === 'DIARIA')

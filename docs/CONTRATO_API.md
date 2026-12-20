@@ -1,6 +1,6 @@
 # Contrato de API entre frontend y backend · SantiApp
 
-Versión del contrato: **2.14** (20-12-2026) · **implementado y verificado** en el backend de este repositorio
+Versión del contrato: **2.15** (20-12-2026) · **implementado y verificado** en el backend de este repositorio
 
 Este documento es el acuerdo entre el frontend (React + TypeScript) y el backend (Django REST Framework).
 Si alguna de las dos partes necesita cambiar algo de lo que aquí se describe, se actualiza este archivo **antes** de programar, se sube la versión del contrato y se avisa al equipo.
@@ -388,6 +388,13 @@ Forma de `valores` por tipo de campo:
 
 Respuesta `201`: el `Registro` con `id` y `estado: "ENVIADO"`. El backend además crea el documento en la carpeta del formato.
 
+**Resultado de aptitud y AST NO APTO (RF_08 CA5, HR-14):**
+- El servidor calcula el resultado de los campos Sí/No/N.A. y lo guarda en `automaticos.resultado` (`APTO`, `OBS` o `NO_APTO`) y `automaticos.criticos_en_no` (lista de ítems críticos en No). Ignora lo que envíe el cliente en esas claves. Un formato sin campos Sí/No/N.A. no las lleva; los registros anteriores tampoco.
+- Un ítem crítico en No deja todo el registro `NO_APTO`; un No no crítico, `OBS`.
+- Solo los formatos cuyo campo Sí/No/N.A. incluye la pregunta de aptitud ("Me encuentro en condiciones para trabajar (sin fatiga, alcohol ni drogas)", hoy el AST `SC-PRP-AST-01`) avisan: un `NO_APTO` crea una notificación `NO_APTO` para cada PREVENCIONISTA activo de la empresa, con la faena, quién lo registró, la hora y los ítems en No, y un correo si hay SMTP. Queda en la bitácora (`NO_APTO`).
+- `GET /api/notificaciones/` → las notificaciones de la propia cuenta (hasta 100, las más recientes primero): `{id, tipo, mensaje, registro_id, documento_id, leida, creada}`.
+- `POST /api/notificaciones/{id}/leida/` → la marca como leída y la devuelve. Una notificación de otra cuenta da `404`.
+
 **PDF guardado del registro (RF_08 CA4, HR-13):**
 - El documento del registro guarda el PDF como su archivo: `nombre_original` (`<código>_<AAAAMMDD>_folio<NNNNNN>.pdf`), `tamano_bytes`, tipo `application/pdf` y `hash_sha256` del archivo. Tiene la faena (`servicio_id`), los trabajadores, el tipo del formato y queda `PENDIENTE` hasta que se valide.
 - `trabajador` (texto) son los nombres de los trabajadores del registro, separados por coma; ya no es quien lo envió.
@@ -438,6 +445,7 @@ Errores: `400` si el formato no está publicado, si la versión no existe o si f
 | 1.1 | 29-11-2026 | Reunión con la clienta: subida de documentos escaneados, observaciones con fecha "actualizar hasta", campo `escaneo` y `codigo_ref` en formatos. |
 | 1.2 | 29-11-2026 | RF_01 login con RUT de empresa y bloqueo 5/15 min; RF_04 crear/editar/desactivar usuarios; RF_05 carpetas por empresa (crear, renombrar, eliminar vacía) y filtros; RF_06 carga masiva con validación por archivo. |
 | 2.1 | 29-11-2026 | Ingreso solo con correo y contraseña; si la persona está en varias empresas, `409` con la lista para elegir. `POST /api/auth/cambiar-empresa/` y `empresas_disponibles` en `/auth/yo/`. El RUT de empresa ya no se escribe al iniciar sesión. |
+| 2.15 | 20-12-2026 | RF_08 CA5 (HR-14): `automaticos.resultado` y `criticos_en_no` calculados por el servidor; notificaciones `NO_APTO` del AST a los prevencionistas; `GET /api/notificaciones/` y `POST /api/notificaciones/{id}/leida/`. |
 | 2.14 | 20-12-2026 | RF_08 CA4 (HR-13): el documento de un registro guarda su PDF con `hash_sha256`; ambas descargas entregan ese archivo; se regenera al validar; `trabajador` son los trabajadores del registro. |
 | 2.13 | 20-12-2026 | RF_13 CA2 (HR-27): el SUPERVISOR programa tareas en sus faenas; las tareas guardan `nombre`, `cargos`, `procedimiento_id`, `documentos_requeridos` y quién las creó (`creada_por`); el supervisor elimina solo las suyas (`puede_eliminar`). |
 | 2.12 | 20-12-2026 | RF_07 CA2, CA3 y CA6 (HR-11): `por_trabajador` en los tipos de documento; documentos requeridos por trabajador según su faena (base legal y requisitos del mandante), con su estado; `GET /api/trabajadores/{id}/requeridos/` y `GET /api/servicios/{id}/requeridos/` con `?estado=`. |

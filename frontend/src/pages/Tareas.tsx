@@ -4,7 +4,8 @@ import { useApi } from '../api/ApiContext'
 import { useUsuario } from '../auth/AuthContext'
 import { useCarga } from '../hooks/useCarga'
 import { NOMBRE_DEPTO } from '../utils/documentos'
-import { avanceDiario, faenasParaRegistrar, NOMBRE_FRECUENCIA, tareasDelDia, type EstadoTarea } from '../utils/formatos'
+import { astNoAptoHoy, avanceDiario, faenasParaRegistrar, NOMBRE_FRECUENCIA, tareasDelDia, type EstadoTarea } from '../utils/formatos'
+import { evaluaAptitud } from '../utils/validacion'
 
 const TEXTO_ESTADO: Record<EstadoTarea, string> = {
   PENDIENTE: 'Pendiente', ATRASADA: 'Atrasada', HECHA: 'Realizada', A_DEMANDA: 'Cuando corresponda',
@@ -38,7 +39,10 @@ export function Tareas() {
   const servicio = faenas.find((s) => s.id === Number(params.get('faena'))) ?? faenas[0]
   // El prevencionista ve los formatos de Prevención; el supervisor, todos los publicados.
   const visibles = usuario.rol === 'PREVENCIONISTA' ? formatos.filter((f) => f.departamento === 'PRP') : formatos
-  const tareas = tareasDelDia(visibles, servicio ? registros.filter((r) => r.servicio_id === servicio.id) : registros, usuario.id)
+  const deLaFaena = servicio ? registros.filter((r) => r.servicio_id === servicio.id) : registros
+  const tareas = tareasDelDia(visibles, deLaFaena, usuario.id)
+  // RF_08 CA5 (HR-14): un AST NO APTO de hoy en esta faena detiene la tarea (lo calcula el servidor).
+  const detenida = (formatoId: number) => astNoAptoHoy(deLaFaena, formatoId)
   const avance = avanceDiario(tareas)
   const fecha = new Date().toLocaleDateString('es-CL', { weekday: 'long', day: 'numeric', month: 'long' })
 
@@ -76,6 +80,9 @@ export function Tareas() {
                 {t.registrosHoy > 1 && ` · ${t.registrosHoy} registros hoy`}
               </small>
               <span className={`estado-tarea et-${t.estado.toLowerCase()}`}>{TEXTO_ESTADO[t.estado]}</span>
+              {evaluaAptitud(t.formato.versiones.at(-1)?.campos ?? []) && detenida(t.formato.id) && (
+                <p className="resultado resultado-no_apto">AST NO APTO: tarea detenida</p>
+              )}
             </Link>
           </li>
         ))}

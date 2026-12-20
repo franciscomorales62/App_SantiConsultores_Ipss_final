@@ -3,7 +3,7 @@ import type {
   Campo, Carpeta, Documento, DocumentoInput, Empresa, EmpresaInput, EstadoFormato, EstadoRegistro, Formato, Registro,
   ObservacionInput, OpcionEmpresa, RegistroInput, Servicio, ServicioCambios, ServicioInput, Sesion, SupervisorFaena, Trabajador, TrabajadorCambios,
   TrabajadorInput, Usuario, ValidacionDocumento,
-  Alerta, EntradaBitacora, EventoCalendario, Requisito, RequisitoInput, TareaProgramada, TareaProgramadaInput, TipoDocumento, TipoDocumentoInput,
+  Alerta, EntradaBitacora, EventoCalendario, Notificacion, Requisito, RequisitoInput, TareaProgramada, TareaProgramadaInput, TipoDocumento, TipoDocumentoInput,
 } from '../types'
 
 /** Datos editables de un formato (la configuración de campos va aparte, como versión). */
@@ -110,6 +110,9 @@ export interface ApiService {
   crearRequisito(datos: RequisitoInput): Promise<Requisito>
   desactivarRequisito(id: number): Promise<void>
   listarAlertas(): Promise<Alerta[]>
+  /** HR-14: avisos de la propia cuenta y marcarlos como leídos. */
+  listarNotificaciones(): Promise<Notificacion[]>
+  marcarNotificacionLeida(id: number): Promise<Notificacion>
   // RF_12: bitácora de auditoría (solo lectura)
   listarBitacora(): Promise<EntradaBitacora[]>
   // RF_13: calendario de faena

@@ -99,6 +99,30 @@ export function resultadoChecklist(campo: Campo, valor: ValorCampo | undefined):
   return enNo.length > 0 ? 'OBS' : 'APTO'
 }
 
+/**
+ * RF_08 CA5 (HR-14): pregunta de aptitud del AST. Un ítem crítico en NO deja todo el registro NO APTO (misma regla
+ * que `operacion/reglas.py`); solo los formatos con esta pregunta avisan al prevencionista.
+ */
+export const PREGUNTA_APTITUD = 'Me encuentro en condiciones para trabajar (sin fatiga, alcohol ni drogas)'
+
+/** Resultado de todos los campos Sí/No/N.A. del registro, o null si el formato no tiene. */
+export function resultadoRegistro(campos: Campo[], valores: Record<string, ValorCampo>): { resultado: Resultado; criticos: string[] } | null {
+  const sna = campos.filter((c) => c.tipo === 'sna')
+  if (!sna.length) return null
+  let conNo = false
+  const criticos: string[] = []
+  for (const c of sna) {
+    const enNo = itemsEnNo(valores[c.id]).filter((i) => c.items?.includes(i))
+    conNo ||= enNo.length > 0
+    criticos.push(...enNo.filter((i) => c.criticos?.includes(i)))
+  }
+  return { resultado: criticos.length ? 'NO_APTO' : conNo ? 'OBS' : 'APTO', criticos }
+}
+
+export function evaluaAptitud(campos: Campo[]): boolean {
+  return campos.some((c) => c.tipo === 'sna' && (c.items ?? []).includes(PREGUNTA_APTITUD))
+}
+
 /** Valor inicial de cada campo al abrir un formato. */
 export function valoresIniciales(campos: Campo[], nomina: { id: number }[] = []): Valores {
   const v: Valores = {}

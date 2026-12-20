@@ -294,3 +294,23 @@ class AvisoVencimiento(models.Model):
             models.UniqueConstraint(fields=('documento', 'fecha_vencimiento'),
                                     condition=models.Q(destinatario__isnull=True), name='aviso_unico_sin_destinatario'),
         ]
+
+
+class Notificacion(models.Model):
+    """Aviso dentro de la app para una cuenta (HR-14). Lo reutilizan HR-18, HR-26 y HR-28."""
+    class Tipo(models.TextChoices):
+        NO_APTO = 'NO_APTO', 'AST NO APTO'
+
+    usuario = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='notificaciones')
+    empresa = models.ForeignKey(Empresa, on_delete=models.CASCADE, null=True, blank=True, related_name='notificaciones')
+    tipo = models.CharField(max_length=20, choices=Tipo.choices)
+    mensaje = models.TextField()
+    registro = models.ForeignKey(Registro, on_delete=models.SET_NULL, null=True, blank=True, related_name='notificaciones')
+    documento = models.ForeignKey(Documento, on_delete=models.SET_NULL, null=True, blank=True,
+                                  related_name='notificaciones')
+    leida = models.BooleanField(default=False)
+    creada = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ('-creada', '-id')
+        indexes = [models.Index(fields=('usuario', 'leida'))]

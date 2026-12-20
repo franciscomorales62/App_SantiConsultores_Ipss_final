@@ -31,13 +31,17 @@ from usuarios.permisos_empresa import (
 
 from .models import (
     A_CODIGO_BACKEND, A_CODIGO_PAUTA, AsignacionServicio, CarpetaBase, Formato, HistorialEstadoDocumento, Observacion,
-    Registro, Servicio, TrabajadorNomina, VersionFormato,
+    Notificacion, Registro, Servicio, TrabajadorNomina, VersionFormato,
 )
 from .estados import actualizar_por_fecha, recalcular
 from .requeridos import (
     actualizar_requeridos_de, al_cambiar_faena, normalizar, requerido_json, sincronizar_requeridos, visibles,
 )
-from .reglas import PATRON_CODIGO, errores_configuracion, trabajadores_del_registro, validar_registro
+from .notificaciones import avisar_no_apto, notificacion_json
+from .reglas import (
+    NO_APTO, PATRON_CODIGO, errores_configuracion, evalua_aptitud, resultado_registro, trabajadores_del_registro,
+    validar_registro,
+)
 
 MAX_ARCHIVOS_LOTE = 50
 
@@ -931,6 +935,27 @@ class RegistroPdfView(APIView):
         return descargar_documento(documento) if documento is not None else respuesta_pdf(registro)
 
 
+class NotificacionesView(APIView):
+    """HR-14: avisos de la propia cuenta, los más recientes primero."""
+    permission_classes = (IsAuthenticated,)
+
+    def get(self, request):
+        return Response([notificacion_json(n) for n in Notificacion.objects.filter(usuario=request.user)[:100]])
+
+
+class NotificacionLeidaView(APIView):
+    permission_classes = (IsAuthenticated,)
+
+    def post(self, request, pk):
+        n = Notificacion.objects.filter(pk=pk, usuario=request.user).first()
+        if n is None:
+            raise NotFound('Aviso no encontrado')
+        if not n.leida:
+            n.leida = True
+            n.save(update_fields=['leida'])
+        return Response(notificacion_json(n))
+
+
 class RegistroVerificacionView(APIView):
     """RNF_03: compara la huella SHA-256 registrada al enviar con la del contenido actual."""
     permission_classes = (IsAuthenticated,)
@@ -1128,6 +1153,13 @@ class RegistrosView(APIView):
         # Los datos automáticos los fija el servidor (trazabilidad RF_12).
         automaticos.update({'usuario': nombre_de(usuario), 'version_formato': version.version,
                             'fecha_servidor': ahora.isoformat()})
+        # RF_08 CA5 (HR-14): el resultado de los campos Sí/No/N.A. lo calcula el servidor; se ignora el del cliente.
+        automaticos.pop('resultado', None)
+        automaticos.pop('criticos_en_no', None)
+        resultado, criticos = resultado_registro(version.campos, valores)
+        if resultado is not None:
+            automaticos.update({'resultado': resultado, 'criticos_en_no': criticos})
+        avisa_no_apto = resultado == NO_APTO and evalua_aptitud(version.campos)
         ids_trabajadores = {int(v) for _, v in pares}
         # HR-13 (H-17): el texto "trabajador" del documento son los trabajadores del registro, no quien lo envió.
         nombres = ', '.join(TrabajadorNomina.objects.filter(pk__in=ids_trabajadores).order_by('nombre')
@@ -1159,7 +1191,12 @@ class RegistrosView(APIView):
             # HR-13 (RF_08 CA4): el PDF del registro queda guardado en su carpeta, con su SHA-256.
             from .pdf_registro import guardar_pdf
             guardar_pdf(registro)
+            # HR-14: un AST NO APTO avisa a los prevencionistas de la empresa (app y correo).
+            avisados = avisar_no_apto(registro, criticos) if avisa_no_apto else None
         _auditar(request, 'ENVIAR', 'registro', registro.id, formato.codigo, empresa)
+        if avisados is not None:
+            _auditar(request, 'NO_APTO', 'registro', registro.id,
+                     f'{formato.codigo}: {"; ".join(criticos)}. Avisados: {len(avisados)} prevencionista(s).', empresa)
         return Response(registro_json(registro), status=201)
 
 

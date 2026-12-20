@@ -111,6 +111,46 @@ def items_en_no(valor):
     return [i for i, r in valor.items() if r == 'NO']
 
 
+# RF_08 CA5 (HR-14): pregunta de aptitud del AST (SC-PRP-AST-01, campo "verificacion"). Decisión de la clienta
+# (17-12-2026): las preguntas ya están en el formato; NO APTO se marca para todo el AST, sin cambiar el formato.
+PREGUNTA_APTITUD = 'Me encuentro en condiciones para trabajar (sin fatiga, alcohol ni drogas)'
+APTO, OBSERVADO, NO_APTO = 'APTO', 'OBS', 'NO_APTO'
+
+
+def _normal(texto):
+    return ' '.join(str(texto).split()).lower()
+
+
+def resultado_registro(campos, valores):
+    """Resultado de los campos Sí/No/N.A. del registro, con la misma regla que el frontend (`resultadoChecklist`).
+
+    Un ítem crítico en NO deja todo el registro NO APTO; un NO no crítico, APTO con observación (OBS). Devuelve
+    (resultado, ítems críticos en NO) o (None, []) si el formato no tiene campos Sí/No/N.A.
+    """
+    valores = valores if isinstance(valores, dict) else {}
+    hay_sna, con_no, criticos = False, False, []
+    for campo in campos:
+        if campo.get('tipo') != 'sna':
+            continue
+        hay_sna = True
+        enno = [i for i in items_en_no(valores.get(campo.get('id'))) if i in (campo.get('items') or [])]
+        con_no = con_no or bool(enno)
+        criticos += [i for i in enno if i in (campo.get('criticos') or [])]
+    if not hay_sna:
+        return None, []
+    return (NO_APTO if criticos else OBSERVADO if con_no else APTO), criticos
+
+
+def evalua_aptitud(campos):
+    """True si algún campo Sí/No/N.A. incluye la pregunta de aptitud: solo esos formatos (el AST) avisan NO APTO."""
+    return any(_normal(PREGUNTA_APTITUD) in {_normal(i) for i in (c.get('items') or [])}
+               for c in campos if c.get('tipo') == 'sna')
+
+
+def es_pregunta_aptitud(item):
+    return _normal(item) == _normal(PREGUNTA_APTITUD)
+
+
 def validar_registro(campos, valores):
     """Un error por id de campo (o <tabla>.<fila>.<columna>). Vacío = registro válido."""
     errores = {}

@@ -161,4 +161,9 @@ urlpatterns += [
     ruta_empresa('api/registros/<int:pk>/verificar/', __import__('operacion.api', fromlist=['x']).RegistroVerificacionView.as_view(),
                  name='registro-verificar'),
     ruta_empresa('api/calendario/', ea3.CalendarioView.as_view(), name='calendario'),
+    # HR-14: avisos dentro de la app.
+    ruta_empresa('api/notificaciones/', __import__('operacion.api', fromlist=['x']).NotificacionesView.as_view(),
+                 name='notificaciones'),
+    ruta_empresa('api/notificaciones/<int:pk>/leida/',
+                 __import__('operacion.api', fromlist=['x']).NotificacionLeidaView.as_view(), name='notificacion-leida'),
 ]

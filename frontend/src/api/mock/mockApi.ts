@@ -2,7 +2,7 @@ import type { ApiService } from '../types'
 import { ApiError, datosDeFormato } from '../types'
 import type {
   Alerta, Campo, CambioEstadoDocumento, Carpeta, Documento, DocumentoRequerido, Empresa, EstadoDocumento, EstadoRequisito, EmpresaInput, EntradaBitacora, EventoCalendario, Formato, Registro, Requisito, Servicio, ServicioInput,
-  SupervisorFaena, TareaProgramada, TipoDocumento, Trabajador, TrabajadorCambios, Usuario, UsuarioInput, ValorCampo,
+  Notificacion, SupervisorFaena, TareaProgramada, TipoDocumento, Trabajador, TrabajadorCambios, Usuario, UsuarioInput, ValorCampo,
 } from '../../types'
 import {
   puedeAccederEmpresa, puedeCargarDocumentos, puedeGestionarCarpetas, puedeGestionarUsuarios, puedeObservar, puedeValidar, rolesAsignables,
@@ -10,7 +10,7 @@ import {
 import { MAX_ARCHIVOS_LOTE, validarArchivo } from '../../utils/archivos'
 import { formatearRut, limpiarRut, validarRut } from '../../utils/rut'
 import { agregarVersion, PATRON_CODIGO, validarConfiguracion, versionActual } from '../../utils/constructor'
-import { validarRegistro as validarValores } from '../../utils/validacion'
+import { evaluaAptitud, PREGUNTA_APTITUD, resultadoRegistro, validarRegistro as validarValores } from '../../utils/validacion'
 import {
   CLAVE_DEMO, CLAVE_INICIAL, documentosIniciales, empresasIniciales, serviciosIniciales, tiposDocumentoIniciales, trabajadoresIniciales,
   usuariosIniciales,
@@ -316,6 +316,8 @@ export function crearMockApi(retardoMs = 250): MockApi {
     nombre: '', cargos: [], procedimiento_id: null, procedimiento: null, documentos_requeridos: [], creada_por_id: null, creada_por: null,
   }))
   const ROLES_PROGRAMAN = ['SUPER_ADMIN', 'ADMIN_CLIENTE', 'PREVENCIONISTA', 'SUPERVISOR']
+  /** HR-14: avisos dentro de la app, por cuenta. */
+  const notificaciones: (Notificacion & { usuario_id: number })[] = []
   /** HR-27: el supervisor elimina solo las tareas que creó; los demás roles que programan, cualquiera. */
   const conPermiso = (u: Usuario, t: TareaMock): TareaProgramada => ({
     ...t, puede_eliminar: u.rol === 'SUPERVISOR' ? t.creada_por_id === u.id : ROLES_PROGRAMAN.includes(u.rol),
@@ -864,8 +866,23 @@ export function crearMockApi(retardoMs = 250): MockApi {
         throw new ApiError(`El trabajador no pertenece a la nómina de la ${faena ? 'faena' : 'empresa'}`, 400)
       }
 
-      const registro: Registro = { ...datos, id: registros.length + 1, estado: 'ENVIADO' }
+      // RF_08 CA5 (HR-14): el resultado Sí/No/N.A. lo calcula el servidor; se ignora el que envía el cliente.
+      const { resultado: _r, criticos_en_no: _c, ...automaticosCliente } = datos.automaticos
+      void _r; void _c
+      const calculado = resultadoRegistro(version.campos, datos.valores)
+      const automaticos = calculado ? { ...automaticosCliente, resultado: calculado.resultado, criticos_en_no: calculado.criticos } : automaticosCliente
+      const registro: Registro = { ...datos, automaticos, id: registros.length + 1, estado: 'ENVIADO' }
       registros = [...registros, registro]
+      if (calculado?.resultado === 'NO_APTO' && evaluaAptitud(version.campos)) {
+        const aptitud = calculado.criticos.includes(PREGUNTA_APTITUD) ? 'Un trabajador declaró NO estar en condiciones para trabajar (fatiga, alcohol o drogas). ' : ''
+        const mensaje = `AST NO APTO en ${faena?.nombre ?? 'sin faena'} el ${automaticos.fecha} ${automaticos.hora}, registrado por ${usuarioActual().nombre}. `
+          + `${aptitud}Ítems en No: ${calculado.criticos.join('; ')}. La tarea no se inicia hasta corregirlo.`
+        for (const p of usuarios.filter((u) => u.rol === 'PREVENCIONISTA' && u.empresa_id === datos.empresa_id && u.activo !== false)) {
+          notificaciones.unshift({ id: notificaciones.length + 1, usuario_id: p.id, tipo: 'NO_APTO', mensaje, registro_id: registro.id,
+            documento_id: null, leida: false, creada: new Date().toISOString() })
+        }
+        auditar('NO_APTO', 'registro', `${f.codigo}: ${calculado.criticos.join('; ')}`, datos.empresa_id)
+      }
       // El registro queda guardado en la carpeta del formato.
       const carpeta = carpetas.find((c) => c.id === f.carpeta_id)
       const idDocumento = documentos.length + 100
@@ -966,6 +983,18 @@ export function crearMockApi(retardoMs = 250): MockApi {
       r.activo = false
       auditar('DESACTIVAR', 'requisito', r.nombre, r.empresa_id)
       return esperar(undefined)
+    },
+    async listarNotificaciones() {
+      const u = usuarioActual()
+      return esperar(notificaciones.filter((n) => n.usuario_id === u.id).map(({ usuario_id: _u, ...n }) => { void _u; return n }))
+    },
+    async marcarNotificacionLeida(id) {
+      const n = notificaciones.find((x) => x.id === id && x.usuario_id === usuarioActual().id)
+      if (!n) throw new ApiError('Aviso no encontrado', 404)
+      n.leida = true
+      const { usuario_id: _u, ...datos } = n
+      void _u
+      return esperar(datos)
     },
     async listarAlertas() {
       const u = usuarioActual()

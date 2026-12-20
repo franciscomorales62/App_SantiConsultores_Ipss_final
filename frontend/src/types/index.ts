@@ -208,6 +208,20 @@ export interface DatosAutomaticos {
   dispositivo: string
   version_formato: number
   gps: string | null
+  /** RF_08 CA5 (HR-14): resultado de los campos Sí/No/N.A., calculado por el servidor al recibir el registro. */
+  resultado?: 'APTO' | 'OBS' | 'NO_APTO'
+  criticos_en_no?: string[]
+}
+
+/** Aviso dentro de la app para la propia cuenta (HR-14: AST NO APTO al prevencionista). */
+export interface Notificacion {
+  id: number
+  tipo: 'NO_APTO'
+  mensaje: string
+  registro_id: number | null
+  documento_id: number | null
+  leida: boolean
+  creada: string
 }
 
 export type ValorCampo =
