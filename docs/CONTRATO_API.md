@@ -1,6 +1,6 @@
 # Contrato de API entre frontend y backend · SantiApp
 
-Versión del contrato: **2.6** (20-12-2026) · **implementado y verificado** en el backend de este repositorio
+Versión del contrato: **2.7** (20-12-2026) · **implementado y verificado** en el backend de este repositorio
 
 Este documento es el acuerdo entre el frontend (React + TypeScript) y el backend (Django REST Framework).
 Si alguna de las dos partes necesita cambiar algo de lo que aquí se describe, se actualiza este archivo **antes** de programar, se sube la versión del contrato y se avisa al equipo.
@@ -21,7 +21,7 @@ Fuentes de verdad:
 | Nombres de campo | `snake_case`. Autenticación, empresas y usuarios conservan los nombres de Django (`email`, `first_name`, `is_active`, `razon_social`…); el adaptador del frontend los traduce (sección 5.1–5.2). El resto usa los nombres del frontend. |
 | Fechas | Fecha sola: `AAAA-MM-DD`. Fecha y hora: ISO 8601 con zona (`2026-11-15T10:00:00Z`). Hora sola: `HH:MM`. |
 | Identificadores | Números enteros (`id`). Los códigos de formato son texto con el patrón `SC-(PRP\|RRHH\|OPE\|ADM)-XXX-NN`. |
-| Autenticación | JWT (`djangorestframework-simplejwt`). Todas las rutas, salvo login y recuperación de clave, exigen `Authorization: Bearer <access>`. El token de acceso dura 15 minutos; el frontend lo renueva con `POST /api/auth/refresh/` ante un 401. |
+| Autenticación | JWT (`djangorestframework-simplejwt`). Todas las rutas, salvo login, renovación, cierre de sesión y recuperación de clave, exigen `Authorization: Bearer <access>`. El token de acceso dura 15 minutos; el frontend lo renueva con `POST /api/auth/refresh/` ante un 401. |
 | Errores | Código HTTP adecuado y cuerpo de DRF: `{"detail": "mensaje"}` o errores por campo `{"rut": ["mensaje"]}`. El frontend muestra `detail` o el primer mensaje de campo, por eso deben venir en español. |
 | Respuesta vacía | `204 No Content` sin cuerpo. |
 | Listas | Arreglo JSON simple, sin paginación en esta versión. |
@@ -118,7 +118,8 @@ El frontend ya aplica estas reglas para dar una buena experiencia, pero **se pue
                "telefono": "", "activa": true, "fecha_creacion": "..." } }
 ```
 
-**`POST /api/auth/refresh/`** `{ "refresh" }` → `{ "access", "refresh" }`.
+**`POST /api/auth/refresh/`** `{ "refresh" }` → `{ "access", "refresh" }`. Cada refresh sirve **una sola vez**: al renovar, el usado queda en la lista negra (`BLACKLIST_AFTER_ROTATION`) y volver a usarlo da `401`. Las solicitudes que reciben `401` al mismo tiempo comparten una sola renovación en el frontend. La renovación conserva el claim `cuentas`.
+**`POST /api/auth/logout/`** `{ "refresh" }` → `204` (RF_01, HR-06). Revoca ese refresh en el servidor y deja `LOGOUT` en la bitácora. No exige el token de acceso, así que la sesión se puede cerrar aunque ya haya vencido. Si el token es inválido o ya estaba revocado, responde `400 { "detail": "La sesión ya estaba cerrada o venció." }`. El token de acceso ya emitido sigue valiendo hasta que vence (15 minutos como máximo). El frontend llama a este endpoint al pulsar Salir y cierra la sesión local aunque la llamada falle.
 **`POST /api/auth/cambiar-empresa/`** `{ "seleccion" }` → `{ "access", "refresh" }` de la cuenta de esa empresa, sin pedir la contraseña. Solo se permite hacia las cuentas que se verificaron con la contraseña al iniciar sesión (viajan en el token, claim `cuentas`); si no, `401`.
 `/api/auth/yo/` incluye `empresas_disponibles: [{ "seleccion", "empresa", "rut", "actual" }]` para el selector "Cambiar empresa" del menú.
 También incluye `servicios` (IDs de las faenas **activas** donde registra: las asignadas al SUPERVISOR; todas las de su empresa al ADMIN_CLIENTE y al PREVENCIONISTA; `[]` para los demás roles) y `servicio_id` (ese ID si hay exactamente una, si no `null`).
@@ -344,6 +345,7 @@ Errores: `400` si el formato no está publicado, si la versión no existe o si f
 | 1.1 | 29-11-2026 | Reunión con la clienta: subida de documentos escaneados, observaciones con fecha "actualizar hasta", campo `escaneo` y `codigo_ref` en formatos. |
 | 1.2 | 29-11-2026 | RF_01 login con RUT de empresa y bloqueo 5/15 min; RF_04 crear/editar/desactivar usuarios; RF_05 carpetas por empresa (crear, renombrar, eliminar vacía) y filtros; RF_06 carga masiva con validación por archivo. |
 | 2.1 | 29-11-2026 | Ingreso solo con correo y contraseña; si la persona está en varias empresas, `409` con la lista para elegir. `POST /api/auth/cambiar-empresa/` y `empresas_disponibles` en `/auth/yo/`. El RUT de empresa ya no se escribe al iniciar sesión. |
+| 2.7 | 20-12-2026 | RF_01 (HR-06): `POST /api/auth/logout/` revoca el refresh (lista negra de simplejwt, bitácora `LOGOUT`); cada refresh sirve una sola vez al renovar. |
 | 2.6 | 20-12-2026 | RF_01 CA4 (HR-05): el enlace de recuperación abre `#/restablecer`; sin RUT se envía un correo por cada cuenta de la persona (también las de empresas cliente), con la razón social; restablecer desbloquea, quita la clave inicial y queda en la bitácora. |
 | 2.5 | 20-12-2026 | RF_02 CA3 (HR-04): la cuenta del trabajador se vincula con su ficha de nómina por RUT; ve los registros donde participa (`Registro.trabajadores`, con backfill) y sus documentos cargados por nombre solo si no hay homónimos en la nómina. Una cuenta sin ficha recibe `[]`. |
 | 2.4 | 20-12-2026 | RF_02 CA4 (HR-03): el supervisor ve y registra solo en sus faenas asignadas (servicios, nómina, registros, calendario, tareas y alertas); `GET` y `PUT /api/servicios/{id}/supervisores/`; `servicio_id` obligatorio para el supervisor y trabajadores de la nómina de la faena; `servicios` y `servicio_id` en `/auth/yo/`. |

@@ -286,6 +286,11 @@ export function crearMockApi(retardoMs = 250): MockApi {
       return esperar(undefined)
     },
 
+    async cerrarSesion() {
+      // Sin tokens reales en la demo: no hay nada que revocar.
+      return esperar(undefined)
+    },
+
     async recuperarClave(correo) {
       if (!correo.includes('@')) throw new ApiError('Correo no válido', 400)
       // Igual que el backend: un correo por cada cuenta habilitada de la persona (Santi y cada empresa cliente).

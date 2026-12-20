@@ -108,7 +108,14 @@ export function crearHttpApi(baseUrl: string, almacen: AlmacenTokens | (() => st
     ? { leer: () => { const t = almacen(); return t ? { token: t } : null }, guardar: () => undefined }
     : almacen
 
-  async function renovar(): Promise<boolean> {
+  // Cada refresh sirve una sola vez (HR-06): las solicitudes que reciben 401 a la vez comparten una sola renovación.
+  let renovando: Promise<boolean> | null = null
+  function renovar(): Promise<boolean> {
+    renovando ??= renovarUnaVez().finally(() => { renovando = null })
+    return renovando
+  }
+
+  async function renovarUnaVez(): Promise<boolean> {
     const refresh = tokens.leer()?.refresh
     if (!refresh) return false
     const resp = await fetch(`${baseUrl}/auth/refresh/`, {
@@ -196,6 +203,9 @@ export function crearHttpApi(baseUrl: string, almacen: AlmacenTokens | (() => st
       return sesionCon(await post<{ access: string; refresh: string }>('/auth/cambiar-empresa/', { seleccion }))
     },
     recuperarClave: (correo) => post<void>('/auth/recuperar/', { email: correo }),
+    async cerrarSesion(refresh) {
+      if (refresh) await post<void>('/auth/logout/', { refresh })
+    },
     verificarRestablecimiento: (solicitud) => post<void>('/auth/verificar-restablecimiento/', { solicitud }),
     restablecerClave: (solicitud, clave) => post<void>('/auth/restablecer/', { solicitud, password: clave }),
     cambiarClave: (actual, nueva) => post<void>('/auth/cambiar-clave/', { clave_actual: actual, clave_nueva: nueva }),

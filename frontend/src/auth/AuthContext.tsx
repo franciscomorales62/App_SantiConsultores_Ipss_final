@@ -75,9 +75,13 @@ export function AuthProvider({ api, children }: { api: ApiService; children: Rea
   )
 
   const cerrarSesion = useCallback(() => {
+    // HR-06: primero se pide al servidor revocar el refresh (el guardado tiene la última renovación).
+    // Sin esperar la respuesta: si falla, por ejemplo sin red, la sesión local se cierra igual.
+    const refresh = leerSesion()?.refresh ?? sesion?.refresh
+    api.cerrarSesion(refresh).catch(() => undefined)
     guardarSesion(null)
     setSesion(null)
-  }, [])
+  }, [api, sesion])
 
   const claveCambiada = useCallback(() => {
     setSesion((s) => {

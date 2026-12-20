@@ -194,6 +194,35 @@ describe('httpApi · elegir y cambiar empresa', () => {
     expect([asignar[0], asignar[1].method, cuerpo(asignar)]).toEqual(['/api/servicios/4/supervisores/', 'PUT', { usuario_ids: [3, 8] }])
   })
 
+  it('cerrar sesión revoca el refresh con POST /auth/logout/; sin refresh no llama al servidor (HR-06)', async () => {
+    const fetchMock = vi.fn(() => respuesta(204))
+    vi.stubGlobal('fetch', fetchMock)
+    const api = crearHttpApi('/api', () => 't')
+    await api.cerrarSesion('R1')
+    await api.cerrarSesion(undefined)
+    const llamadas = llamadasDe(fetchMock)
+    expect(llamadas).toHaveLength(1)
+    expect([llamadas[0][0], llamadas[0][1].method, cuerpo(llamadas[0])]).toEqual(['/api/auth/logout/', 'POST', { refresh: 'R1' }])
+  })
+
+  it('las solicitudes que reciben 401 a la vez comparten una sola renovación (cada refresh sirve una vez)', async () => {
+    let token = 'viejo'
+    let refresh = 'R1'
+    const fetchMock = vi.fn((url: string, op: RequestInit) => {
+      if (url.endsWith('/auth/refresh/')) {
+        // Como el backend con lista negra: un refresh ya usado da 401.
+        if (JSON.parse(op.body as string).refresh !== 'R1') return respuesta(401, { detail: 'Token en lista negra' })
+        return new Promise<Response>((r) => setTimeout(() => r(respuesta(200, { access: 'nuevo', refresh: 'R2' })), 5))
+      }
+      return (op.headers as Record<string, string>).Authorization === 'Bearer nuevo' ? respuesta(200, []) : respuesta(401, { detail: 'Token vencido' })
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    const api = crearHttpApi('/api', { leer: () => ({ token, refresh }), guardar: (t, r) => { token = t; refresh = r ?? refresh } })
+    await expect(Promise.all([api.listarFormatos(), api.listarCarpetas(), api.listarFormatos()])).resolves.toEqual([[], [], []])
+    expect(llamadasDe(fetchMock).filter(([url]) => url.endsWith('/auth/refresh/'))).toHaveLength(1)
+    expect(refresh).toBe('R2')
+  })
+
   it('restablecer: verifica el enlace y envía la clave nueva sin token (HR-05)', async () => {
     const fetchMock = vi.fn(() => respuesta(204))
     vi.stubGlobal('fetch', fetchMock)

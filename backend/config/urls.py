@@ -1,6 +1,7 @@
 from rest_framework_simplejwt.views import TokenRefreshView
 from usuarios.acceso_correo import AccesoCorreoView
 from usuarios.sesion import SesionView
+from usuarios.cierre_sesion import CerrarSesionView
 from usuarios.recuperacion_clave import (
     SolicitarRecuperacionView, CambiarClaveView, VerificarRecuperacionView,
 )
@@ -71,6 +72,7 @@ urlpatterns += [
 ]
 
 urlpatterns += [ruta_empresa('api/auth/sesion/', SesionView.as_view(), name='sesion')]
+urlpatterns += [ruta_empresa('api/auth/logout/', CerrarSesionView.as_view(), name='logout')]
 
 
 from usuarios.estructura_documental import (

@@ -40,6 +40,8 @@ INSTALLED_APPS = [
     'django.contrib.messages',
     'django.contrib.staticfiles',
     'rest_framework',
+    # RF_01 (HR-06): lista negra de refresh tokens (cierre de sesión y rotación de un solo uso).
+    'rest_framework_simplejwt.token_blacklist',
 'usuarios',
     'operacion',
 ]
@@ -153,6 +155,8 @@ SIMPLE_JWT = {
     'ACCESS_TOKEN_LIFETIME': timedelta(minutes=15),
     'REFRESH_TOKEN_LIFETIME': timedelta(minutes=30),
     'ROTATE_REFRESH_TOKENS': True,
+    # Al renovar, el refresh usado queda revocado: cada refresh sirve una sola vez.
+    'BLACKLIST_AFTER_ROTATION': True,
 }
 
 # RF06 - Almacenamiento documental privado

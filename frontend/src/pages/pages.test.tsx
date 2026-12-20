@@ -1,5 +1,7 @@
 import { screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { vi } from 'vitest'
+import { crearMockApi } from '../api/mock/mockApi'
 import { ingresar } from '../test/login'
 import { renderApp } from '../test/renderApp'
 
@@ -31,6 +33,19 @@ describe('Inicio de sesión (RF_01)', () => {
     const user = await ingresar('admin@santi.cl')
     await user.click(await screen.findByRole('button', { name: 'Cerrar sesión' }))
     expect(screen.getByRole('button', { name: 'Ingresar' })).toBeInTheDocument()
+  })
+
+  it('al salir pide revocar el refresh en el servidor y, aunque falle (sin red), cierra la sesión local (HR-06)', async () => {
+    const api = crearMockApi(0)
+    const login = api.login
+    api.login = async (...datos) => ({ ...(await login(...datos)), refresh: 'R-sesion' })
+    const revocar = vi.spyOn(api, 'cerrarSesion').mockRejectedValue(new Error('Failed to fetch'))
+    renderApp('/login', api)
+    const user = await ingresar('admin@santi.cl')
+    await user.click(await screen.findByRole('button', { name: 'Cerrar sesión' }))
+    expect(revocar).toHaveBeenCalledWith('R-sesion')
+    expect(screen.getByRole('button', { name: 'Ingresar' })).toBeInTheDocument()
+    expect(sessionStorage.length).toBe(0)
   })
 
   it('sin sesión redirige al login', () => {
