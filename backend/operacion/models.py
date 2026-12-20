@@ -270,3 +270,27 @@ class DocumentoRequerido(models.Model):
     class Meta:
         ordering = ('trabajador__nombre', 'tipo__nombre', 'id')
         constraints = [models.UniqueConstraint(fields=('trabajador', 'servicio', 'tipo'), name='requerido_unico')]
+
+
+class AvisoVencimiento(models.Model):
+    """RF_07 CA5 (HR-12): aviso por correo de un documento por vencer, uno por destinatario.
+
+    `destinatario` es quien creó la tarea que exige el documento (decisión de la clienta del 17-12-2026). Una fila
+    sin destinatario deja constancia de que ninguna tarea exige el documento, para no repetirlo cada día.
+    `fecha_vencimiento` permite un aviso nuevo si la fecha cambia.
+    """
+    documento = models.ForeignKey(Documento, on_delete=models.CASCADE, related_name='avisos_vencimiento')
+    fecha_vencimiento = models.DateField()
+    destinatario = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, null=True, blank=True,
+                                     related_name='avisos_vencimiento')
+    correo = models.EmailField(blank=True, default='')
+    enviado_en = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ('-enviado_en', '-id')
+        constraints = [
+            models.UniqueConstraint(fields=('documento', 'fecha_vencimiento', 'destinatario'),
+                                    condition=models.Q(destinatario__isnull=False), name='aviso_unico_por_destinatario'),
+            models.UniqueConstraint(fields=('documento', 'fecha_vencimiento'),
+                                    condition=models.Q(destinatario__isnull=True), name='aviso_unico_sin_destinatario'),
+        ]

@@ -9,8 +9,10 @@
 #     de otras aplicaciones del mismo servidor.
 #   - Primera vez: desde la terminal del servicio backend, python manage.py cargar_demo (solo demo).
 #
-# Tareas diarias (vencimiento automático de documentos, RF_07): el servicio "programador" usa la misma imagen
-# que el backend y ejecuta "python manage.py tareas_diarias" al iniciar y cada día a las 06:00, hora de Chile.
+# Tareas diarias (vencimiento automático de documentos y avisos por correo de los que están por vencer, RF_07):
+# el servicio "programador" usa la misma imagen que el backend y ejecuta "python manage.py tareas_diarias" al
+# iniciar y cada día a las 06:00, hora de Chile. Los avisos usan las mismas variables SANTIAPP_SMTP_* del .env;
+# sin SMTP no se envían (queda constancia en la bitácora) y salen al día siguiente de configurarlo.
 # No hay que configurar cron en el VPS. Para ver lo que hizo: logs del servicio programador en Dokploy.
 # Para ejecutarlas a mano: desde la terminal del backend, python manage.py tareas_diarias.
 #

@@ -22,7 +22,7 @@ docker compose exec backend python manage.py migrate
 docker compose exec backend python manage.py cargar_demo
 ```
 
-Abrir http://localhost:5173. Publicación: Dokploy despliega `compose.produccion.yml` con cada push a `main` (dominio y HTTPS en Dokploy, variables de `.env.example` en su pestaña Environment; ver el encabezado del archivo). En un servidor propio sin Dokploy: `docker compose -f compose.produccion.yml -f compose.produccion.puertos.yml up -d --build` (puerto 80, gunicorn, migraciones automáticas). El servicio `programador` ejecuta `python manage.py tareas_diarias` (vencimiento automático de documentos) al iniciar y cada día a las 06:00, hora de Chile, sin cron en el servidor.
+Abrir http://localhost:5173. Publicación: Dokploy despliega `compose.produccion.yml` con cada push a `main` (dominio y HTTPS en Dokploy, variables de `.env.example` en su pestaña Environment; ver el encabezado del archivo). En un servidor propio sin Dokploy: `docker compose -f compose.produccion.yml -f compose.produccion.puertos.yml up -d --build` (puerto 80, gunicorn, migraciones automáticas). El servicio `programador` ejecuta `python manage.py tareas_diarias` (vencimiento automático de documentos y avisos por correo de los que vencen en 15 días a quien creó la tarea que los exige; usa el SMTP de `.env`) al iniciar y cada día a las 06:00, hora de Chile, sin cron en el servidor.
 
 Sin backend, el frontend también funciona solo con datos de prueba: `cd frontend && npm install && npm run dev`.
 
@@ -49,7 +49,7 @@ Se ingresa solo con correo y contraseña.
 ## Pruebas
 
 ```bash
-cd backend && python manage.py test usuarios operacion     # 281 pruebas
+cd backend && python manage.py test usuarios operacion     # 287 pruebas
 cd frontend && npm test                                    # 222 pruebas · casos CP por requerimiento
 ```
 
