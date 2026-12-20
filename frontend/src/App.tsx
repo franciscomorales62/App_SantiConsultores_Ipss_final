@@ -22,6 +22,7 @@ import { Usuarios } from './pages/Usuarios'
 import { Requisitos } from './pages/Requisitos'
 import { Calendario } from './pages/Calendario'
 import { Bitacora } from './pages/Bitacora'
+import { PorFirmar } from './pages/PorFirmar'
 import { Faenas } from './pages/Faenas'
 
 export function AppRoutes() {
@@ -46,6 +47,7 @@ export function AppRoutes() {
         <Route path="/calendario" element={<RutaProtegida seccion="calendario"><Calendario /></RutaProtegida>} />
         <Route path="/faenas" element={<RutaProtegida seccion="faenas"><Faenas /></RutaProtegida>} />
         <Route path="/bitacora" element={<RutaProtegida seccion="bitacora"><Bitacora /></RutaProtegida>} />
+        <Route path="/por-firmar" element={<RutaProtegida seccion="por-firmar"><PorFirmar /></RutaProtegida>} />
         <Route path="/sin-permiso" element={<section><h1>Sin permiso</h1><p>Tu rol no tiene acceso a esta sección.</p><Link to="/login">Volver</Link></section>} />
       </Route>
       <Route path="*" element={<Navigate to="/login" replace />} />

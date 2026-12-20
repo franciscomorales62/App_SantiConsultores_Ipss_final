@@ -9,6 +9,7 @@ import type { ArchivoCarga, CambioEstadoDocumento, Carpeta, Departamento, Docume
 import { agruparDocumentos, filtrarDocumentos, NOMBRE_DEPTO, tiposDocumento } from '../utils/documentos'
 import { formatearTamano, MAX_ARCHIVO_BYTES, MAX_ARCHIVOS_LOTE } from '../utils/archivos'
 import { ESTADOS_DOCUMENTO, ETIQUETA_ESTADO } from '../utils/cumplimiento'
+import { FirmasDocumento } from '../components/SolicitudesFirma'
 
 interface Asociacion { servicioId: number | ''; trabajadores: number[] }
 
@@ -592,6 +593,7 @@ export function Documentos() {
                         <Validacion doc={d} onCambio={recargar} />
                         <Observaciones doc={d} onCambio={recargar} />
                         <HistorialEstados doc={d} />
+                        <FirmasDocumento doc={d} onCambio={recargar} />
                       </li>
                     ))}
                   </ul>

@@ -1,6 +1,6 @@
 # Contrato de API entre frontend y backend · SantiApp
 
-Versión del contrato: **2.17** (20-12-2026) · **implementado y verificado** en el backend de este repositorio
+Versión del contrato: **2.18** (20-12-2026) · **implementado y verificado** en el backend de este repositorio
 
 Este documento es el acuerdo entre el frontend (React + TypeScript) y el backend (Django REST Framework).
 Si alguna de las dos partes necesita cambiar algo de lo que aquí se describe, se actualiza este archivo **antes** de programar, se sube la versión del contrato y se avisa al equipo.
@@ -395,6 +395,18 @@ Respuesta `201`: el `Registro` con `id` y `estado: "ENVIADO"`. El backend ademá
 - `GET /api/notificaciones/` → las notificaciones de la propia cuenta (hasta 100, las más recientes primero): `{id, tipo, mensaje, registro_id, documento_id, leida, creada}`.
 - `POST /api/notificaciones/{id}/leida/` → la marca como leída y la devuelve. Una notificación de otra cuenta da `404`.
 
+**Solicitudes de firma a distancia (RF_10 CA1, CA2 y CA5; HR-18):**
+- Solicitan SUPER_ADMIN, administrador del cliente, supervisor y prevencionista, sobre un documento que ven y que tiene archivo (no los registros de formatos: `409`). Firmantes: cuentas activas de la empresa del documento, de cualquier rol, en orden y sin repetir (si no, `400`). Una sola solicitud abierta por documento (`409`).
+- Estados de la solicitud: `PENDIENTE`, `EN_CURSO`, `COMPLETADA`, `RECHAZADA`, `ANULADA`. Del firmante: `ESPERANDO`, `POR_FIRMAR`, `FIRMADO`, `RECHAZADO`. Solo el primer firmante pendiente está `POR_FIRMAR`; firmar fuera de turno da `409` ("Aún no es tu turno de firmar").
+- Mientras está abierta, el documento queda `PENDIENTE`. Cada paso deja una fila en el historial de estados y en la bitácora (`SOLICITAR_FIRMA`, `FIRMAR`, `FIRMAS_COMPLETAS`, `RECHAZAR_FIRMA`, `ANULAR_FIRMA`).
+- Al firmar se crea una `Firma` `DISTANCIA` con `identificacion = SESION` (la imagen se guarda en la firma). Al firmar el último, se genera la **constancia de firma** en PDF: SHA-256 del archivo original (que no se modifica), cada firma con imagen, nombre, RUT, fecha y hora, y el SHA-256 de la firma. El SHA-256 de la constancia queda en `constancia_sha256`.
+- Avisos (`Notificacion` tipo `FIRMA`, y correo si hay SMTP): al firmante cuando le toca y a quien solicitó cuando se completa o se rechaza.
+- `GET /api/documentos/{id}/firmantes-posibles/` → `[{id, nombre, rut}]`.
+- `GET /api/documentos/{id}/solicitudes-firma/` → solicitudes del documento. `POST` con `{firmantes: [id, …], mensaje?}` → `201` con la solicitud.
+- `GET /api/solicitudes-firma/?estado=` → las que creé. `GET /api/por-firmar/` → las abiertas donde es mi turno.
+- `POST /api/solicitudes-firma/{id}/firmar/` con `{firma: "data:image/png;base64,…"}` (misma validación que las firmas de los formatos); `POST …/rechazar/` con `{motivo}`; `POST …/anular/` con `{motivo?}` (quien la creó o el administrador). `GET …/constancia/` descarga la constancia.
+- Solicitud: `{id, documento_id, documento, empresa_id, estado, mensaje, motivo, documento_sha256, creada_por_id, creada_por, creada, cerrada, firmantes: [{id, orden, usuario_id, nombre, estado, motivo, respondida}], archivo, constancia, constancia_sha256, puede_anular}`. `archivo` descarga el documento también para el firmante, aunque su rol no lo vea en Documentos.
+
 **Firmante presencial (RF_10 CA3, HR-17):** el supervisor elige al trabajador de la nómina de su faena en la fila y verifica su cédula de identidad en persona (eso queda fuera del software: la app no pide ni guarda el número). En una tabla con columna `trabajador`, una fila con firma y sin trabajador da `400` con `errores["<tabla>.<fila>.<columna trabajador>"] = "Elige al trabajador que firma en esta fila"`; un trabajador de otra faena da "El trabajador no pertenece a la nómina de la faena". La `Firma` guarda `identificacion = SELECCION_NOMINA`, el trabajador y quien lo declaró (`capturada_por`); el PDF agrega "Identidad verificada presencialmente por: <nombre>".
 
 **Constancia de firma (RF_10 CA4, HR-16):** la API no cambia. Al recibir un registro, el servidor guarda una `Firma` por cada firma dibujada (campos `firma` y celdas `firma` de las tablas): firmante (trabajador de la nómina o cuenta), modalidad `PRESENCIAL`, identificación `SELECCION_NOMINA`, SHA-256 de la imagen, hora del servidor, quién la capturó, dispositivo (*user agent*) e IP. Es inmodificable. La imagen sigue en `valores`. Cada firma queda en la bitácora (`FIRMAR`) y el PDF muestra bajo cada firma quién firmó, cuándo y la modalidad.
@@ -449,6 +461,7 @@ Errores: `400` si el formato no está publicado, si la versión no existe o si f
 | 1.1 | 29-11-2026 | Reunión con la clienta: subida de documentos escaneados, observaciones con fecha "actualizar hasta", campo `escaneo` y `codigo_ref` en formatos. |
 | 1.2 | 29-11-2026 | RF_01 login con RUT de empresa y bloqueo 5/15 min; RF_04 crear/editar/desactivar usuarios; RF_05 carpetas por empresa (crear, renombrar, eliminar vacía) y filtros; RF_06 carga masiva con validación por archivo. |
 | 2.1 | 29-11-2026 | Ingreso solo con correo y contraseña; si la persona está en varias empresas, `409` con la lista para elegir. `POST /api/auth/cambiar-empresa/` y `empresas_disponibles` en `/auth/yo/`. El RUT de empresa ya no se escribe al iniciar sesión. |
+| 2.18 | 20-12-2026 | RF_10 CA1, CA2 y CA5 (HR-18): solicitudes de firma a distancia con firmantes en orden, bandeja `/api/por-firmar/`, constancia en PDF y documento `PENDIENTE` mientras la solicitud está abierta. |
 | 2.17 | 20-12-2026 | RF_10 CA3 (HR-17): una firma sin trabajador en su fila se rechaza; el PDF indica quién verificó la identidad en persona. |
 | 2.16 | 20-12-2026 | RF_10 CA4 (HR-16): constancia `Firma` de cada firma del registro (sin cambios en la API), bitácora `FIRMAR` y metadatos de la firma en el PDF. |
 | 2.15 | 20-12-2026 | RF_08 CA5 (HR-14): `automaticos.resultado` y `criticos_en_no` calculados por el servidor; notificaciones `NO_APTO` del AST a los prevencionistas; `GET /api/notificaciones/` y `POST /api/notificaciones/{id}/leida/`. |

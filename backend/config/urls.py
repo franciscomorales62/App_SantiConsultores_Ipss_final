@@ -146,7 +146,8 @@ from usuarios.acceso_correo import CambiarEmpresaView
 
 urlpatterns += [ruta_empresa('api/auth/cambiar-empresa/', CambiarEmpresaView.as_view(), name='cambiar-empresa')]
 
-from operacion import api_ea3 as ea3
+from operacion import api_ea3 as ea3  # noqa: E402
+from operacion import api_firmas as firmas  # noqa: E402
 
 urlpatterns += [
     ruta_empresa('api/requisitos/', ea3.RequisitosView.as_view(), name='requisitos'),
@@ -161,6 +162,19 @@ urlpatterns += [
     ruta_empresa('api/registros/<int:pk>/verificar/', __import__('operacion.api', fromlist=['x']).RegistroVerificacionView.as_view(),
                  name='registro-verificar'),
     ruta_empresa('api/calendario/', ea3.CalendarioView.as_view(), name='calendario'),
+    # HR-18: solicitudes de firma a distancia (RF_10 CA1, CA2 y CA5).
+    ruta_empresa('api/documentos/<int:pk>/solicitudes-firma/', firmas.SolicitudesDocumentoView.as_view(),
+                 name='documento-solicitudes-firma'),
+    ruta_empresa('api/documentos/<int:pk>/firmantes-posibles/', firmas.FirmantesPosiblesView.as_view(),
+                 name='documento-firmantes-posibles'),
+    ruta_empresa('api/solicitudes-firma/', firmas.SolicitudesEnviadasView.as_view(), name='solicitudes-firma'),
+    ruta_empresa('api/solicitudes-firma/<int:pk>/firmar/', firmas.FirmarSolicitudView.as_view(), name='solicitud-firmar'),
+    ruta_empresa('api/solicitudes-firma/<int:pk>/rechazar/', firmas.RechazarSolicitudView.as_view(),
+                 name='solicitud-rechazar'),
+    ruta_empresa('api/solicitudes-firma/<int:pk>/anular/', firmas.AnularSolicitudView.as_view(), name='solicitud-anular'),
+    ruta_empresa('api/solicitudes-firma/<int:pk>/constancia/', firmas.ConstanciaView.as_view(),
+                 name='solicitud-constancia'),
+    ruta_empresa('api/por-firmar/', firmas.PorFirmarView.as_view(), name='por-firmar'),
     # HR-14: avisos dentro de la app.
     ruta_empresa('api/notificaciones/', __import__('operacion.api', fromlist=['x']).NotificacionesView.as_view(),
                  name='notificaciones'),

@@ -2,7 +2,7 @@ import type { ApiService } from '../types'
 import { ApiError, datosDeFormato } from '../types'
 import type {
   Alerta, Campo, CambioEstadoDocumento, Carpeta, Documento, DocumentoRequerido, Empresa, EstadoDocumento, EstadoRequisito, EmpresaInput, EntradaBitacora, EventoCalendario, Formato, Registro, Requisito, Servicio, ServicioInput,
-  Notificacion, SupervisorFaena, TareaProgramada, TipoDocumento, Trabajador, TrabajadorCambios, Usuario, UsuarioInput, ValorCampo,
+  FirmantePosible, Notificacion, SolicitudFirma, SupervisorFaena, TareaProgramada, TipoDocumento, Trabajador, TrabajadorCambios, Usuario, UsuarioInput, ValorCampo,
 } from '../../types'
 import {
   puedeAccederEmpresa, puedeCargarDocumentos, puedeGestionarCarpetas, puedeGestionarUsuarios, puedeObservar, puedeValidar, rolesAsignables,
@@ -205,11 +205,17 @@ export function crearMockApi(retardoMs = 250): MockApi {
   const estadoPorFecha = (vence: string | null, hoy: string, dias = DIAS_AVISO): 'VIGENTE' | 'POR_VENCER' | 'VENCIDO' =>
     !vence ? 'VIGENTE' : vence < hoy ? 'VENCIDO' : vence <= sumarDias(hoy, dias) ? 'POR_VENCER' : 'VIGENTE'
   const registroDe = (d: DocMock) => registros.find((x) => x.id === registroDeDocumento.get(d.id))
+  /** HR-18: solicitudes de firma a distancia, como `operacion/solicitudes.py`. La imagen de cada firma va aparte. */
+  type SolicitudMock = Omit<SolicitudFirma, 'puede_anular'>
+  const solicitudesFirma: SolicitudMock[] = []
+  const ABIERTAS: SolicitudFirma['estado'][] = ['PENDIENTE', 'EN_CURSO']
+  const solicitudAbierta = (docId: number) => solicitudesFirma.some((s) => s.documento_id === docId && ABIERTAS.includes(s.estado))
   const estadoDoc = (d: DocMock): EstadoDocumento => {
     const registro = registroDe(d)?.estado
     if (registro === 'RECHAZADO' || d.validacion === 'RECHAZADO') return 'RECHAZADO'
-    // Espera validación, o es un documento requerido aún sin cargar (en la demo, sin fecha de carga).
-    if (!d.fecha_carga || registro === 'ENVIADO' || d.validacion === 'POR_VALIDAR') return 'PENDIENTE'
+    // Espera validación, o es un documento requerido aún sin cargar (en la demo, sin fecha de carga), o tiene una
+    // solicitud de firma abierta (HR-18).
+    if (!d.fecha_carga || registro === 'ENVIADO' || d.validacion === 'POR_VALIDAR' || solicitudAbierta(d.id)) return 'PENDIENTE'
     return estadoPorFecha(d.fecha_vencimiento, hoyIso())
   }
   const conEstadoDoc = (d: DocMock): Documento => ({ ...d, estado: estadoDoc(d) })
@@ -318,6 +324,26 @@ export function crearMockApi(retardoMs = 250): MockApi {
   const ROLES_PROGRAMAN = ['SUPER_ADMIN', 'ADMIN_CLIENTE', 'PREVENCIONISTA', 'SUPERVISOR']
   /** HR-14: avisos dentro de la app, por cuenta. */
   const notificaciones: (Notificacion & { usuario_id: number })[] = []
+  const avisar = (usuarioId: number, tipo: Notificacion['tipo'], mensaje: string, documentoId: number | null = null) =>
+    notificaciones.unshift({ id: notificaciones.length + 1, usuario_id: usuarioId, tipo, mensaje, registro_id: null,
+      documento_id: documentoId, leida: false, creada: new Date().toISOString() })
+  const conAnular = (u: Usuario, s: SolicitudMock): SolicitudFirma => ({
+    ...s, firmantes: s.firmantes.map((f) => ({ ...f })),
+    puede_anular: ABIERTAS.includes(s.estado) && (s.creada_por_id === u.id || u.rol === 'SUPER_ADMIN' || u.rol === 'ADMIN_CLIENTE'),
+  })
+  const firmantesPosiblesDe = (empresaId: number) =>
+    usuarios.filter((x) => x.empresa_id === empresaId && x.activo !== false && x.rol !== 'SUPER_ADMIN')
+  /** Fila del firmante en su turno; mismos errores que `solicitudes.turno_de`. */
+  const turnoDe = (id: number) => {
+    const u = usuarioActual()
+    const s = solicitudesFirma.find((x) => x.id === id && puedeAccederEmpresa(u, x.empresa_id))
+    const f = s?.firmantes.find((x) => x.usuario_id === u.id)
+    if (!s || !f) throw new ApiError('Solicitud no encontrada', 404)
+    if (!ABIERTAS.includes(s.estado)) throw new ApiError('La solicitud ya está cerrada', 409)
+    if (f.estado !== 'POR_FIRMAR') throw new ApiError(f.estado === 'ESPERANDO' ? 'Aún no es tu turno de firmar' : 'Ya respondiste esta solicitud', 409)
+    return { u, s, f }
+  }
+  const docDeSolicitud = (s: SolicitudMock) => documentos.find((d) => d.id === s.documento_id)!
   /** HR-27: el supervisor elimina solo las tareas que creó; los demás roles que programan, cualquiera. */
   const conPermiso = (u: Usuario, t: TareaMock): TareaProgramada => ({
     ...t, puede_eliminar: u.rol === 'SUPERVISOR' ? t.creada_por_id === u.id : ROLES_PROGRAMAN.includes(u.rol),
@@ -995,6 +1021,107 @@ export function crearMockApi(retardoMs = 250): MockApi {
       const { usuario_id: _u, ...datos } = n
       void _u
       return esperar(datos)
+    },
+    // RF_10 CA1, CA2 y CA5 (HR-18): solicitudes de firma a distancia
+    async firmantesPosibles(documentoId) {
+      const u = usuarioActual()
+      const doc = documentos.find((d) => d.id === documentoId)
+      if (!doc || !puedeCargarDocumentos(u.rol) || !puedeAccederEmpresa(u, doc.empresa_id) || !documentoVisible(u, doc)) {
+        throw new ApiError('Documento no encontrado', 404)
+      }
+      return esperar(firmantesPosiblesDe(doc.empresa_id).map((x): FirmantePosible => ({ id: x.id, nombre: x.nombre, rut: x.rut ?? null })))
+    },
+    async solicitudesDeDocumento(documentoId) {
+      const u = usuarioActual()
+      const doc = documentos.find((d) => d.id === documentoId)
+      if (!doc || !puedeAccederEmpresa(u, doc.empresa_id) || !documentoVisible(u, doc)) throw new ApiError('Documento no encontrado', 404)
+      return esperar(solicitudesFirma.filter((s) => s.documento_id === documentoId).map((s) => conAnular(u, s)))
+    },
+    async solicitarFirma(documentoId, datos) {
+      const u = usuarioActual()
+      if (!puedeCargarDocumentos(u.rol)) throw new ApiError('Tu rol no puede solicitar firmas', 403)
+      const doc = documentos.find((d) => d.id === documentoId)
+      if (!doc || !puedeAccederEmpresa(u, doc.empresa_id) || !documentoVisible(u, doc)) throw new ApiError('Documento no encontrado', 404)
+      if (!doc.fecha_carga) throw new ApiError('El documento no tiene un archivo para firmar', 400)
+      if (registroDeDocumento.has(doc.id)) throw new ApiError('Los registros de formatos se firman al llenarlos', 409)
+      const ids = datos.firmantes
+      if (!ids.length) throw new ApiError('Elige al menos un firmante', 400)
+      if (new Set(ids).size !== ids.length) throw new ApiError('Un firmante aparece dos veces', 400)
+      const posibles = firmantesPosiblesDe(doc.empresa_id)
+      if (ids.some((i) => !posibles.some((p) => p.id === i))) throw new ApiError('Los firmantes deben ser cuentas activas de la empresa del documento', 400)
+      if (solicitudAbierta(doc.id)) throw new ApiError('El documento ya tiene una solicitud de firma abierta', 409)
+      anotarEstado(doc)
+      const s: SolicitudMock = {
+        id: Math.max(0, ...solicitudesFirma.map((x) => x.id)) + 1, documento_id: doc.id, documento: doc.nombre, empresa_id: doc.empresa_id,
+        estado: 'PENDIENTE', mensaje: datos.mensaje?.trim() || null, motivo: null, documento_sha256: 'demo-sin-archivo-real',
+        creada_por_id: u.id, creada_por: u.nombre, creada: new Date().toISOString(), cerrada: null,
+        firmantes: ids.map((i, n) => ({ id: doc.id * 100 + n + 1, orden: n + 1, usuario_id: i, nombre: posibles.find((p) => p.id === i)!.nombre,
+          estado: n === 0 ? 'POR_FIRMAR' : 'ESPERANDO', motivo: null, respondida: null })),
+        archivo: doc.archivos?.[0] ?? null, constancia: null, constancia_sha256: null,
+      }
+      solicitudesFirma.unshift(s)
+      anotarEstado(doc, 'solicitud de firma', u.nombre)
+      avisar(ids[0], 'FIRMA', `${u.nombre} te pide firmar "${doc.nombre}". Está en tu bandeja Por firmar.`, doc.id)
+      auditar('SOLICITAR_FIRMA', 'solicitud_firma', doc.nombre, doc.empresa_id)
+      return esperar(conAnular(u, s))
+    },
+    async solicitudesEnviadas() {
+      const u = usuarioActual()
+      return esperar(solicitudesFirma.filter((s) => s.creada_por_id === u.id && puedeAccederEmpresa(u, s.empresa_id)).map((s) => conAnular(u, s)))
+    },
+    async porFirmar() {
+      const u = usuarioActual()
+      return esperar(solicitudesFirma.filter((s) => ABIERTAS.includes(s.estado) && puedeAccederEmpresa(u, s.empresa_id)
+        && s.firmantes.some((f) => f.usuario_id === u.id && f.estado === 'POR_FIRMAR')).map((s) => conAnular(u, s)))
+    },
+    async firmarSolicitud(id, firma) {
+      if (!firma?.startsWith('data:image/png;base64,')) throw new ApiError('La firma debe ser una imagen PNG dibujada en pantalla', 400)
+      const { u, s, f } = turnoDe(id)
+      const ahora = new Date().toISOString()
+      Object.assign(f, { estado: 'FIRMADO', respondida: ahora })
+      auditar('FIRMAR', 'firma', `${s.documento} · firmante ${f.orden} · a distancia`, s.empresa_id)
+      const siguiente = s.firmantes.find((x) => x.estado === 'ESPERANDO')
+      const doc = docDeSolicitud(s)
+      if (siguiente) {
+        siguiente.estado = 'POR_FIRMAR'
+        s.estado = 'EN_CURSO'
+        avisar(siguiente.usuario_id, 'FIRMA', `${s.creada_por} te pide firmar "${s.documento}". Está en tu bandeja Por firmar.`, s.documento_id)
+      } else {
+        anotarEstado(doc)
+        Object.assign(s, { estado: 'COMPLETADA', cerrada: ahora, constancia_sha256: 'demo' })
+        const lineas = [`Constancia de firma · solicitud ${s.id}`, `Documento: ${s.documento}`, `SHA-256 del original: ${s.documento_sha256}`,
+          ...s.firmantes.map((x) => `${x.orden}. ${x.nombre} · ${x.respondida} · a distancia · identificado por su sesión`)]
+        s.constancia = `data:text/plain;charset=utf-8,${encodeURIComponent(lineas.join('\n'))}`
+        anotarEstado(doc, 'firmas completadas', u.nombre)
+        avisar(s.creada_por_id, 'FIRMA', `Se completaron las firmas de "${s.documento}". La constancia está en el documento.`, s.documento_id)
+      }
+      return esperar(conAnular(u, s))
+    },
+    async rechazarSolicitud(id, motivo) {
+      if (!motivo?.trim()) throw new ApiError('Indica el motivo del rechazo', 400)
+      const { u, s, f } = turnoDe(id)
+      const ahora = new Date().toISOString()
+      const doc = docDeSolicitud(s)
+      anotarEstado(doc)
+      Object.assign(f, { estado: 'RECHAZADO', motivo: motivo.trim(), respondida: ahora })
+      Object.assign(s, { estado: 'RECHAZADA', motivo: motivo.trim(), cerrada: ahora })
+      anotarEstado(doc, 'firma rechazada', u.nombre)
+      avisar(s.creada_por_id, 'FIRMA', `${u.nombre} rechazó firmar "${s.documento}": ${motivo.trim()}`, s.documento_id)
+      auditar('RECHAZAR_FIRMA', 'solicitud_firma', `${s.documento} · ${motivo.trim()}`, s.empresa_id)
+      return esperar(conAnular(u, s))
+    },
+    async anularSolicitud(id, motivo) {
+      const u = usuarioActual()
+      const s = solicitudesFirma.find((x) => x.id === id && puedeAccederEmpresa(u, x.empresa_id))
+      if (!s) throw new ApiError('Solicitud no encontrada', 404)
+      if (!ABIERTAS.includes(s.estado)) throw new ApiError('La solicitud ya está cerrada', 409)
+      if (!conAnular(u, s).puede_anular) throw new ApiError('Solo quien creó la solicitud puede anularla', 403)
+      const doc = docDeSolicitud(s)
+      anotarEstado(doc)
+      Object.assign(s, { estado: 'ANULADA', motivo: motivo?.trim() || null, cerrada: new Date().toISOString() })
+      anotarEstado(doc, 'solicitud de firma anulada', u.nombre)
+      auditar('ANULAR_FIRMA', 'solicitud_firma', s.documento, s.empresa_id)
+      return esperar(conAnular(u, s))
     },
     async listarAlertas() {
       const u = usuarioActual()

@@ -1,7 +1,7 @@
 // Matriz de permisos por rol (RF_02), según la pauta SC-PAU-APP-01, sección 4.
 import type { Rol, Usuario } from '../types'
 
-export type Seccion = 'tareas' | 'dashboard' | 'formatos' | 'registros' | 'empresas' | 'usuarios' | 'documentos' | 'requisitos' | 'calendario' | 'faenas' | 'bitacora'
+export type Seccion = 'tareas' | 'dashboard' | 'formatos' | 'registros' | 'empresas' | 'usuarios' | 'documentos' | 'requisitos' | 'calendario' | 'faenas' | 'bitacora' | 'por-firmar'
 
 export const NOMBRE_ROL: Record<Rol, string> = {
   SUPER_ADMIN: 'Super administrador',
@@ -12,13 +12,14 @@ export const NOMBRE_ROL: Record<Rol, string> = {
   REVISOR: 'Revisor / mandante',
 }
 
+// HR-18: la bandeja "Por firmar" es para todos los roles (cualquier cuenta de la empresa puede ser firmante).
 export const PERMISOS: Record<Rol, Seccion[]> = {
-  SUPER_ADMIN: ['dashboard', 'formatos', 'registros', 'empresas', 'usuarios', 'documentos', 'requisitos', 'calendario', 'faenas', 'bitacora'],
-  ADMIN_CLIENTE: ['dashboard', 'formatos', 'registros', 'usuarios', 'documentos', 'requisitos', 'calendario', 'faenas', 'bitacora'],
-  SUPERVISOR: ['tareas', 'dashboard', 'registros', 'documentos', 'calendario', 'faenas'],
-  PREVENCIONISTA: ['tareas', 'dashboard', 'registros', 'documentos', 'requisitos', 'calendario', 'faenas'],
-  TRABAJADOR: ['documentos'],
-  REVISOR: ['dashboard', 'documentos', 'requisitos', 'bitacora'],
+  SUPER_ADMIN: ['dashboard', 'formatos', 'registros', 'empresas', 'usuarios', 'documentos', 'requisitos', 'calendario', 'faenas', 'bitacora', 'por-firmar'],
+  ADMIN_CLIENTE: ['dashboard', 'formatos', 'registros', 'usuarios', 'documentos', 'requisitos', 'calendario', 'faenas', 'bitacora', 'por-firmar'],
+  SUPERVISOR: ['tareas', 'dashboard', 'registros', 'documentos', 'calendario', 'faenas', 'por-firmar'],
+  PREVENCIONISTA: ['tareas', 'dashboard', 'registros', 'documentos', 'requisitos', 'calendario', 'faenas', 'por-firmar'],
+  TRABAJADOR: ['documentos', 'por-firmar'],
+  REVISOR: ['dashboard', 'documentos', 'requisitos', 'bitacora', 'por-firmar'],
 }
 
 export function puedeVer(rol: Rol, seccion: Seccion): boolean {

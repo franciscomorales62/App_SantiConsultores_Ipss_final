@@ -885,6 +885,10 @@ class DescargaView(APIView):
     def get(self, request, pk):
         documento = documentos_visibles(request.user).filter(pk=pk).first()
         if documento is None:
+            # HR-18: quien debe firmar el documento lo puede descargar aunque su rol no lo vea en Documentos.
+            from .api_firmas import documento_de_firmante
+            documento = documento_de_firmante(request.user, pk)
+        if documento is None:
             raise NotFound('Documento no encontrado')
         _auditar(request, 'DESCARGAR', 'documento', documento.id, documento.nombre, documento.carpeta.departamento.empresa)
         registro = Registro.objects.filter(documento=documento).first()

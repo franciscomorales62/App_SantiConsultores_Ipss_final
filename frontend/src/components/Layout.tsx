@@ -2,6 +2,7 @@ import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { LogoMarca } from './Iconos'
 import { BotonAvisos, PanelAvisos } from './Avisos'
 import { useAvisos } from '../hooks/useAvisos'
+import { usePorFirmar } from '../hooks/usePorFirmar'
 import { useAuth, useUsuario } from '../auth/AuthContext'
 import { NOMBRE_ROL, puedeVer, seccionInicial, type Seccion } from '../auth/permissions'
 import { MODO_DEMO } from '../api'
@@ -18,6 +19,7 @@ const MENU: { seccion: Seccion; ruta: string; texto: string }[] = [
   { seccion: 'calendario', ruta: '/calendario', texto: 'Calendario' },
   { seccion: 'faenas', ruta: '/faenas', texto: 'Faenas' },
   { seccion: 'bitacora', ruta: '/bitacora', texto: 'Bitácora' },
+  { seccion: 'por-firmar', ruta: '/por-firmar', texto: 'Por firmar' },
 ]
 
 export function Layout() {
@@ -33,6 +35,7 @@ export function Layout() {
   const navigate = useNavigate()
   const { pathname } = useLocation()
   const avisos = useAvisos(pathname)
+  const porFirmar = usePorFirmar(pathname)
 
   function salir() {
     cerrarSesion()
@@ -53,8 +56,10 @@ export function Layout() {
         </div>
         <nav className="menu" aria-label="Principal">
           {MENU.filter((m) => puedeVer(usuario.rol, m.seccion)).map((m) => (
-            <NavLink key={m.ruta} to={m.ruta}>
+            <NavLink key={m.ruta} to={m.ruta}
+              aria-label={m.seccion === 'por-firmar' && porFirmar > 0 ? `Por firmar, ${porFirmar} pendientes` : undefined}>
               {m.texto}
+              {m.seccion === 'por-firmar' && porFirmar > 0 && <> <span className="badge badge-vencido">{porFirmar}</span></>}
             </NavLink>
           ))}
         </nav>

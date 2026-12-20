@@ -66,13 +66,14 @@ describe('RF_01 · Autenticación de usuarios', () => {
 })
 
 describe('RF_02 · Control de acceso por roles', () => {
+  // HR-18: la bandeja "Por firmar" está en el menú de todos los roles.
   const casos: [string, string[]][] = [
-    ['admin@santi.cl', ['Cumplimiento', 'Formatos', 'Registros', 'Clientes', 'Usuarios', 'Documentos', 'Requisitos y alertas', 'Calendario', 'Faenas', 'Bitácora']],
-    ['admin@andinos.cl', ['Cumplimiento', 'Formatos', 'Registros', 'Usuarios', 'Documentos', 'Requisitos y alertas', 'Calendario', 'Faenas', 'Bitácora']],
-    ['supervisor@andinos.cl', ['Tareas del día', 'Cumplimiento', 'Registros', 'Documentos', 'Calendario', 'Faenas']],
-    ['prevencion@andinos.cl', ['Tareas del día', 'Cumplimiento', 'Registros', 'Documentos', 'Requisitos y alertas', 'Calendario', 'Faenas']],
-    ['trabajador@andinos.cl', ['Documentos']],
-    ['revisor@andinos.cl', ['Cumplimiento', 'Documentos', 'Requisitos y alertas', 'Bitácora']],
+    ['admin@santi.cl', ['Cumplimiento', 'Formatos', 'Registros', 'Clientes', 'Usuarios', 'Documentos', 'Requisitos y alertas', 'Calendario', 'Faenas', 'Bitácora', 'Por firmar']],
+    ['admin@andinos.cl', ['Cumplimiento', 'Formatos', 'Registros', 'Usuarios', 'Documentos', 'Requisitos y alertas', 'Calendario', 'Faenas', 'Bitácora', 'Por firmar']],
+    ['supervisor@andinos.cl', ['Tareas del día', 'Cumplimiento', 'Registros', 'Documentos', 'Calendario', 'Faenas', 'Por firmar']],
+    ['prevencion@andinos.cl', ['Tareas del día', 'Cumplimiento', 'Registros', 'Documentos', 'Requisitos y alertas', 'Calendario', 'Faenas', 'Por firmar']],
+    ['trabajador@andinos.cl', ['Documentos', 'Por firmar']],
+    ['revisor@andinos.cl', ['Cumplimiento', 'Documentos', 'Requisitos y alertas', 'Bitácora', 'Por firmar']],
   ]
   it.each(casos)('CP-02-01 El menú de %s muestra solo las secciones de su rol', async (correo, esperado) => {
     renderApp()

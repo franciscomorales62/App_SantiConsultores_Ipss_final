@@ -300,6 +300,7 @@ class Notificacion(models.Model):
     """Aviso dentro de la app para una cuenta (HR-14). Lo reutilizan HR-18, HR-26 y HR-28."""
     class Tipo(models.TextChoices):
         NO_APTO = 'NO_APTO', 'AST NO APTO'
+        FIRMA = 'FIRMA', 'Solicitud de firma'
 
     usuario = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='notificaciones')
     empresa = models.ForeignKey(Empresa, on_delete=models.CASCADE, null=True, blank=True, related_name='notificaciones')
@@ -321,7 +322,7 @@ class Firma(models.Model):
 
     La imagen sigue en `Registro.valores` (no se rompe la huella ni el PDF); aquí quedan los metadatos y el hash de
     la imagen. Inmodificable como la bitácora, y sin CASCADE: se conserva aunque se desactive al usuario (RF_04 CA3).
-    La FK a la solicitud de firma a distancia se agrega en HR-18.
+    HR-18: las firmas a distancia (`solicitud`) guardan aquí su imagen; las de un registro la dejan en sus valores.
     """
     class Modalidad(models.TextChoices):
         PRESENCIAL = 'PRESENCIAL', 'Presencial'
@@ -334,6 +335,9 @@ class Firma(models.Model):
 
     registro = models.ForeignKey(Registro, on_delete=models.PROTECT, null=True, blank=True, related_name='firmas')
     documento = models.ForeignKey(Documento, on_delete=models.PROTECT, null=True, blank=True, related_name='firmas')
+    solicitud = models.ForeignKey('SolicitudFirma', on_delete=models.PROTECT, null=True, blank=True,
+                                  related_name='firmas')
+    imagen = models.TextField(blank=True, default='')
     campo_id = models.CharField(max_length=80)
     fila = models.PositiveIntegerField(null=True, blank=True)
     etiqueta = models.CharField(max_length=180, blank=True, default='')
@@ -360,3 +364,67 @@ class Firma(models.Model):
 
     def delete(self, *args, **kwargs):
         raise ValueError('Una firma no se elimina')
+
+
+def ruta_constancia(instance, filename):
+    return f'empresa_{instance.empresa_id}/constancias_firma/solicitud_{instance.pk or "nueva"}_{filename}'
+
+
+class SolicitudFirma(models.Model):
+    """RF_10 CA1, CA2 y CA5 (HR-18): firma a distancia de un documento, por firmantes en orden.
+
+    Mientras está abierta (PENDIENTE o EN_CURSO) el documento queda PENDIENTE (HR-09). Al completarse se guarda la
+    constancia en PDF con el SHA-256 del archivo original (que no se modifica) y las firmas.
+    """
+    class Estado(models.TextChoices):
+        PENDIENTE = 'PENDIENTE', 'Pendiente'
+        EN_CURSO = 'EN_CURSO', 'En curso'
+        COMPLETADA = 'COMPLETADA', 'Completada'
+        RECHAZADA = 'RECHAZADA', 'Rechazada'
+        ANULADA = 'ANULADA', 'Anulada'
+
+    ABIERTAS = (Estado.PENDIENTE, Estado.EN_CURSO)
+
+    documento = models.ForeignKey(Documento, on_delete=models.PROTECT, related_name='solicitudes_firma')
+    empresa = models.ForeignKey(Empresa, on_delete=models.PROTECT, related_name='solicitudes_firma')
+    creada_por = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT,
+                                   related_name='solicitudes_firma_creadas')
+    estado = models.CharField(max_length=10, choices=Estado.choices, default=Estado.PENDIENTE, db_index=True)
+    mensaje = models.TextField(blank=True, default='')
+    documento_sha256 = models.CharField(max_length=64)
+    creada = models.DateTimeField(auto_now_add=True)
+    cerrada = models.DateTimeField(null=True, blank=True)
+    motivo = models.TextField(blank=True, default='')
+    constancia = models.FileField(upload_to=ruta_constancia, max_length=500, blank=True, default='')
+    constancia_sha256 = models.CharField(max_length=64, blank=True, default='')
+
+    class Meta:
+        ordering = ('-creada', '-id')
+        constraints = [
+            # Una sola solicitud abierta por documento.
+            models.UniqueConstraint(fields=('documento',), condition=models.Q(estado__in=('PENDIENTE', 'EN_CURSO')),
+                                    name='una_solicitud_abierta_por_documento'),
+        ]
+
+
+class FirmanteSolicitud(models.Model):
+    class Estado(models.TextChoices):
+        ESPERANDO = 'ESPERANDO', 'Esperando su turno'
+        POR_FIRMAR = 'POR_FIRMAR', 'Por firmar'
+        FIRMADO = 'FIRMADO', 'Firmado'
+        RECHAZADO = 'RECHAZADO', 'Rechazado'
+
+    solicitud = models.ForeignKey(SolicitudFirma, on_delete=models.PROTECT, related_name='firmantes')
+    orden = models.PositiveSmallIntegerField()
+    usuario = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name='firmas_solicitadas')
+    estado = models.CharField(max_length=10, choices=Estado.choices, default=Estado.ESPERANDO, db_index=True)
+    firma = models.OneToOneField(Firma, on_delete=models.PROTECT, null=True, blank=True, related_name='firmante')
+    motivo = models.TextField(blank=True, default='')
+    respondida = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ('solicitud_id', 'orden')
+        constraints = [
+            models.UniqueConstraint(fields=('solicitud', 'orden'), name='orden_unico_por_solicitud'),
+            models.UniqueConstraint(fields=('solicitud', 'usuario'), name='firmante_unico_por_solicitud'),
+        ]

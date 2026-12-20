@@ -216,12 +216,57 @@ export interface DatosAutomaticos {
 /** Aviso dentro de la app para la propia cuenta (HR-14: AST NO APTO al prevencionista). */
 export interface Notificacion {
   id: number
-  tipo: 'NO_APTO'
+  /** NO_APTO: AST no apto (HR-14). FIRMA: solicitud de firma por firmar, completada o rechazada (HR-18). */
+  tipo: 'NO_APTO' | 'FIRMA'
   mensaje: string
   registro_id: number | null
   documento_id: number | null
   leida: boolean
   creada: string
+}
+
+/** RF_10 CA1, CA2 y CA5 (HR-18): solicitud de firma a distancia, con firmantes en orden. */
+export type EstadoSolicitudFirma = 'PENDIENTE' | 'EN_CURSO' | 'COMPLETADA' | 'RECHAZADA' | 'ANULADA'
+export type EstadoFirmante = 'ESPERANDO' | 'POR_FIRMAR' | 'FIRMADO' | 'RECHAZADO'
+
+export interface FirmanteSolicitud {
+  id: number
+  orden: number
+  usuario_id: number
+  nombre: string
+  estado: EstadoFirmante
+  motivo: string | null
+  respondida: string | null
+}
+
+export interface SolicitudFirma {
+  id: number
+  documento_id: number
+  documento: string
+  empresa_id: number
+  estado: EstadoSolicitudFirma
+  mensaje: string | null
+  /** Motivo del rechazo o de la anulación. */
+  motivo: string | null
+  /** SHA-256 del archivo original (no se modifica al firmar). */
+  documento_sha256: string
+  creada_por_id: number
+  creada_por: string
+  creada: string
+  cerrada: string | null
+  firmantes: FirmanteSolicitud[]
+  /** Ruta para descargar el documento que se firma (también para el firmante). */
+  archivo: string | null
+  /** Constancia de firma en PDF (CA5), cuando se completó. */
+  constancia: string | null
+  constancia_sha256: string | null
+  puede_anular: boolean
+}
+
+export interface FirmantePosible {
+  id: number
+  nombre: string
+  rut: string | null
 }
 
 export type ValorCampo =

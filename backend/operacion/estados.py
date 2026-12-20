@@ -5,7 +5,8 @@ Reglas, en orden:
 1. **RECHAZADO**: se rechazó el documento (su tipo requería aprobación) o el registro de formato que lo generó.
    No cuenta como vigente y se excluye del cumplimiento.
 2. **PENDIENTE**: espera aprobación (tipo con `requiere_aprobacion` al cargarlo) o viene de un registro `ENVIADO`.
-   HR-11 agregará los documentos requeridos aún no cargados y HR-18 los que tienen una solicitud de firma abierta.
+   También lo está mientras tiene una solicitud de firma abierta (HR-18, RF_07 CA8).
+   HR-11 agrega los documentos requeridos aún no cargados (en su propia tabla).
 3. Por fecha: **VENCIDO** si `fecha_vencimiento < hoy`; **POR_VENCER** si vence dentro de `DIAS_AVISO` días;
    **VIGENTE** en el resto. Un documento **sin** `fecha_vencimiento` nunca vence (CA10).
 
@@ -22,7 +23,7 @@ from django.db.models import Q
 
 from usuarios.models import Documento
 
-from .models import HistorialEstadoDocumento, Registro
+from .models import HistorialEstadoDocumento, Registro, SolicitudFirma
 from .requeridos import actualizar_requeridos_de
 
 Estado = Documento.Estado
@@ -46,6 +47,8 @@ def estado_documento(doc, hoy=None):
     if registro == Registro.Estado.RECHAZADO or doc.validacion == Documento.Validacion.RECHAZADO:
         return Estado.RECHAZADO
     if registro == Registro.Estado.ENVIADO or doc.validacion == Documento.Validacion.POR_VALIDAR:
+        return Estado.PENDIENTE
+    if doc.pk and SolicitudFirma.objects.filter(documento_id=doc.pk, estado__in=SolicitudFirma.ABIERTAS).exists():
         return Estado.PENDIENTE
     return estado_por_fecha(doc.fecha_vencimiento, hoy)
 

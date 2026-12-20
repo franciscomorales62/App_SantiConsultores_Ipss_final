@@ -3,7 +3,7 @@ import { ApiError } from './types'
 import type {
   CambioEstadoDocumento, Carpeta, Documento, DocumentoRequerido, DocumentoInput, Empresa, EmpresaInput, Formato, Registro, ResumenCarga, Rol, Servicio, Sesion, SupervisorFaena,
   Trabajador, Usuario, UsuarioInput,
-  Alerta, EntradaBitacora, EventoCalendario, Notificacion, Requisito, TareaProgramada, TipoDocumento,
+  Alerta, EntradaBitacora, EventoCalendario, FirmantePosible, Notificacion, Requisito, SolicitudFirma, TareaProgramada, TipoDocumento,
 } from '../types'
 import { formatearRut } from '../utils/rut'
 
@@ -297,6 +297,14 @@ export function crearHttpApi(baseUrl: string, almacen: AlmacenTokens | (() => st
     listarAlertas: () => pedir<Alerta[]>('/alertas/'),
     listarNotificaciones: () => pedir<Notificacion[]>('/notificaciones/'),
     marcarNotificacionLeida: (id) => post<Notificacion>(`/notificaciones/${id}/leida/`, {}),
+    firmantesPosibles: (id) => pedir<FirmantePosible[]>(`/documentos/${id}/firmantes-posibles/`),
+    solicitudesDeDocumento: (id) => pedir<SolicitudFirma[]>(`/documentos/${id}/solicitudes-firma/`),
+    solicitarFirma: (id, datos) => post<SolicitudFirma>(`/documentos/${id}/solicitudes-firma/`, datos),
+    solicitudesEnviadas: () => pedir<SolicitudFirma[]>('/solicitudes-firma/'),
+    porFirmar: () => pedir<SolicitudFirma[]>('/por-firmar/'),
+    firmarSolicitud: (id, firma) => post<SolicitudFirma>(`/solicitudes-firma/${id}/firmar/`, { firma }),
+    rechazarSolicitud: (id, motivo) => post<SolicitudFirma>(`/solicitudes-firma/${id}/rechazar/`, { motivo }),
+    anularSolicitud: (id, motivo) => post<SolicitudFirma>(`/solicitudes-firma/${id}/anular/`, { motivo: motivo ?? '' }),
     listarBitacora: () => pedir<EntradaBitacora[]>('/bitacora/'),
     listarTareasProgramadas: () => pedir<TareaProgramada[]>('/tareas-programadas/'),
     programarTarea: (datos) => post<TareaProgramada>('/tareas-programadas/', datos),

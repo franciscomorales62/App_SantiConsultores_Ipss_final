@@ -3,7 +3,7 @@ import type {
   Campo, Carpeta, Documento, DocumentoInput, Empresa, EmpresaInput, EstadoFormato, EstadoRegistro, Formato, Registro,
   ObservacionInput, OpcionEmpresa, RegistroInput, Servicio, ServicioCambios, ServicioInput, Sesion, SupervisorFaena, Trabajador, TrabajadorCambios,
   TrabajadorInput, Usuario, ValidacionDocumento,
-  Alerta, EntradaBitacora, EventoCalendario, Notificacion, Requisito, RequisitoInput, TareaProgramada, TareaProgramadaInput, TipoDocumento, TipoDocumentoInput,
+  Alerta, EntradaBitacora, EventoCalendario, FirmantePosible, Notificacion, Requisito, SolicitudFirma, RequisitoInput, TareaProgramada, TareaProgramadaInput, TipoDocumento, TipoDocumentoInput,
 } from '../types'
 
 /** Datos editables de un formato (la configuración de campos va aparte, como versión). */
@@ -113,6 +113,15 @@ export interface ApiService {
   /** HR-14: avisos de la propia cuenta y marcarlos como leídos. */
   listarNotificaciones(): Promise<Notificacion[]>
   marcarNotificacionLeida(id: number): Promise<Notificacion>
+  // RF_10 CA1, CA2 y CA5 (HR-18): solicitudes de firma a distancia
+  firmantesPosibles(documentoId: number): Promise<FirmantePosible[]>
+  solicitudesDeDocumento(documentoId: number): Promise<SolicitudFirma[]>
+  solicitarFirma(documentoId: number, datos: { firmantes: number[]; mensaje?: string }): Promise<SolicitudFirma>
+  solicitudesEnviadas(): Promise<SolicitudFirma[]>
+  porFirmar(): Promise<SolicitudFirma[]>
+  firmarSolicitud(id: number, firma: string): Promise<SolicitudFirma>
+  rechazarSolicitud(id: number, motivo: string): Promise<SolicitudFirma>
+  anularSolicitud(id: number, motivo?: string): Promise<SolicitudFirma>
   // RF_12: bitácora de auditoría (solo lectura)
   listarBitacora(): Promise<EntradaBitacora[]>
   // RF_13: calendario de faena
