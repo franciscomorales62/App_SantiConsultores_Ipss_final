@@ -7,6 +7,25 @@ export type Respuesta = 'SI' | 'NO' | 'NA'
 export type Valores = Record<string, ValorCampo>
 export type Errores = Record<string, string>
 
+/** RF_10 CA2 (HR-19): la celda de firma cuyo trabajador firmará después, desde su sesión. Igual en `reglas.py`. */
+export const FIRMA_PENDIENTE = 'PENDIENTE_SESION'
+
+/** Celdas con firma pendiente: tabla, fila, etiqueta de la tabla e id del trabajador (como `filas_con_firma_pendiente`). */
+export function filasConFirmaPendiente(campos: Campo[], valores: Valores) {
+  const pendientes: { campo: string; etiqueta: string; fila: number; trabajador: string | null }[] = []
+  for (const campo of campos) {
+    if (campo.tipo !== 'tabla') continue
+    const colTrab = (campo.columnas ?? []).find((c) => c.tipo === 'trabajador')?.id
+    const filas = (Array.isArray(valores[campo.id]) ? valores[campo.id] : []) as Record<string, ValorCampo>[]
+    filas.forEach((fila, i) => {
+      if ((campo.columnas ?? []).some((c) => c.tipo === 'firma' && fila[c.id] === FIRMA_PENDIENTE)) {
+        pendientes.push({ campo: campo.id, etiqueta: campo.etiqueta, fila: i, trabajador: colTrab && fila[colTrab] ? String(fila[colTrab]) : null })
+      }
+    })
+  }
+  return pendientes
+}
+
 export const clave = {
   obs: (id: string) => `${id}__obs`,
   fotos: (id: string) => `${id}__fotos`,
@@ -69,7 +88,10 @@ export function validarRegistro(campos: Campo[], valores: Valores): Errores {
           errores[`${campo.id}.${i}.${colTrab}`] = 'Elige al trabajador que firma en esta fila'
         }
         for (const col of campo.columnas ?? []) {
-          let e = validarSimple(col, fila[col.id])
+          // HR-19: la firma pendiente solo vale en una fila con trabajador (que tenga cuenta lo revisa el servidor).
+          let e = col.tipo === 'firma' && fila[col.id] === FIRMA_PENDIENTE
+            ? (colTrab ? null : 'Esta firma no puede quedar pendiente')
+            : validarSimple(col, fila[col.id])
           // Cada trabajador firma una sola vez por tabla (lista de asistentes). Misma regla en el backend.
           const v = fila[col.id]
           if (!e && col.tipo === 'trabajador' && v !== null && v !== undefined && v !== '') {

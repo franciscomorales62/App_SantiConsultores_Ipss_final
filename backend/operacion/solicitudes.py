@@ -21,6 +21,7 @@ from reportlab.lib.units import cm
 from reportlab.platypus import KeepTogether, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
 from usuarios.recuperacion_clave import cuenta_habilitada
+from usuarios.vinculos_empresa import normalizar_rut
 
 from .estados import recalcular
 from .firmas import hash_imagen
@@ -54,6 +55,33 @@ def firmantes_posibles(empresa):
     return [c for c in cuentas if cuenta_habilitada(c)]
 
 
+def _rut(texto):
+    try:
+        return normalizar_rut(texto or '')
+    except Exception:  # RUT mal escrito: no coincide con ninguno
+        return None
+
+
+def ruts_con_cuenta(empresa_ids):
+    """HR-19: {(empresa_id, RUT normalizado)} de las cuentas activas y habilitadas (vínculo por RUT, HR-04)."""
+    cuentas = (get_user_model().objects.filter(vinculo_empresa__empresa_id__in=empresa_ids, is_active=True)
+               .select_related('vinculo_empresa__empresa'))
+    return {(c.vinculo_empresa.empresa_id, _rut(c.vinculo_empresa.rut)) for c in cuentas
+            if cuenta_habilitada(c) and _rut(c.vinculo_empresa.rut)}
+
+
+def cuenta_de_trabajador(trabajador):
+    """Cuenta activa de la empresa con el mismo RUT que la ficha de nómina (o None)."""
+    rut = _rut(trabajador.rut)
+    if not rut:
+        return None
+    for c in (get_user_model().objects.filter(vinculo_empresa__empresa_id=trabajador.empresa_id, is_active=True)
+              .select_related('vinculo_empresa__empresa')):
+        if cuenta_habilitada(c) and _rut(c.vinculo_empresa.rut) == rut:
+            return c
+    return None
+
+
 def hash_del_archivo(documento):
     if documento.hash_sha256:
         return documento.hash_sha256
@@ -74,6 +102,7 @@ def solicitud_json(s, usuario=None):
     d = s.documento
     return {
         'id': s.id, 'documento_id': d.id, 'documento': d.nombre, 'empresa_id': s.empresa_id, 'estado': s.estado,
+        'registro_id': s.registro_id, 'fila': s.fila,
         'mensaje': s.mensaje or None, 'motivo': s.motivo or None, 'documento_sha256': s.documento_sha256,
         'creada_por_id': s.creada_por_id, 'creada_por': nombre(s.creada_por),
         'creada': timezone.localtime(s.creada).isoformat(),
@@ -88,6 +117,9 @@ def solicitud_json(s, usuario=None):
 
 def puede_anular(usuario, solicitud):
     from usuarios.permisos_empresa import GERENTE, SUPER_ADMIN, rol_de
+    # HR-19: la firma de una fila de registro no se anula sola: se anula al rechazar el registro.
+    if solicitud.registro_id:
+        return False
     return solicitud.creada_por_id == usuario.pk or rol_de(usuario) in (SUPER_ADMIN, GERENTE)
 
 
@@ -141,6 +173,32 @@ def crear(documento, empresa, creada_por, ids_firmantes, mensaje=''):
     return solicitud
 
 
+def crear_de_registro(registro, campo_id, fila, etiqueta, cuenta, creada_por):
+    """HR-19: el trabajador de la fila firmará desde su sesión. Un solo firmante; sin constancia (el PDF del
+    registro muestra la firma posterior)."""
+    documento = registro.documento
+    s = SolicitudFirma.objects.create(
+        documento=documento, empresa=registro.empresa, creada_por=creada_por, registro=registro, campo_id=campo_id,
+        fila=fila, mensaje=f'Tu firma en "{etiqueta}", fila {fila + 1}, del registro folio {registro.id:06d}.',
+        documento_sha256=registro.hash_sha256 or '')
+    firmante = FirmanteSolicitud.objects.create(solicitud=s, orden=1, usuario=cuenta, estado=EstadoFirmante.POR_FIRMAR)
+    avisar_turno(firmante)
+    return s
+
+
+def firmas_pendientes(registro, campos):
+    """HR-19: celdas con firma pendiente que aún no tienen su `Firma` posterior: [(tabla, fila, trabajador_id)]."""
+    from .reglas import filas_con_firma_pendiente
+    firmadas = set(Firma.objects.filter(registro=registro, solicitud__isnull=False).values_list('campo_id', 'fila'))
+    return [(c, i, t) for c, i, _, t in filas_con_firma_pendiente(campos, registro.valores) if (c, i) not in firmadas]
+
+
+def anular_de_registro(registro, usuario, motivo):
+    """Al rechazar el registro se anulan sus solicitudes abiertas: ya no hay nada que firmar."""
+    SolicitudFirma.objects.filter(registro=registro, estado__in=SolicitudFirma.ABIERTAS).update(
+        estado=Estado.ANULADA, motivo=motivo, cerrada=timezone.now())
+
+
 def turno_de(solicitud_id, usuario):
     """Fila del firmante bloqueada; 404 si no participa, 409 si no es su turno o la solicitud está cerrada."""
     firmante = (FirmanteSolicitud.objects.select_for_update().select_related('solicitud')
@@ -159,6 +217,8 @@ def turno_de(solicitud_id, usuario):
 
 def firmar(firmante, imagen, dispositivo='', ip=None):
     s, ahora = firmante.solicitud, timezone.now()
+    if s.registro_id:
+        return _firmar_fila(firmante, imagen, dispositivo, ip, ahora)
     firma = Firma.objects.create(
         documento=s.documento, solicitud=s, campo_id='solicitud', etiqueta=f'Firmante {firmante.orden}',
         firmante_usuario=firmante.usuario, modalidad=Firma.Modalidad.DISTANCIA,
@@ -180,6 +240,43 @@ def firmar(firmante, imagen, dispositivo='', ip=None):
     return firma
 
 
+def _firmar_fila(firmante, imagen, dispositivo, ip, ahora):
+    """HR-19: firma posterior de una fila. La imagen queda en la `Firma` (los valores del registro no cambian); la
+    huella del registro pasa a cubrir también el hash de esta firma, y el PDF se regenera para mostrarla."""
+    from .models import Registro, TrabajadorNomina, VersionFormato
+    from .pdf_registro import guardar_pdf, huella
+    from .reglas import filas_con_firma_pendiente
+
+    s = firmante.solicitud
+    registro = Registro.objects.select_for_update().get(pk=s.registro_id)
+    version = VersionFormato.objects.filter(formato_id=registro.formato_id, version=registro.version).first()
+    trabajador_id = next((t for c, i, _, t in filas_con_firma_pendiente(version.campos if version else [],
+                                                                        registro.valores)
+                          if (c, i) == (s.campo_id, s.fila)), None)
+    trabajador = TrabajadorNomina.objects.filter(pk=trabajador_id, empresa=registro.empresa_id).first() \
+        if trabajador_id else None
+    tabla = next((c.get('etiqueta') for c in (version.campos if version else []) if c.get('id') == s.campo_id), None)
+    etiqueta = f'{tabla or s.campo_id} · fila {s.fila + 1}'
+    firma = Firma.objects.create(
+        registro=registro, documento=registro.documento, solicitud=s, campo_id=s.campo_id, fila=s.fila,
+        etiqueta=etiqueta[:180], firmante_nomina=trabajador, firmante_usuario=firmante.usuario,
+        modalidad=Firma.Modalidad.DISTANCIA, identificacion=Firma.Identificacion.SESION, imagen=imagen,
+        imagen_sha256=hash_imagen(imagen), capturada_en=ahora, capturada_por=firmante.usuario,
+        dispositivo=dispositivo[:255], ip=ip)
+    FirmanteSolicitud.objects.filter(pk=firmante.pk).update(estado=EstadoFirmante.FIRMADO, firma=firma, respondida=ahora)
+    SolicitudFirma.objects.filter(pk=s.pk).update(estado=Estado.COMPLETADA, cerrada=ahora)
+    anterior = registro.hash_sha256
+    registro.hash_sha256 = huella(registro)
+    registro.save(update_fields=['hash_sha256'])
+    guardar_pdf(registro)
+    s.refresh_from_db()
+    recalcular(s.documento, firmante.usuario, 'firma posterior')
+    avisar_creador(s, f'{nombre(firmante.usuario)} firmó desde su sesión el registro folio {registro.id:06d} '
+                      f'({etiqueta}).')
+    firma.huellas = (anterior, registro.hash_sha256)
+    return firma
+
+
 def rechazar(firmante, motivo):
     s, ahora = firmante.solicitud, timezone.now()
     FirmanteSolicitud.objects.filter(pk=firmante.pk).update(estado=EstadoFirmante.RECHAZADO, motivo=motivo,
@@ -193,6 +290,8 @@ def rechazar(firmante, motivo):
 def anular(solicitud, usuario, motivo=''):
     if solicitud.estado not in SolicitudFirma.ABIERTAS:
         raise ErrorSolicitud('La solicitud ya está cerrada', 409)
+    if solicitud.registro_id:
+        raise ErrorSolicitud('La firma de un registro se anula al rechazar el registro', 409)
     if not puede_anular(usuario, solicitud):
         raise ErrorSolicitud('Solo quien creó la solicitud puede anularla', 403)
     SolicitudFirma.objects.filter(pk=solicitud.pk).update(estado=Estado.ANULADA, motivo=motivo, cerrada=timezone.now())

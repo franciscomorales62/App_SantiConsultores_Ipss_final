@@ -6,6 +6,7 @@ Reutiliza la validación de archivos y el guardado privado de documentos de la a
 """
 import base64
 import binascii
+import json
 from datetime import date, timedelta
 
 from django.core.files.uploadedfile import SimpleUploadedFile
@@ -39,8 +40,8 @@ from .requeridos import (
 )
 from .notificaciones import avisar_no_apto, notificacion_json
 from .reglas import (
-    NO_APTO, PATRON_CODIGO, errores_configuracion, evalua_aptitud, resultado_registro, trabajadores_del_registro,
-    validar_registro,
+    NO_APTO, PATRON_CODIGO, errores_configuracion, evalua_aptitud, filas_con_firma_pendiente, resultado_registro,
+    trabajadores_del_registro, validar_registro,
 )
 
 MAX_ARCHIVOS_LOTE = 50
@@ -114,9 +115,12 @@ def servicio_json(s, editables=None):
     return datos
 
 
-def trabajador_json(t, editables=None):
+def trabajador_json(t, editables=None, con_cuenta=None):
     datos = {'id': t.id, 'empresa_id': t.empresa_id, 'servicio_id': t.servicio_id, 'nombre': t.nombre,
              'rut': t.rut, 'cargo': t.cargo, 'activo': t.activo}
+    if con_cuenta is not None:
+        # HR-19: con cuenta, el trabajador puede firmar después su fila desde su sesión.
+        datos['con_cuenta'] = (t.empresa_id, t.rut) in con_cuenta
     if editables is not None:
         datos['puede_editar'] = puede_editar_trabajador(editables, t.servicio_id)
     return datos
@@ -386,7 +390,10 @@ class TrabajadoresView(APIView):
         if request.query_params.get('todos') != '1':
             qs = qs.filter(activo=True)
         editables = faenas_editables(request.user) if puede_administrar_nomina(request.user) else False
-        return Response([trabajador_json(t, editables) for t in qs])
+        from .solicitudes import ruts_con_cuenta
+        trabajadores = list(qs)
+        con_cuenta = ruts_con_cuenta({t.empresa_id for t in trabajadores})
+        return Response([trabajador_json(t, editables, con_cuenta) for t in trabajadores])
 
     def post(self, request):
         if not puede_administrar_nomina(request.user):
@@ -1089,11 +1096,23 @@ class EstadoFormatoView(APIView):
 # Registros (RF_08, RF_10, RF_12)
 # ---------------------------------------------------------------------------
 
+def pendientes_de(registro):
+    """HR-19: filas cuyo trabajador aún no firma desde su sesión. Solo consulta si el registro tiene la marca."""
+    from .reglas import FIRMA_PENDIENTE
+    from .solicitudes import firmas_pendientes
+    if FIRMA_PENDIENTE not in json.dumps(registro.valores, default=str):
+        return []
+    version = VersionFormato.objects.filter(formato_id=registro.formato_id, version=registro.version).first()
+    return firmas_pendientes(registro, version.campos if version else [])
+
+
 def registro_json(r):
     return {'id': r.id, 'formato_id': r.formato_id, 'codigo': r.formato.codigo, 'version': r.version,
             'empresa_id': r.empresa_id, 'servicio_id': r.servicio_id, 'usuario_id': r.usuario_id,
             'valores': r.valores, 'automaticos': r.automaticos, 'estado': r.estado, 'motivo': r.motivo or None,
-            'hash_sha256': r.hash_sha256 or None}
+            'hash_sha256': r.hash_sha256 or None,
+            # HR-19: filas que el trabajador firmará desde su sesión y aún no firma.
+            'firmas_pendientes': len(pendientes_de(r))}
 
 
 def faena_del_registro(usuario, empresa, servicio_id):
@@ -1150,6 +1169,17 @@ class RegistrosView(APIView):
         for clave, v in pares:
             if str(v) not in propios and clave not in errores:
                 errores[clave] = fuera
+        # RF_10 CA2 (HR-19): una fila puede quedar con "firmará desde su sesión" solo si su trabajador tiene cuenta.
+        from . import solicitudes as sol
+        pendientes = []
+        for tabla, fila, col, trabajador_id in filas_con_firma_pendiente(version.campos, valores):
+            t = TrabajadorNomina.objects.filter(pk=trabajador_id, empresa=empresa).first() if trabajador_id else None
+            cuenta = sol.cuenta_de_trabajador(t) if t else None
+            if cuenta is None:
+                errores.setdefault(f'{tabla}.{fila}.{col}', 'Este trabajador no tiene cuenta: debe firmar aquí')
+            else:
+                etiqueta = next((c.get('etiqueta') or tabla for c in version.campos if c.get('id') == tabla), tabla)
+                pendientes.append((tabla, fila, etiqueta, cuenta))
         if errores:
             raise ValidationError({'detail': 'El registro tiene campos incompletos', 'errores': errores})
         automaticos = dict(d.get('automaticos') or {})
@@ -1199,6 +1229,9 @@ class RegistrosView(APIView):
                 registro, version.campos, capturada_por=usuario, rol_usuario=rol_actual(usuario),
                 dispositivo=request.META.get('HTTP_USER_AGENT', ''), ip=request.META.get('REMOTE_ADDR'),
                 nomina={t.pk: t for t in TrabajadorNomina.objects.filter(pk__in=ids_trabajadores)})
+            # HR-19: cada fila pendiente pide la firma al trabajador, en su bandeja "Por firmar".
+            solicitudes = [sol.crear_de_registro(registro, tabla, fila, etiqueta, cuenta, usuario)
+                           for tabla, fila, etiqueta, cuenta in pendientes]
             # HR-13 (RF_08 CA4): el PDF del registro queda guardado en su carpeta, con su SHA-256.
             from .pdf_registro import guardar_pdf
             guardar_pdf(registro)
@@ -1208,6 +1241,9 @@ class RegistrosView(APIView):
         for f in firmas:
             _auditar(request, 'FIRMAR', 'firma', f.id,
                      f'{formato.codigo} folio {registro.id:06d} · {f.etiqueta} · {nombre_firmante(f)} · presencial', empresa)
+        for s in solicitudes:
+            _auditar(request, 'SOLICITAR_FIRMA', 'solicitud_firma', s.id,
+                     f'{formato.codigo} folio {registro.id:06d} · {s.mensaje}', empresa)
         if avisados is not None:
             _auditar(request, 'NO_APTO', 'registro', registro.id,
                      f'{formato.codigo}: {"; ".join(criticos)}. Avisados: {len(avisados)} prevencionista(s).', empresa)
@@ -1259,7 +1295,14 @@ class ValidacionRegistroView(APIView):
         # Una sola validación por registro: lo aprobado o rechazado no se vuelve a cambiar.
         if registro.estado != Registro.Estado.ENVIADO:
             return Response({'detail': 'El registro ya fue validado'}, status=status.HTTP_409_CONFLICT)
+        # HR-19: no se aprueba mientras un trabajador no haya firmado su fila desde su sesión.
+        if estado == Registro.Estado.APROBADO and pendientes_de(registro):
+            return Response({'detail': 'El registro tiene firmas pendientes de trabajadores'},
+                            status=status.HTTP_409_CONFLICT)
         with transaction.atomic():
+            if estado == Registro.Estado.RECHAZADO:
+                from .solicitudes import anular_de_registro
+                anular_de_registro(registro, request.user, f'Registro rechazado: {motivo}')
             registro.estado, registro.motivo = estado, motivo
             registro.validado_por, registro.fecha_validacion = request.user, timezone.now()
             registro.save(update_fields=['estado', 'motivo', 'validado_por', 'fecha_validacion'])

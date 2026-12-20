@@ -21,6 +21,7 @@ from reportlab.lib.units import cm
 from reportlab.platypus import Image, KeepTogether, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
 from .models import Firma, TrabajadorNomina, VersionFormato
+from .reglas import FIRMA_PENDIENTE
 
 AZUL = colors.HexColor('#0b76a8')
 GRIS = colors.HexColor('#f1f4f6')
@@ -103,6 +104,8 @@ def _texto_firma(f):
     if f.identificacion == Firma.Identificacion.SELECCION_NOMINA and f.firmante_nomina_id and f.capturada_por_id:
         u = f.capturada_por
         texto += f'. Identidad verificada presencialmente por: {u.get_full_name().strip() or u.username}'
+    elif f.identificacion == Firma.Identificacion.SESION:
+        texto += ' · identificado por su sesión en SantiApp'
     return Paragraph(_txt(texto), CHICO)
 
 
@@ -110,14 +113,32 @@ def _con_firma(flowable, firma):
     return [flowable, _texto_firma(firma)] if firma is not None else flowable
 
 
+def _celda_firma_pendiente(firma):
+    """HR-19: la fila que se firma después muestra la firma posterior con su fecha, o que aún está pendiente."""
+    if firma is None:
+        return Paragraph('Firma pendiente: el trabajador firmará desde su sesión', CHICO)
+    return [_imagen(firma.imagen, 5 * cm, 1.8 * cm) or Paragraph('Sin imagen', CHICO), _texto_firma(firma)]
+
+
 def huella(registro):
     """SHA-256 del contenido del registro: qué formato, de quién, de qué empresa y faena, y todos los valores
-    (firmas dibujadas y fotos incluidas). Se guarda al enviar y se recalcula para verificar (RNF_03)."""
-    contenido = json.dumps({
+    (firmas dibujadas y fotos incluidas). Se guarda al enviar y se recalcula para verificar (RNF_03).
+
+    HR-19: si hay firmas posteriores (filas firmadas después desde la sesión del trabajador), la huella cubre también
+    el hash de cada una. Sin firmas posteriores el contenido es el de siempre: la huella de los registros anteriores
+    no cambia.
+    """
+    datos = {
         'formato': registro.formato.codigo, 'version': registro.version, 'empresa': registro.empresa_id,
         'servicio': registro.servicio_id, 'usuario': registro.usuario_id,
         'valores': registro.valores, 'automaticos': registro.automaticos,
-    }, sort_keys=True, ensure_ascii=False, default=str)
+    }
+    posteriores = sorted(
+        [f.campo_id, f.fila, f.imagen_sha256, f.firmante_usuario_id, f.capturada_en.isoformat()]
+        for f in Firma.objects.filter(registro_id=registro.pk, solicitud__isnull=False)) if registro.pk else []
+    if posteriores:
+        datos['firmas_posteriores'] = posteriores
+    contenido = json.dumps(datos, sort_keys=True, ensure_ascii=False, default=str)
     return hashlib.sha256(contenido.encode()).hexdigest()
 
 
@@ -174,8 +195,11 @@ def generar_pdf(registro):
             cols = campo.get('columnas') or []
             filas = [[Paragraph(f'<b>{_txt(c.get("etiqueta"))}</b>', N) for c in cols]]
             for i, fila in enumerate(valor or []):
-                filas.append([_con_firma(_celda(c, (fila or {}).get(c.get('id')), nomina),
-                                         firmas.get((cid, i)) if c.get('tipo') == 'firma' else None) for c in cols])
+                filas.append([_celda_firma_pendiente(firmas.get((cid, i)))
+                              if c.get('tipo') == 'firma' and (fila or {}).get(c.get('id')) == FIRMA_PENDIENTE
+                              else _con_firma(_celda(c, (fila or {}).get(c.get('id')), nomina),
+                                              firmas.get((cid, i)) if c.get('tipo') == 'firma' else None)
+                              for c in cols])
             if len(filas) == 1:
                 filas.append([Paragraph('—', N)] * len(cols))
             tt = Table(filas, colWidths=[16.5 * cm / max(len(cols), 1)] * len(cols), repeatRows=1)

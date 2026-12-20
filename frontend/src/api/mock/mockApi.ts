@@ -10,7 +10,7 @@ import {
 import { MAX_ARCHIVOS_LOTE, validarArchivo } from '../../utils/archivos'
 import { formatearRut, limpiarRut, validarRut } from '../../utils/rut'
 import { agregarVersion, PATRON_CODIGO, validarConfiguracion, versionActual } from '../../utils/constructor'
-import { evaluaAptitud, PREGUNTA_APTITUD, resultadoRegistro, validarRegistro as validarValores } from '../../utils/validacion'
+import { evaluaAptitud, filasConFirmaPendiente, PREGUNTA_APTITUD, resultadoRegistro, validarRegistro as validarValores } from '../../utils/validacion'
 import {
   CLAVE_DEMO, CLAVE_INICIAL, documentosIniciales, empresasIniciales, serviciosIniciales, tiposDocumentoIniciales, trabajadoresIniciales,
   usuariosIniciales,
@@ -329,8 +329,16 @@ export function crearMockApi(retardoMs = 250): MockApi {
       documento_id: documentoId, leida: false, creada: new Date().toISOString() })
   const conAnular = (u: Usuario, s: SolicitudMock): SolicitudFirma => ({
     ...s, firmantes: s.firmantes.map((f) => ({ ...f })),
-    puede_anular: ABIERTAS.includes(s.estado) && (s.creada_por_id === u.id || u.rol === 'SUPER_ADMIN' || u.rol === 'ADMIN_CLIENTE'),
+    // HR-19: la firma de una fila de registro se anula al rechazar el registro, no por separado.
+    puede_anular: !s.registro_id && ABIERTAS.includes(s.estado) && (s.creada_por_id === u.id || u.rol === 'SUPER_ADMIN' || u.rol === 'ADMIN_CLIENTE'),
   })
+  /** HR-19: cuenta activa de la empresa con el mismo RUT que la ficha de nómina (vínculo de HR-04). */
+  const cuentaDe = (t: Trabajador) =>
+    usuarios.find((x) => x.empresa_id === t.empresa_id && x.activo !== false && !!x.rut && limpiarRut(x.rut) === limpiarRut(t.rut))
+  /** Como el backend: una fila rechazada por el trabajador sigue sin firma (el registro se rechaza, no se aprueba). */
+  const pendientesDe = (registroId: number) =>
+    solicitudesFirma.filter((s) => s.registro_id === registroId && s.estado !== 'COMPLETADA' && s.estado !== 'ANULADA').length
+  const conPendientes = (r: Registro): Registro => ({ ...r, firmas_pendientes: pendientesDe(r.id) })
   const firmantesPosiblesDe = (empresaId: number) =>
     usuarios.filter((x) => x.empresa_id === empresaId && x.activo !== false && x.rol !== 'SUPER_ADMIN')
   /** Fila del firmante en su turno; mismos errores que `solicitudes.turno_de`. */
@@ -627,7 +635,7 @@ export function crearMockApi(retardoMs = 250): MockApi {
           // El supervisor ve la nómina de sus faenas y a quienes aún no tienen faena.
           .filter((t) => puedeAccederEmpresa(usuario, t.empresa_id) && (t.servicio_id === null || enSusFaenas(usuario, t.servicio_id))
             && (!servicioId || t.servicio_id === servicioId) && (opciones?.todos || t.activo))
-          .map((t) => ({ ...t, puede_editar: puedeEditarTrabajador(usuario, t.servicio_id) })),
+          .map((t) => ({ ...t, puede_editar: puedeEditarTrabajador(usuario, t.servicio_id), con_cuenta: !!cuentaDe(t) })),
       )
     },
 
@@ -891,6 +899,13 @@ export function crearMockApi(retardoMs = 250): MockApi {
       if (trabajadoresDelRegistro(version.campos, datos.valores).some((v) => !nomina.includes(String(v)))) {
         throw new ApiError(`El trabajador no pertenece a la nómina de la ${faena ? 'faena' : 'empresa'}`, 400)
       }
+      // RF_10 CA2 (HR-19): solo deja su firma pendiente quien tiene cuenta.
+      const pendientes = filasConFirmaPendiente(version.campos, datos.valores).map((p) => {
+        const t = trabajadores.find((x) => String(x.id) === p.trabajador && x.empresa_id === datos.empresa_id)
+        const cuenta = t && cuentaDe(t)
+        if (!t || !cuenta) throw new ApiError('El registro tiene campos incompletos: un trabajador sin cuenta debe firmar aquí', 400)
+        return { ...p, cuenta }
+      })
 
       // RF_08 CA5 (HR-14): el resultado Sí/No/N.A. lo calcula el servidor; se ignora el que envía el cliente.
       const { resultado: _r, criticos_en_no: _c, ...automaticosCliente } = datos.automaticos
@@ -931,13 +946,29 @@ export function crearMockApi(retardoMs = 250): MockApi {
       }
       documentos.push(docRegistro)
       anotarEstado(docRegistro, 'envío de registro', usuarioActual().nombre, true)
-      return esperar(registro)
+      // HR-19: cada fila pendiente llega a la bandeja "Por firmar" del trabajador.
+      for (const p of pendientes) {
+        const s: SolicitudMock = {
+          id: Math.max(0, ...solicitudesFirma.map((x) => x.id)) + 1, documento_id: idDocumento, documento: docRegistro.nombre,
+          empresa_id: datos.empresa_id, estado: 'PENDIENTE', registro_id: registro.id, fila: p.fila,
+          mensaje: `Tu firma en "${p.etiqueta}", fila ${p.fila + 1}, del registro folio ${String(registro.id).padStart(6, '0')}.`,
+          motivo: null, documento_sha256: 'demo', creada_por_id: usuarioActual().id, creada_por: usuarioActual().nombre,
+          creada: new Date().toISOString(), cerrada: null, archivo: `/api/documentos/${idDocumento}/descargar/`, constancia: null,
+          constancia_sha256: null,
+          firmantes: [{ id: 1, orden: 1, usuario_id: p.cuenta.id, nombre: p.cuenta.nombre, estado: 'POR_FIRMAR', motivo: null, respondida: null }],
+        }
+        solicitudesFirma.unshift(s)
+        avisar(p.cuenta.id, 'FIRMA', `${s.creada_por} te pide firmar "${s.documento}". Está en tu bandeja Por firmar.`, idDocumento)
+        auditar('SOLICITAR_FIRMA', 'solicitud_firma', s.mensaje ?? '', datos.empresa_id)
+      }
+      return esperar(conPendientes(registro))
     },
 
     async listarRegistros(usuario) {
       negarTrabajador(usuario, 'Tu rol no puede ver los registros de la empresa')
       // El supervisor ve los registros de sus faenas y los que él mismo envió.
-      return esperar(registros.filter((r) => puedeAccederEmpresa(usuario, r.empresa_id) && (enSusFaenas(usuario, r.servicio_id) || r.usuario_id === usuario.id)))
+      return esperar(registros.filter((r) => puedeAccederEmpresa(usuario, r.empresa_id) && (enSusFaenas(usuario, r.servicio_id) || r.usuario_id === usuario.id))
+        .map(conPendientes))
     },
 
     async validarRegistro(id, estado, motivo) {
@@ -945,6 +976,13 @@ export function crearMockApi(retardoMs = 250): MockApi {
       if (!r) throw new ApiError('Registro no encontrado', 404)
       if (estado === 'RECHAZADO' && !motivo?.trim()) throw new ApiError('Indica el motivo del rechazo', 400)
       if (r.estado !== 'ENVIADO') throw new ApiError('El registro ya fue validado', 409)
+      // HR-19: no se aprueba con firmas pendientes; al rechazarlo se anulan.
+      if (estado === 'APROBADO' && pendientesDe(id)) throw new ApiError('El registro tiene firmas pendientes de trabajadores', 409)
+      if (estado === 'RECHAZADO') {
+        for (const s of solicitudesFirma.filter((x) => x.registro_id === id && ABIERTAS.includes(x.estado))) {
+          Object.assign(s, { estado: 'ANULADA', motivo: `Registro rechazado: ${motivo!.trim()}`, cerrada: new Date().toISOString() })
+        }
+      }
       const doc = documentos.find((d) => registroDeDocumento.get(d.id) === id)
       if (doc) anotarEstado(doc)
       const actualizado: Registro = { ...r, estado }
@@ -1082,7 +1120,12 @@ export function crearMockApi(retardoMs = 250): MockApi {
       auditar('FIRMAR', 'firma', `${s.documento} · firmante ${f.orden} · a distancia`, s.empresa_id)
       const siguiente = s.firmantes.find((x) => x.estado === 'ESPERANDO')
       const doc = docDeSolicitud(s)
-      if (siguiente) {
+      if (s.registro_id) {
+        // HR-19: firma posterior de una fila: sin constancia aparte (la muestra el PDF del registro).
+        Object.assign(s, { estado: 'COMPLETADA', cerrada: ahora })
+        auditar('FIRMA_POSTERIOR', 'registro', `Folio ${String(s.registro_id).padStart(6, '0')} · fila ${(s.fila ?? 0) + 1}`, s.empresa_id)
+        avisar(s.creada_por_id, 'FIRMA', `${u.nombre} firmó desde su sesión el registro folio ${String(s.registro_id).padStart(6, '0')}.`, s.documento_id)
+      } else if (siguiente) {
         siguiente.estado = 'POR_FIRMAR'
         s.estado = 'EN_CURSO'
         avisar(siguiente.usuario_id, 'FIRMA', `${s.creada_por} te pide firmar "${s.documento}". Está en tu bandeja Por firmar.`, s.documento_id)
@@ -1115,6 +1158,7 @@ export function crearMockApi(retardoMs = 250): MockApi {
       const s = solicitudesFirma.find((x) => x.id === id && puedeAccederEmpresa(u, x.empresa_id))
       if (!s) throw new ApiError('Solicitud no encontrada', 404)
       if (!ABIERTAS.includes(s.estado)) throw new ApiError('La solicitud ya está cerrada', 409)
+      if (s.registro_id) throw new ApiError('La firma de un registro se anula al rechazar el registro', 409)
       if (!conAnular(u, s).puede_anular) throw new ApiError('Solo quien creó la solicitud puede anularla', 403)
       const doc = docDeSolicitud(s)
       anotarEstado(doc)

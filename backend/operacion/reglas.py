@@ -151,6 +151,28 @@ def es_pregunta_aptitud(item):
     return _normal(item) == _normal(PREGUNTA_APTITUD)
 
 
+# RF_10 CA2 (HR-19): valor de una celda de firma cuyo trabajador firmará después, desde su propia sesión.
+FIRMA_PENDIENTE = 'PENDIENTE_SESION'
+
+
+def filas_con_firma_pendiente(campos, valores):
+    """Lista de (tabla, fila, columna de firma, id del trabajador o None) de las celdas con FIRMA_PENDIENTE."""
+    valores = valores if isinstance(valores, dict) else {}
+    pendientes = []
+    for campo in campos:
+        if campo.get('tipo') != 'tabla':
+            continue
+        columnas = campo.get('columnas') or []
+        col_trab = next((c.get('id') for c in columnas if c.get('tipo') == 'trabajador'), None)
+        for i, fila in enumerate(valores.get(campo.get('id')) if isinstance(valores.get(campo.get('id')), list) else []):
+            fila = fila if isinstance(fila, dict) else {}
+            for col in columnas:
+                if col.get('tipo') == 'firma' and fila.get(col.get('id')) == FIRMA_PENDIENTE:
+                    t = str(fila.get(col_trab) or '') if col_trab else ''
+                    pendientes.append((campo.get('id'), i, col.get('id'), int(t) if t.isascii() and t.isdigit() else None))
+    return pendientes
+
+
 def validar_registro(campos, valores):
     """Un error por id de campo (o <tabla>.<fila>.<columna>). Vacío = registro válido."""
     errores = {}
@@ -175,7 +197,11 @@ def validar_registro(campos, valores):
                     errores[f'{cid}.{i}.{col_trab}'] = 'Elige al trabajador que firma en esta fila'
                 for col in columnas:
                     valor_celda = fila.get(col.get('id'))
-                    e = _validar_simple(col, valor_celda)
+                    # HR-19: la firma pendiente solo vale en una fila con trabajador (la cuenta se revisa en la API).
+                    if col.get('tipo') == 'firma' and valor_celda == FIRMA_PENDIENTE:
+                        e = None if col_trab else 'Esta firma no puede quedar pendiente'
+                    else:
+                        e = _validar_simple(col, valor_celda)
                     # Cada trabajador firma una sola vez por tabla (lista de asistentes).
                     if not e and col.get('tipo') == 'trabajador' and valor_celda not in (None, ''):
                         if (col.get('id'), str(valor_celda)) in vistos:

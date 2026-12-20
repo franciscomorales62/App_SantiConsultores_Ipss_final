@@ -132,7 +132,12 @@ class FirmarSolicitudView(APIView):
             s = firmante.solicitud
             _auditar(request, 'FIRMAR', 'firma', firma.id,
                      f'{s.documento.nombre} · solicitud {s.id:06d} · firmante {firmante.orden} · a distancia', s.empresa)
-            if s.estado == SolicitudFirma.Estado.COMPLETADA:
+            if s.registro_id:
+                # HR-19: la huella del registro pasa a cubrir la firma posterior.
+                anterior, nueva = firma.huellas
+                _auditar(request, 'FIRMA_POSTERIOR', 'registro', s.registro_id,
+                         f'Folio {s.registro_id:06d} · {firma.etiqueta} · huella {anterior} → {nueva}', s.empresa)
+            elif s.estado == SolicitudFirma.Estado.COMPLETADA:
                 _auditar(request, 'FIRMAS_COMPLETAS', 'solicitud_firma', s.id,
                          f'{s.documento.nombre} · constancia SHA-256 {s.constancia_sha256}', s.empresa)
         return Response(sol.solicitud_json(solicitud_consultable(request.user, pk), request.user))

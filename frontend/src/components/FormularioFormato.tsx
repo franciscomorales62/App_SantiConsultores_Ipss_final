@@ -1,5 +1,5 @@
 import type { Campo, Trabajador, ValorCampo } from '../types'
-import { clave, itemsEnNo, resultadoChecklist, type Errores, type Respuesta, type Valores } from '../utils/validacion'
+import { clave, FIRMA_PENDIENTE, itemsEnNo, resultadoChecklist, type Errores, type Respuesta, type Valores } from '../utils/validacion'
 import { FirmaPad } from './campos/FirmaPad'
 import { FotoInput } from './campos/FotoInput'
 
@@ -121,16 +121,26 @@ function CampoSna({ campo, valores, errores, onCambio }: Pick<Props, 'valores' |
 function CampoTabla({ campo, valores, errores, onCambio, nomina }: Props & { campo: Campo }) {
   const filas = (valores[campo.id] ?? []) as Record<string, ValorCampo>[]
   const columnas = campo.columnas ?? []
-  const cambiarCelda = (i: number, col: string, v: ValorCampo) =>
-    onCambio(campo.id, filas.map((f, j) => (j === i ? { ...f, [col]: v } : f)))
-  const nuevaFila = () => Object.fromEntries(columnas.map((c) => [c.id, null]))
   // RF_10 CA3 (HR-17): la firma de cada fila es del trabajador elegido de la nómina en esa misma fila.
   const colTrabajador = columnas.find((c) => c.tipo === 'trabajador')?.id
+  const trabajadorDe = (fila: Record<string, ValorCampo>) =>
+    colTrabajador ? nomina.find((n) => String(n.id) === String(fila[colTrabajador] ?? '')) : undefined
   const firmanteDe = (fila: Record<string, ValorCampo>) => {
     if (!colTrabajador) return undefined
-    const t = nomina.find((n) => String(n.id) === String(fila[colTrabajador] ?? ''))
+    const t = trabajadorDe(fila)
     return t ? `${t.nombre} (RUT ${t.rut})` : null
   }
+  const cambiarCelda = (i: number, col: string, v: ValorCampo) =>
+    onCambio(campo.id, filas.map((f, j) => {
+      if (j !== i) return f
+      const nueva = { ...f, [col]: v }
+      // HR-19: si el nuevo trabajador no tiene cuenta, su firma ya no puede quedar pendiente.
+      if (col === colTrabajador && !trabajadorDe(nueva)?.con_cuenta) {
+        for (const c of columnas) if (c.tipo === 'firma' && nueva[c.id] === FIRMA_PENDIENTE) nueva[c.id] = null
+      }
+      return nueva
+    }))
+  const nuevaFila = () => Object.fromEntries(columnas.map((c) => [c.id, null]))
 
   return (
     <div className="tabla-rep">
@@ -143,8 +153,20 @@ function CampoTabla({ campo, valores, errores, onCambio, nomina }: Props & { cam
             return (
               <div key={col.id} className="tabla-celda">
                 {col.tipo !== 'firma' ? <label htmlFor={idHtml}>{etiqueta}</label> : <span className="etq">{etiqueta}</span>}
-                <Control campo={col} valor={fila[col.id]} nomina={nomina} idHtml={idHtml} etiqueta={etiqueta} onCambio={(v) => cambiarCelda(i, col.id, v)}
-                  firmante={col.tipo === 'firma' ? firmanteDe(fila) : undefined} />
+                {col.tipo === 'firma' && fila[col.id] === FIRMA_PENDIENTE ? (
+                  // RF_10 CA2 (HR-19): el trabajador firmará su fila después, desde su propia sesión.
+                  <>
+                    <p className="ayuda">{trabajadorDe(fila)?.nombre} firmará desde su sesión: le llegará el aviso a “Por firmar”.</p>
+                    <button type="button" className="btn btn-sec btn-chico" onClick={() => cambiarCelda(i, col.id, null)}>✍ Firmar aquí</button>
+                  </>
+                ) : (
+                  <Control campo={col} valor={fila[col.id]} nomina={nomina} idHtml={idHtml} etiqueta={etiqueta} onCambio={(v) => cambiarCelda(i, col.id, v)}
+                    firmante={col.tipo === 'firma' ? firmanteDe(fila) : undefined} />
+                )}
+                {col.tipo === 'firma' && !fila[col.id] && trabajadorDe(fila)?.con_cuenta && (
+                  <button type="button" className="btn-texto" aria-label={`${etiqueta}: firmará desde su sesión`}
+                    onClick={() => cambiarCelda(i, col.id, FIRMA_PENDIENTE)}>No está aquí: firmará desde su sesión</button>
+                )}
                 <MensajeError id={`${campo.id}.${i}.${col.id}`} errores={errores} />
               </div>
             )

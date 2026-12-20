@@ -88,6 +88,8 @@ export interface Trabajador {
   activo: boolean
   /** Si la cuenta en sesión puede editarlo (el supervisor, solo los de sus faenas o sin faena). */
   puede_editar?: boolean
+  /** RF_10 CA2 (HR-19): tiene cuenta activa (mismo RUT): puede firmar su fila después, desde su sesión. */
+  con_cuenta?: boolean
 }
 
 /** RF_13 CA1 (HR-02): datos para agregar un trabajador a la nómina. */
@@ -245,6 +247,9 @@ export interface SolicitudFirma {
   documento: string
   empresa_id: number
   estado: EstadoSolicitudFirma
+  /** HR-19: firma posterior de una fila de un registro (null en las solicitudes de documentos). */
+  registro_id?: number | null
+  fila?: number | null
   mensaje: string | null
   /** Motivo del rechazo o de la anulación. */
   motivo: string | null
@@ -302,6 +307,8 @@ export interface Registro {
   estado: EstadoRegistro
   /** RNF_03: huella SHA-256 que el servidor registra al recibir el registro. */
   hash_sha256?: string | null
+  /** HR-19: filas cuyo trabajador aún no firma desde su sesión. Con alguna, el registro no se aprueba. */
+  firmas_pendientes?: number
 }
 
 export type RegistroInput = Omit<Registro, 'id' | 'estado' | 'hash_sha256'>

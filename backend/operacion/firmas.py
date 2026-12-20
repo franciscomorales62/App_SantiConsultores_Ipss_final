@@ -17,6 +17,7 @@ import hashlib
 from usuarios.permisos_empresa import PREVENCIONISTA, SUPERVISOR
 
 from .models import Firma
+from .reglas import FIRMA_PENDIENTE
 
 
 def hash_imagen(valor):
@@ -49,7 +50,8 @@ def firmas_en_valores(campos, valores):
             for i, fila in enumerate(valores.get(cid) if isinstance(valores.get(cid), list) else []):
                 fila = fila if isinstance(fila, dict) else {}
                 for col in columnas:
-                    if col.get('tipo') == 'firma' and fila.get(col.get('id')):
+                    # HR-19: una firma pendiente no es una firma; su constancia se crea cuando el trabajador firma.
+                    if col.get('tipo') == 'firma' and fila.get(col.get('id')) and fila.get(col.get('id')) != FIRMA_PENDIENTE:
                         encontradas.append((cid, i, f'{campo.get("etiqueta") or cid} · fila {i + 1}', fila[col['id']],
                                             _id_trabajador(fila.get(col_trab)) if col_trab else None, col.get('id')))
     return encontradas

@@ -1,6 +1,6 @@
 # Contrato de API entre frontend y backend · SantiApp
 
-Versión del contrato: **2.18** (20-12-2026) · **implementado y verificado** en el backend de este repositorio
+Versión del contrato: **2.19** (20-12-2026) · **implementado y verificado** en el backend de este repositorio
 
 Este documento es el acuerdo entre el frontend (React + TypeScript) y el backend (Django REST Framework).
 Si alguna de las dos partes necesita cambiar algo de lo que aquí se describe, se actualiza este archivo **antes** de programar, se sube la versión del contrato y se avisa al equipo.
@@ -395,6 +395,13 @@ Respuesta `201`: el `Registro` con `id` y `estado: "ENVIADO"`. El backend ademá
 - `GET /api/notificaciones/` → las notificaciones de la propia cuenta (hasta 100, las más recientes primero): `{id, tipo, mensaje, registro_id, documento_id, leida, creada}`.
 - `POST /api/notificaciones/{id}/leida/` → la marca como leída y la devuelve. Una notificación de otra cuenta da `404`.
 
+**Firma posterior desde la sesión del trabajador (RF_10 CA2; HR-19):**
+- En una tabla con columna `trabajador`, la celda de firma puede llevar `"PENDIENTE_SESION"`: ese trabajador firmará después, desde su cuenta. Solo vale si el trabajador de la fila tiene una cuenta activa de la empresa con su mismo RUT (vínculo de HR-04); si no, `400` con el error en la celda (`"Este trabajador no tiene cuenta: debe firmar aquí"`). Fuera de una tabla con trabajador, `400`.
+- `GET /api/trabajadores/` agrega `con_cuenta` (bool) a cada trabajador.
+- Al enviar el registro se crea, por cada fila pendiente, una solicitud de firma con un único firmante (la cuenta del trabajador) y aviso `FIRMA`. Va a su bandeja `GET /api/por-firmar/` y se firma con `POST /api/solicitudes-firma/{id}/firmar/`. Estas solicitudes traen `registro_id` y `fila` (en las de documentos son `null`), no generan constancia aparte y no se anulan por separado (`409`): se anulan al rechazar el registro.
+- Al firmar: `Firma` `DISTANCIA` / `SESION` asociada a la fila, con la imagen en la firma (los `valores` del registro **no** cambian). La huella del registro pasa a cubrir también el hash de cada firma posterior (sin firmas posteriores es idéntica a la de antes), el PDF guardado se regenera y la bitácora registra `FIRMA_POSTERIOR` con la huella anterior y la nueva. `GET /api/registros/{id}/verificar/` sigue dando `integro: true`.
+- `registro.firmas_pendientes`: filas que aún no firman. Con alguna, `POST /api/registros/{id}/validacion/` con `APROBADO` da `409` ("El registro tiene firmas pendientes de trabajadores"); rechazarlo sí se puede. El PDF muestra "Firma pendiente" o la firma posterior con su fecha.
+
 **Solicitudes de firma a distancia (RF_10 CA1, CA2 y CA5; HR-18):**
 - Solicitan SUPER_ADMIN, administrador del cliente, supervisor y prevencionista, sobre un documento que ven y que tiene archivo (no los registros de formatos: `409`). Firmantes: cuentas activas de la empresa del documento, de cualquier rol, en orden y sin repetir (si no, `400`). Una sola solicitud abierta por documento (`409`).
 - Estados de la solicitud: `PENDIENTE`, `EN_CURSO`, `COMPLETADA`, `RECHAZADA`, `ANULADA`. Del firmante: `ESPERANDO`, `POR_FIRMAR`, `FIRMADO`, `RECHAZADO`. Solo el primer firmante pendiente está `POR_FIRMAR`; firmar fuera de turno da `409` ("Aún no es tu turno de firmar").
@@ -461,6 +468,7 @@ Errores: `400` si el formato no está publicado, si la versión no existe o si f
 | 1.1 | 29-11-2026 | Reunión con la clienta: subida de documentos escaneados, observaciones con fecha "actualizar hasta", campo `escaneo` y `codigo_ref` en formatos. |
 | 1.2 | 29-11-2026 | RF_01 login con RUT de empresa y bloqueo 5/15 min; RF_04 crear/editar/desactivar usuarios; RF_05 carpetas por empresa (crear, renombrar, eliminar vacía) y filtros; RF_06 carga masiva con validación por archivo. |
 | 2.1 | 29-11-2026 | Ingreso solo con correo y contraseña; si la persona está en varias empresas, `409` con la lista para elegir. `POST /api/auth/cambiar-empresa/` y `empresas_disponibles` en `/auth/yo/`. El RUT de empresa ya no se escribe al iniciar sesión. |
+| 2.19 | 20-12-2026 | RF_10 CA2 (HR-19): firma posterior de una fila desde la sesión del trabajador (`PENDIENTE_SESION`), `con_cuenta` en la nómina, `firmas_pendientes` en el registro, aprobación bloqueada con firmas pendientes y huella que cubre las firmas posteriores. |
 | 2.18 | 20-12-2026 | RF_10 CA1, CA2 y CA5 (HR-18): solicitudes de firma a distancia con firmantes en orden, bandeja `/api/por-firmar/`, constancia en PDF y documento `PENDIENTE` mientras la solicitud está abierta. |
 | 2.17 | 20-12-2026 | RF_10 CA3 (HR-17): una firma sin trabajador en su fila se rechaza; el PDF indica quién verificó la identidad en persona. |
 | 2.16 | 20-12-2026 | RF_10 CA4 (HR-16): constancia `Firma` de cada firma del registro (sin cambios en la API), bitácora `FIRMAR` y metadatos de la firma en el PDF. |

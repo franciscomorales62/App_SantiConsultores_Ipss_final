@@ -52,6 +52,13 @@ export function Registros() {
                 </div>
                 <span className={`badge reg-${r.estado.toLowerCase()}`}>{NOMBRE_ESTADO_REGISTRO[r.estado]}</span>
               </div>
+              {r.estado === 'ENVIADO' && !!r.firmas_pendientes && (
+                // RF_10 CA2 (HR-19): hasta que cada trabajador firme desde su sesión, el registro no se aprueba.
+                <p className="ayuda">
+                  {r.firmas_pendientes === 1 ? 'Falta 1 firma' : `Faltan ${r.firmas_pendientes} firmas`} de trabajadores que firman desde su sesión.
+                  {validador && ' Podrás aprobarlo cuando firmen.'}
+                </p>
+              )}
               {validador && r.estado === 'ENVIADO' && (
                 rechazando === r.id ? (
                   <div className="rechazo">
@@ -64,7 +71,7 @@ export function Registros() {
                   </div>
                 ) : (
                   <div className="acciones">
-                    <button className="btn btn-chico" onClick={() => validar(r, 'APROBADO')}>Aprobar</button>
+                    <button className="btn btn-chico" onClick={() => validar(r, 'APROBADO')} disabled={!!r.firmas_pendientes}>Aprobar</button>
                     <button className="btn btn-sec btn-chico" onClick={() => { setRechazando(r.id); setMotivo('') }}>Rechazar</button>
                   </div>
                 )

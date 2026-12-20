@@ -387,6 +387,11 @@ class SolicitudFirma(models.Model):
 
     documento = models.ForeignKey(Documento, on_delete=models.PROTECT, related_name='solicitudes_firma')
     empresa = models.ForeignKey(Empresa, on_delete=models.PROTECT, related_name='solicitudes_firma')
+    # HR-19: firma posterior de una fila de un registro (un solo firmante, el trabajador de esa fila).
+    registro = models.ForeignKey(Registro, on_delete=models.PROTECT, null=True, blank=True,
+                                 related_name='solicitudes_firma')
+    campo_id = models.CharField(max_length=80, blank=True, default='')
+    fila = models.PositiveIntegerField(null=True, blank=True)
     creada_por = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT,
                                    related_name='solicitudes_firma_creadas')
     estado = models.CharField(max_length=10, choices=Estado.choices, default=Estado.PENDIENTE, db_index=True)
@@ -401,9 +406,13 @@ class SolicitudFirma(models.Model):
     class Meta:
         ordering = ('-creada', '-id')
         constraints = [
-            # Una sola solicitud abierta por documento.
-            models.UniqueConstraint(fields=('documento',), condition=models.Q(estado__in=('PENDIENTE', 'EN_CURSO')),
+            # Una sola solicitud abierta por documento (las de filas de un registro van una por fila).
+            models.UniqueConstraint(fields=('documento',),
+                                    condition=models.Q(estado__in=('PENDIENTE', 'EN_CURSO'), registro__isnull=True),
                                     name='una_solicitud_abierta_por_documento'),
+            models.UniqueConstraint(fields=('registro', 'campo_id', 'fila'),
+                                    condition=models.Q(registro__isnull=False),
+                                    name='una_solicitud_por_fila_de_registro'),
         ]
 
 
