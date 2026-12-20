@@ -130,6 +130,7 @@ urlpatterns += [
     ruta_empresa('api/trabajadores/<int:pk>/requeridos/', op.TrabajadorRequeridosView.as_view(), name='trabajador-requeridos'),
     ruta_empresa('api/servicios/<int:pk>/requeridos/', op.ServicioRequeridosView.as_view(), name='servicio-requeridos'),
     ruta_empresa('api/documentos/<int:pk>/descargar/', op.DescargaView.as_view(), name='documento-descargar'),
+    ruta_empresa('api/documentos/<int:pk>/verificar/', op.DocumentoVerificacionView.as_view(), name='documento-verificar'),
     ruta_empresa('api/formatos/', op.FormatosView.as_view(), name='formatos'),
     ruta_empresa('api/formatos/<int:pk>/', op.FormatoDetalleView.as_view(), name='formato'),
     ruta_empresa('api/formatos/<int:pk>/versiones/', op.VersionesView.as_view(), name='formato-versiones'),

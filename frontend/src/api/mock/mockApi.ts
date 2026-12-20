@@ -2,7 +2,7 @@ import type { ApiService } from '../types'
 import { ApiError, datosDeFormato } from '../types'
 import type {
   Alerta, Campo, CambioEstadoDocumento, Carpeta, Documento, DocumentoRequerido, Empresa, EstadoDocumento, EstadoRequisito, EmpresaInput, EntradaBitacora, EventoCalendario, Formato, Registro, Requisito, Servicio, ServicioInput,
-  FirmantePosible, Notificacion, SolicitudFirma, SupervisorFaena, TareaProgramada, TipoDocumento, Trabajador, TrabajadorCambios, Usuario, UsuarioInput, ValorCampo,
+  FirmantePosible, Notificacion, SolicitudFirma, SupervisorFaena, VerificacionDocumento, VerificacionRegistro, TareaProgramada, TipoDocumento, Trabajador, TrabajadorCambios, Usuario, UsuarioInput, ValorCampo,
 } from '../../types'
 import {
   puedeAccederEmpresa, puedeCargarDocumentos, puedeGestionarCarpetas, puedeGestionarUsuarios, puedeObservar, puedeValidar, rolesAsignables,
@@ -1106,6 +1106,34 @@ export function crearMockApi(retardoMs = 250): MockApi {
     async solicitudesEnviadas() {
       const u = usuarioActual()
       return esperar(solicitudesFirma.filter((s) => s.creada_por_id === u.id && puedeAccederEmpresa(u, s.empresa_id)).map((s) => conAnular(u, s)))
+    },
+    // RF_10 CA5 y CA6 (HR-20): el mock no guarda archivos reales; lo cargado está íntegro y la huella es ficticia.
+    async verificarDocumento(id) {
+      const u = usuarioActual()
+      const doc = documentos.find((d) => d.id === id)
+      if (!doc || !puedeAccederEmpresa(u, doc.empresa_id) || !documentoVisible(u, doc)) throw new ApiError('Documento no encontrado', 404)
+      const huella = (n: number) => n.toString(16).padStart(64, '0')
+      const estado = doc.fecha_carga ? 'INTEGRO' : 'SIN_ARCHIVO'
+      const registro = registroDe(doc)
+      const propias = solicitudesFirma.filter((s) => s.documento_id === id && !s.registro_id)
+      const firmadas = propias.flatMap((s) => s.firmantes).filter((f) => f.estado === 'FIRMADO').length
+      const resultado: VerificacionDocumento = {
+        id, estado, integro: estado === 'INTEGRO', hash_registrado: doc.fecha_carga ? huella(id) : null, hash_actual: doc.fecha_carga ? huella(id) : null,
+        registro: registro ? { id: registro.id, estado: 'INTEGRO', hash_registrado: huella(registro.id + 1000), hash_actual: huella(registro.id + 1000) } : null,
+        constancias: propias.filter((s) => s.constancia).map((s) => ({ solicitud_id: s.id, estado: 'INTEGRO', hash_registrado: huella(s.id + 2000), hash_actual: huella(s.id + 2000) })),
+        firmas: firmadas ? { revisadas: firmadas, alteradas: [] } : null,
+      }
+      auditar('VERIFICAR', 'documento', `${doc.nombre}: ${estado}`, doc.empresa_id)
+      return esperar(resultado)
+    },
+    async verificarRegistro(id) {
+      const u = usuarioActual()
+      negarTrabajador(u, 'Tu rol no puede descargar registros')
+      const r = registros.find((x) => x.id === id && puedeAccederEmpresa(u, x.empresa_id))
+      if (!r) throw new ApiError('Registro no encontrado', 404)
+      const huella = (id + 1000).toString(16).padStart(64, '0')
+      auditar('VERIFICAR', 'registro', 'íntegro', r.empresa_id)
+      return esperar<VerificacionRegistro>({ id, integro: true, hash_registrado: huella, hash_actual: huella })
     },
     async porFirmar() {
       const u = usuarioActual()

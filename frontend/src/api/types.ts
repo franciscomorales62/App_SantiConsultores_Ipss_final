@@ -3,7 +3,7 @@ import type {
   Campo, Carpeta, Documento, DocumentoInput, Empresa, EmpresaInput, EstadoFormato, EstadoRegistro, Formato, Registro,
   ObservacionInput, OpcionEmpresa, RegistroInput, Servicio, ServicioCambios, ServicioInput, Sesion, SupervisorFaena, Trabajador, TrabajadorCambios,
   TrabajadorInput, Usuario, ValidacionDocumento,
-  Alerta, EntradaBitacora, EventoCalendario, FirmantePosible, Notificacion, Requisito, SolicitudFirma, RequisitoInput, TareaProgramada, TareaProgramadaInput, TipoDocumento, TipoDocumentoInput,
+  Alerta, EntradaBitacora, EventoCalendario, FirmantePosible, Notificacion, Requisito, SolicitudFirma, VerificacionDocumento, VerificacionRegistro, RequisitoInput, TareaProgramada, TareaProgramadaInput, TipoDocumento, TipoDocumentoInput,
 } from '../types'
 
 /** Datos editables de un formato (la configuración de campos va aparte, como versión). */
@@ -119,6 +119,9 @@ export interface ApiService {
   solicitarFirma(documentoId: number, datos: { firmantes: number[]; mensaje?: string }): Promise<SolicitudFirma>
   solicitudesEnviadas(): Promise<SolicitudFirma[]>
   porFirmar(): Promise<SolicitudFirma[]>
+  /** RF_10 CA5 y CA6 (HR-20): recalcula el SHA-256 y lo compara con la huella registrada. */
+  verificarDocumento(id: number): Promise<VerificacionDocumento>
+  verificarRegistro(id: number): Promise<VerificacionRegistro>
   firmarSolicitud(id: number, firma: string): Promise<SolicitudFirma>
   rechazarSolicitud(id: number, motivo: string): Promise<SolicitudFirma>
   anularSolicitud(id: number, motivo?: string): Promise<SolicitudFirma>

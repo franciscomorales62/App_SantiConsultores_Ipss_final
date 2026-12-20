@@ -3,6 +3,7 @@ import { useApi } from '../api/ApiContext'
 import { useUsuario } from '../auth/AuthContext'
 import { puedeValidar } from '../auth/permissions'
 import { useCarga } from '../hooks/useCarga'
+import { VerificarIntegridad } from '../components/VerificarIntegridad'
 import type { EstadoRegistro, Registro } from '../types'
 import { NOMBRE_ESTADO_REGISTRO } from '../utils/formatos'
 
@@ -77,13 +78,13 @@ export function Registros() {
                 )
               )}
               {usuario.rol !== 'TRABAJADOR' && (
-                <div className="acciones">
+                <VerificarIntegridad registro={r}>
                   <button className="btn btn-sec btn-chico" aria-label={`Descargar PDF del registro ${r.id}`}
                     onClick={() => api.descargarArchivo(`/api/registros/${r.id}/pdf/`, `${r.codigo}_folio${String(r.id).padStart(6, '0')}.pdf`)
                       .catch((e) => setErrorAccion((e as Error).message))}>
                     ⬇ Descargar PDF
                   </button>
-                </div>
+                </VerificarIntegridad>
               )}
             </li>
           )

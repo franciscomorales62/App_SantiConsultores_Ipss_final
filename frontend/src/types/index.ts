@@ -268,6 +268,33 @@ export interface SolicitudFirma {
   puede_anular: boolean
 }
 
+/** RF_10 CA5 y CA6, RNF_03 (HR-20): resultado de recalcular el SHA-256 y compararlo con la huella registrada. */
+export type EstadoIntegridad = 'INTEGRO' | 'ALTERADO' | 'SIN_HUELLA' | 'SIN_ARCHIVO'
+
+export interface HuellaVerificada {
+  estado: EstadoIntegridad
+  hash_registrado: string | null
+  hash_actual: string | null
+}
+
+export interface VerificacionDocumento extends HuellaVerificada {
+  id: number
+  integro: boolean
+  /** El documento de un registro: la huella de los datos del registro. */
+  registro: (HuellaVerificada & { id: number }) | null
+  /** Constancias de firma (HR-18) del documento. */
+  constancias: (HuellaVerificada & { solicitud_id: number })[]
+  /** Firmas a distancia: su imagen frente al hash registrado al firmar. */
+  firmas: { revisadas: number; alteradas: (number | null)[] } | null
+}
+
+export interface VerificacionRegistro {
+  id: number
+  integro: boolean
+  hash_registrado: string | null
+  hash_actual: string
+}
+
 export interface FirmantePosible {
   id: number
   nombre: string

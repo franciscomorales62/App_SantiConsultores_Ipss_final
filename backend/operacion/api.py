@@ -905,6 +905,22 @@ class DescargaView(APIView):
         return descargar_documento(documento)
 
 
+class DocumentoVerificacionView(APIView):
+    """RF_10 CA5 y CA6 (HR-20): recalcula el SHA-256 del archivo (y del registro y las constancias, si tiene) y lo
+    compara con la huella registrada al cargarlo."""
+    permission_classes = (IsAuthenticated,)
+
+    def get(self, request, pk):
+        from .integridad import verificar_documento
+        documento = documentos_visibles(request.user).filter(pk=pk).first()
+        if documento is None:
+            raise NotFound('Documento no encontrado')
+        resultado = verificar_documento(documento)
+        _auditar(request, 'VERIFICAR', 'documento', documento.id,
+                 f'{documento.nombre}: {resultado["estado"]}', documento.carpeta.departamento.empresa)
+        return Response(resultado)
+
+
 def respuesta_pdf(registro):
     from django.http import HttpResponse
     from .pdf_registro import generar_pdf, nombre_archivo

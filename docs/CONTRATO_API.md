@@ -1,6 +1,6 @@
 # Contrato de API entre frontend y backend · SantiApp
 
-Versión del contrato: **2.19** (20-12-2026) · **implementado y verificado** en el backend de este repositorio
+Versión del contrato: **2.20** (20-12-2026) · **implementado y verificado** en el backend de este repositorio
 
 Este documento es el acuerdo entre el frontend (React + TypeScript) y el backend (Django REST Framework).
 Si alguna de las dos partes necesita cambiar algo de lo que aquí se describe, se actualiza este archivo **antes** de programar, se sube la versión del contrato y se avisa al equipo.
@@ -395,6 +395,18 @@ Respuesta `201`: el `Registro` con `id` y `estado: "ENVIADO"`. El backend ademá
 - `GET /api/notificaciones/` → las notificaciones de la propia cuenta (hasta 100, las más recientes primero): `{id, tipo, mensaje, registro_id, documento_id, leida, creada}`.
 - `POST /api/notificaciones/{id}/leida/` → la marca como leída y la devuelve. Una notificación de otra cuenta da `404`.
 
+**Verificación de integridad (RF_10 CA5 y CA6, RNF_03; HR-20):**
+- `GET /api/documentos/{id}/verificar/` (quien ve el documento; si no, `404`) recalcula el SHA-256 del archivo guardado y lo compara con `hash_sha256`, registrado al cargarlo. Bitácora `VERIFICAR`.
+- Respuesta: `{id, estado, integro, hash_registrado, hash_actual, registro, constancias, firmas}`. `estado` es uno de:
+  - `INTEGRO`: coincide.
+  - `ALTERADO`: no coincide o el archivo ya no está (`hash_actual: null`).
+  - `SIN_HUELLA`: no hay huella registrada, así que no se puede afirmar que esté íntegro.
+  - `SIN_ARCHIVO`: aún no se cargó.
+- Si es el documento de un registro, `registro: {id, estado, hash_registrado, hash_actual}` trae la verificación de los datos del registro, la misma de `GET /api/registros/{id}/verificar/`. Si solo falta el PDF guardado de un registro antiguo y los datos coinciden, el resultado es `INTEGRO`.
+- `constancias: [{solicitud_id, estado, hash_registrado, hash_actual}]`: cada constancia de firma (HR-18) frente a su `constancia_sha256`.
+- `firmas: {revisadas, alteradas}`: las firmas a distancia, con su imagen comparada con `imagen_sha256`.
+- Cualquier parte `ALTERADO` deja el documento `ALTERADO`; `integro` es `estado == "INTEGRO"`.
+
 **Firma posterior desde la sesión del trabajador (RF_10 CA2; HR-19):**
 - En una tabla con columna `trabajador`, la celda de firma puede llevar `"PENDIENTE_SESION"`: ese trabajador firmará después, desde su cuenta. Solo vale si el trabajador de la fila tiene una cuenta activa de la empresa con su mismo RUT (vínculo de HR-04); si no, `400` con el error en la celda (`"Este trabajador no tiene cuenta: debe firmar aquí"`). Fuera de una tabla con trabajador, `400`.
 - `GET /api/trabajadores/` agrega `con_cuenta` (bool) a cada trabajador.
@@ -468,6 +480,7 @@ Errores: `400` si el formato no está publicado, si la versión no existe o si f
 | 1.1 | 29-11-2026 | Reunión con la clienta: subida de documentos escaneados, observaciones con fecha "actualizar hasta", campo `escaneo` y `codigo_ref` en formatos. |
 | 1.2 | 29-11-2026 | RF_01 login con RUT de empresa y bloqueo 5/15 min; RF_04 crear/editar/desactivar usuarios; RF_05 carpetas por empresa (crear, renombrar, eliminar vacía) y filtros; RF_06 carga masiva con validación por archivo. |
 | 2.1 | 29-11-2026 | Ingreso solo con correo y contraseña; si la persona está en varias empresas, `409` con la lista para elegir. `POST /api/auth/cambiar-empresa/` y `empresas_disponibles` en `/auth/yo/`. El RUT de empresa ya no se escribe al iniciar sesión. |
+| 2.20 | 20-12-2026 | RF_10 CA5 y CA6, RNF_03 (HR-20): `GET /api/documentos/{id}/verificar/` con el archivo, los datos del registro, las constancias y las firmas a distancia. |
 | 2.19 | 20-12-2026 | RF_10 CA2 (HR-19): firma posterior de una fila desde la sesión del trabajador (`PENDIENTE_SESION`), `con_cuenta` en la nómina, `firmas_pendientes` en el registro, aprobación bloqueada con firmas pendientes y huella que cubre las firmas posteriores. |
 | 2.18 | 20-12-2026 | RF_10 CA1, CA2 y CA5 (HR-18): solicitudes de firma a distancia con firmantes en orden, bandeja `/api/por-firmar/`, constancia en PDF y documento `PENDIENTE` mientras la solicitud está abierta. |
 | 2.17 | 20-12-2026 | RF_10 CA3 (HR-17): una firma sin trabajador en su fila se rechaza; el PDF indica quién verificó la identidad en persona. |

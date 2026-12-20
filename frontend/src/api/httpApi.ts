@@ -3,7 +3,7 @@ import { ApiError } from './types'
 import type {
   CambioEstadoDocumento, Carpeta, Documento, DocumentoRequerido, DocumentoInput, Empresa, EmpresaInput, Formato, Registro, ResumenCarga, Rol, Servicio, Sesion, SupervisorFaena,
   Trabajador, Usuario, UsuarioInput,
-  Alerta, EntradaBitacora, EventoCalendario, FirmantePosible, Notificacion, Requisito, SolicitudFirma, TareaProgramada, TipoDocumento,
+  Alerta, EntradaBitacora, EventoCalendario, FirmantePosible, Notificacion, Requisito, SolicitudFirma, VerificacionDocumento, VerificacionRegistro, TareaProgramada, TipoDocumento,
 } from '../types'
 import { formatearRut } from '../utils/rut'
 
@@ -302,6 +302,8 @@ export function crearHttpApi(baseUrl: string, almacen: AlmacenTokens | (() => st
     solicitarFirma: (id, datos) => post<SolicitudFirma>(`/documentos/${id}/solicitudes-firma/`, datos),
     solicitudesEnviadas: () => pedir<SolicitudFirma[]>('/solicitudes-firma/'),
     porFirmar: () => pedir<SolicitudFirma[]>('/por-firmar/'),
+    verificarDocumento: (id) => pedir<VerificacionDocumento>(`/documentos/${id}/verificar/`),
+    verificarRegistro: (id) => pedir<VerificacionRegistro>(`/registros/${id}/verificar/`),
     firmarSolicitud: (id, firma) => post<SolicitudFirma>(`/solicitudes-firma/${id}/firmar/`, { firma }),
     rechazarSolicitud: (id, motivo) => post<SolicitudFirma>(`/solicitudes-firma/${id}/rechazar/`, { motivo }),
     anularSolicitud: (id, motivo) => post<SolicitudFirma>(`/solicitudes-firma/${id}/anular/`, { motivo: motivo ?? '' }),

@@ -10,6 +10,7 @@ import { agruparDocumentos, filtrarDocumentos, NOMBRE_DEPTO, tiposDocumento } fr
 import { formatearTamano, MAX_ARCHIVO_BYTES, MAX_ARCHIVOS_LOTE } from '../utils/archivos'
 import { ESTADOS_DOCUMENTO, ETIQUETA_ESTADO } from '../utils/cumplimiento'
 import { FirmasDocumento } from '../components/SolicitudesFirma'
+import { VerificarIntegridad } from '../components/VerificarIntegridad'
 
 interface Asociacion { servicioId: number | ''; trabajadores: number[] }
 
@@ -594,6 +595,7 @@ export function Documentos() {
                         <Observaciones doc={d} onCambio={recargar} />
                         <HistorialEstados doc={d} />
                         <FirmasDocumento doc={d} onCambio={recargar} />
+                        <VerificarIntegridad doc={d} />
                       </li>
                     ))}
                   </ul>
