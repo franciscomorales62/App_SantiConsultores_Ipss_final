@@ -1,6 +1,6 @@
 # Contrato de API entre frontend y backend · SantiApp
 
-Versión del contrato: **2.1** (29-11-2026) · **implementado y verificado** en el backend de este repositorio
+Versión del contrato: **2.4** (20-12-2026) · **implementado y verificado** en el backend de este repositorio
 
 Este documento es el acuerdo entre el frontend (React + TypeScript) y el backend (Django REST Framework).
 Si alguna de las dos partes necesita cambiar algo de lo que aquí se describe, se actualiza este archivo **antes** de programar, se sube la versión del contrato y se avisa al equipo.
@@ -79,7 +79,8 @@ El frontend ya aplica estas reglas para dar una buena experiencia, pero **se pue
 | Crear, versionar y publicar formatos | ✔ | | | | | |
 | Crear y editar faenas (RF_13) | ✔ | su empresa | las suyas (queda asignado al crearla) | su empresa | | |
 | Administrar la nómina (RF_13) | ✔ | su empresa | trabajadores de sus faenas o sin faena | su empresa | | |
-| Llenar formatos publicados | | | ✔ | ✔ | | |
+| Asignar supervisores a faenas (RF_02 CA4) | ✔ | su empresa | ve, sin cambiar, los de sus faenas | su empresa | | |
+| Llenar formatos publicados | | | ✔ (solo en sus faenas asignadas) | ✔ | | |
 | Aprobar o rechazar registros | ✔ | ✔ | | ✔ | | |
 | Ver documentos | todos | su empresa | su empresa | su empresa | solo los suyos | su empresa |
 | Subir documentos escaneados | ✔ | ✔ | ✔ | ✔ | | |
@@ -120,6 +121,7 @@ El frontend ya aplica estas reglas para dar una buena experiencia, pero **se pue
 **`POST /api/auth/refresh/`** `{ "refresh" }` → `{ "access", "refresh" }`.
 **`POST /api/auth/cambiar-empresa/`** `{ "seleccion" }` → `{ "access", "refresh" }` de la cuenta de esa empresa, sin pedir la contraseña. Solo se permite hacia las cuentas que se verificaron con la contraseña al iniciar sesión (viajan en el token, claim `cuentas`); si no, `401`.
 `/api/auth/yo/` incluye `empresas_disponibles: [{ "seleccion", "empresa", "rut", "actual" }]` para el selector "Cambiar empresa" del menú.
+También incluye `servicios` (IDs de las faenas **activas** donde registra: las asignadas al SUPERVISOR; todas las de su empresa al ADMIN_CLIENTE y al PREVENCIONISTA; `[]` para los demás roles) y `servicio_id` (ese ID si hay exactamente una, si no `null`).
 
 **Una persona, una contraseña.** Internamente cada empresa tiene su cuenta (aislamiento RNF_02), pero al cambiar la contraseña se actualizan todas las cuentas de esa persona (mismo correo) que tenían la misma clave.
 **`GET /api/auth/sesion/`** → secciones visibles por rol (usado por la versión anterior del frontend).
@@ -141,10 +143,12 @@ Cuerpo: `{ "razon_social", "rut", "contacto", "telefono", "activa" }`. El RUT se
 - `PATCH /api/usuarios/{id}/` mismos campos + `is_active` (desactivar = `false`; no se borra).
 - Reglas: RUT de la persona válido; RUT y correo únicos dentro de la empresa; el `ADMIN_CLIENTE` solo asigna Supervisor, Prevencionista, Trabajador y Revisor (no escala privilegios); nadie se desactiva a sí mismo.
 
-**`GET /api/servicios/`** → `[{ "id", "empresa_id", "nombre", "mandante", "lugar", "fecha_inicio", "fecha_termino", "activa", "puede_editar" }]` (de su empresa). `puede_editar` indica si la cuenta en sesión puede modificar esa faena.
+**`GET /api/servicios/`** → `[{ "id", "empresa_id", "nombre", "mandante", "lugar", "fecha_inicio", "fecha_termino", "activa", "puede_editar" }]` (de su empresa; al SUPERVISOR, solo sus faenas asignadas). `puede_editar` indica si la cuenta en sesión puede modificar esa faena.
 - `POST /api/servicios/` `{ "empresa_id", "nombre", "mandante", "lugar", "fecha_inicio", "fecha_termino" }` (201). Todos obligatorios; término ≥ inicio; textos de hasta 180 caracteres. Roles: SUPER_ADMIN, ADMIN_CLIENTE, PREVENCIONISTA y SUPERVISOR. Si la crea un supervisor, queda asignado a ella. Bitácora `CREAR faena`.
 - `PATCH /api/servicios/{id}/` cualquiera de los campos anteriores (salvo `empresa_id`) y `activa` (booleano). Una faena no se borra: `activa: false` la desactiva y desde ese momento no recibe registros (`400` al enviar un registro). El supervisor solo edita las faenas que tiene asignadas (`403`). Faena de otra empresa: `404`. Bitácora `EDITAR`, `ACTIVAR` o `DESACTIVAR faena`.
-**`GET /api/trabajadores/?servicio={id}`** → `[{ "id", "empresa_id", "servicio_id", "nombre", "rut", "cargo", "activo", "puede_editar" }]`. Solo trabajadores activos (son los que se ofrecen al llenar formatos); `?todos=1` incluye a los desactivados. `servicio_id` puede ser `null` (trabajador sin faena). El rol TRABAJADOR recibe `[]`.
+**`GET /api/servicios/{id}/supervisores/`** → `[{ "id", "nombre", "correo", "asignado" }]`: los usuarios SUPERVISOR activos de la empresa de la faena (más los ya asignados aunque estén desactivados) y si están asignados. Lo consultan SUPER_ADMIN, ADMIN_CLIENTE y PREVENCIONISTA; el SUPERVISOR, solo para sus faenas (`403` en otra). Faena de otra empresa: `404`.
+- `PUT /api/servicios/{id}/supervisores/` `{ "usuario_ids": [3, 8] }` fija la lista completa de supervisores asignados y responde la lista actualizada. Solo SUPER_ADMIN, ADMIN_CLIENTE y PREVENCIONISTA (`403` para el resto, también para el supervisor). Cada ID debe ser un supervisor de la empresa de la faena (`400` si no). Bitácora `ASIGNAR` o `DESASIGNAR faena` por cada supervisor que entra o sale. El supervisor que crea una faena queda asignado a ella (ver `POST /api/servicios/`).
+**`GET /api/trabajadores/?servicio={id}`** → `[{ "id", "empresa_id", "servicio_id", "nombre", "rut", "cargo", "activo", "puede_editar" }]`. Solo trabajadores activos (son los que se ofrecen al llenar formatos); `?todos=1` incluye a los desactivados. `servicio_id` puede ser `null` (trabajador sin faena). El SUPERVISOR recibe los trabajadores de sus faenas y los que no tienen faena. El rol TRABAJADOR recibe `[]`.
 - `POST /api/trabajadores/` `{ "empresa_id", "nombre", "rut", "cargo", "servicio_id" }` (201). Nombre y RUT obligatorios; el RUT se valida (dígito verificador) y se guarda normalizado (`12345678-5`); RUT único dentro de la empresa. La faena debe ser de la misma empresa y estar activa. El supervisor debe indicar una de sus faenas (`403` si es otra). Bitácora `CREAR trabajador`.
 - `PATCH /api/trabajadores/{id}/` cualquiera de los campos anteriores (salvo `empresa_id`) y `activo` (booleano). Un trabajador no se borra: `activo: false` lo desactiva. Cambiar `servicio_id` registra `ASIGNAR_FAENA` en la bitácora (y es el punto donde HR-11 generará los documentos requeridos); otros cambios, `EDITAR`, `ACTIVAR` o `DESACTIVAR trabajador`. Trabajador de otra empresa: `404`.
 - Un registro (`POST /api/registros/`) no acepta trabajadores desactivados.
@@ -294,9 +298,17 @@ Forma de `valores` por tipo de campo:
 Respuesta `201`: el `Registro` con `id` y `estado: "ENVIADO"`. El backend además crea el documento en la carpeta del formato.
 Errores: `400` si el formato no está publicado, si la versión no existe o si faltan datos (`{"detail": "El registro tiene campos incompletos"}`).
 
+**Faena del registro (RF_02 CA4):**
+- El SUPERVISOR debe enviar `servicio_id` con una de sus faenas asignadas: sin faena, `400` (`"Elige una de tus faenas para el registro"`); una faena no asignada, `403`.
+- Los demás roles pueden enviar `servicio_id: null` (registro sin faena) o una faena de su empresa. Un ID que no corresponde, incluido `0`, da `400` (`"La faena no pertenece a la empresa"`).
+- Una faena desactivada no recibe registros (`400`).
+- Los trabajadores del registro deben ser de la nómina activa **de esa faena** (si el registro no tiene faena, de la empresa). Si no, el error va en `errores` del campo: `"El trabajador no pertenece a la nómina de la faena"`.
+
 > En una versión siguiente del contrato, las fotos y firmas deberían subirse como archivos (`multipart/form-data` o almacenamiento S3) y el registro guardar solo la URL. Mientras tanto se aceptan en base64.
 
-**`GET /api/registros/`** → `Registro[]` de la empresa del usuario.
+**`GET /api/registros/`** → `Registro[]` de la empresa del usuario. Al SUPERVISOR, solo los de sus faenas asignadas y los que él mismo envió; con el mismo alcance, `GET /api/registros/{id}/pdf/` y `/verificar/` dan `404` para los demás. El PDF muestra la faena del registro.
+
+**Alcance del SUPERVISOR en el calendario y las alertas (RF_02 CA4):** `GET /api/tareas-programadas/` y `GET /api/calendario/` solo incluyen las tareas de sus faenas asignadas. Un día queda `CUMPLIDA` cuando hay un registro de ese formato **en esa faena** ese día. En `GET /api/alertas/`, los requisitos sin documento (`FALTA`) son solo los de los mandantes de sus faenas; las alertas de documentos siguen siendo de su empresa, porque los documentos aún no se ligan a una faena. El ADMIN_CLIENTE y el PREVENCIONISTA siguen viendo toda su empresa.
 
 **`POST /api/registros/{id}/validacion/`** → `{ "estado": "APROBADO" | "RECHAZADO", "motivo": "texto" }` → `Registro`.
 `400 { "detail": "Indica el motivo del rechazo" }` si se rechaza sin motivo. Solo roles validadores (sección 4).
@@ -317,6 +329,7 @@ Errores: `400` si el formato no está publicado, si la versión no existe o si f
 | 1.1 | 29-11-2026 | Reunión con la clienta: subida de documentos escaneados, observaciones con fecha "actualizar hasta", campo `escaneo` y `codigo_ref` en formatos. |
 | 1.2 | 29-11-2026 | RF_01 login con RUT de empresa y bloqueo 5/15 min; RF_04 crear/editar/desactivar usuarios; RF_05 carpetas por empresa (crear, renombrar, eliminar vacía) y filtros; RF_06 carga masiva con validación por archivo. |
 | 2.1 | 29-11-2026 | Ingreso solo con correo y contraseña; si la persona está en varias empresas, `409` con la lista para elegir. `POST /api/auth/cambiar-empresa/` y `empresas_disponibles` en `/auth/yo/`. El RUT de empresa ya no se escribe al iniciar sesión. |
+| 2.4 | 20-12-2026 | RF_02 CA4 (HR-03): el supervisor ve y registra solo en sus faenas asignadas (servicios, nómina, registros, calendario, tareas y alertas); `GET` y `PUT /api/servicios/{id}/supervisores/`; `servicio_id` obligatorio para el supervisor y trabajadores de la nómina de la faena; `servicios` y `servicio_id` en `/auth/yo/`. |
 | 2.3 | 19-12-2026 | RF_13 CA1 (HR-02): nómina administrable: `activo`, `servicio_id` opcional, `?todos=1`, `POST /api/trabajadores/` y `PATCH /api/trabajadores/{id}/`. |
 | 2.2 | 17-12-2026 | RF_13 CA1: faenas con `lugar` y `activa`, `POST /api/servicios/` y `PATCH /api/servicios/{id}/`; el supervisor crea faenas y queda asignado (`AsignacionServicio`). Formatos editables solo por SUPER_ADMIN. |
 | 2.0 | 29-11-2026 | Contrato implementado en el backend (repositorio SantiApp-final) y verificado de punta a punta. Autenticación JWT con `/auth/yo/`, renovación y clave inicial `1234` con cambio obligatorio; nombres de campos de Django en empresas y usuarios (traducidos por el adaptador); roles de la pauta; app `operacion` con carpetas, documentos, formatos, registros, servicios y nómina; carga masiva en multipart. |

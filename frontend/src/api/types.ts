@@ -1,7 +1,7 @@
 import type {
   ArchivoCarga, CargaMasivaInput, CarpetaInput, ResumenCarga, UsuarioInput,
   Campo, Carpeta, Documento, DocumentoInput, Empresa, EmpresaInput, EstadoFormato, EstadoRegistro, Formato, Registro,
-  ObservacionInput, OpcionEmpresa, RegistroInput, Servicio, ServicioCambios, ServicioInput, Sesion, Trabajador, TrabajadorCambios,
+  ObservacionInput, OpcionEmpresa, RegistroInput, Servicio, ServicioCambios, ServicioInput, Sesion, SupervisorFaena, Trabajador, TrabajadorCambios,
   TrabajadorInput, Usuario,
   Alerta, EntradaBitacora, EventoCalendario, Requisito, RequisitoInput, TareaProgramada, TareaProgramadaInput,
 } from '../types'
@@ -43,6 +43,10 @@ export interface ApiService {
   /** RF_13 CA1: crear y editar faenas. El supervisor que crea una faena queda asignado a ella. */
   crearServicio(datos: ServicioInput): Promise<Servicio>
   actualizarServicio(id: number, cambios: ServicioCambios): Promise<Servicio>
+  /** RF_02 CA4 (HR-03): supervisores de la empresa y si están asignados a la faena (el supervisor, solo lectura de las suyas). */
+  listarSupervisoresFaena(servicioId: number): Promise<SupervisorFaena[]>
+  /** Fija los supervisores asignados a la faena. Solo Santi, el administrador del cliente y el prevencionista. */
+  asignarSupervisores(servicioId: number, usuarioIds: number[]): Promise<SupervisorFaena[]>
   listarUsuarios(usuario: Usuario): Promise<Usuario[]>
   /** RF_04: crear y editar usuarios (incluye desactivar y reactivar con `activo`). */
   crearUsuario(usuario: Usuario, datos: UsuarioInput): Promise<Usuario>

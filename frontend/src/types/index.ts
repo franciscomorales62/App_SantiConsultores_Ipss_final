@@ -20,8 +20,10 @@ export interface Usuario {
   rol: Rol
   /** null solo para el Super administrador de Santi Consultores (ve todas las empresas). */
   empresa_id: number | null
-  /** Servicio o faena asignada (supervisor, prevencionista, trabajador). */
+  /** RF_02 CA4: la faena donde registra si hay exactamente una (si no, null). */
   servicio_id?: number | null
+  /** Faenas activas donde registra: las asignadas al supervisor; todas las de la empresa al administrador y al prevencionista. */
+  servicios?: number[]
   /** RUT de la persona; único dentro de cada empresa (RF_04). */
   rut?: string
   activo?: boolean
@@ -216,13 +218,22 @@ export type ValorCampo =
 
 export type EstadoRegistro = 'ENVIADO' | 'APROBADO' | 'RECHAZADO'
 
+/** RF_02 CA4 (HR-03): supervisor de la empresa y si está asignado a una faena. */
+export interface SupervisorFaena {
+  id: number
+  nombre: string
+  correo: string
+  asignado: boolean
+}
+
 export interface Registro {
   id: number
   formato_id: number
   codigo: string
   version: number
   empresa_id: number
-  servicio_id: number
+  /** Faena del registro (RF_02 CA4). El supervisor siempre registra en una de sus faenas; null si no es de una faena. */
+  servicio_id: number | null
   usuario_id: number
   /** Valores por id de campo. La evidencia de un ítem en NO va en `<id>__obs` y `<id>__fotos`. */
   valores: Record<string, ValorCampo>

@@ -1,5 +1,5 @@
 // Utilidades de presentación y de agenda de los formatos.
-import type { Captura, EstadoFormato, EstadoRegistro, Formato, Frecuencia, Registro } from '../types'
+import type { Captura, EstadoFormato, EstadoRegistro, Formato, Frecuencia, Registro, Servicio } from '../types'
 
 export const NOMBRE_FRECUENCIA: Record<Frecuencia, string> = {
   DIARIA: 'Diaria',
@@ -78,4 +78,9 @@ export function avanceDiario(tareas: Tarea[]): number {
   const diarias = tareas.filter((t) => t.formato.frecuencia === 'DIARIA')
   if (!diarias.length) return 100
   return Math.round((diarias.filter((t) => t.estado === 'HECHA').length / diarias.length) * 100)
+}
+
+/** RF_02 CA4: faenas activas de la empresa donde la cuenta registra (al supervisor el backend ya le entrega solo las suyas). */
+export function faenasParaRegistrar(servicios: Servicio[], empresaId: number | null): Servicio[] {
+  return servicios.filter((s) => s.activa && s.empresa_id === empresaId)
 }

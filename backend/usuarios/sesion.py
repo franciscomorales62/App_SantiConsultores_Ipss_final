@@ -60,6 +60,20 @@ def empresas_disponibles(request):
             if not hasattr(u, 'vinculo_empresa') or u.vinculo_empresa.empresa.activa]
 
 
+def faenas_de(cuenta, rol, vinculo):
+    """IDs de las faenas activas donde la cuenta registra: las asignadas al supervisor; todas las de la empresa
+    para el administrador del cliente y el prevencionista; ninguna para los demás roles."""
+    from operacion.models import Servicio
+
+    from .permisos_empresa import GERENTE, PREVENCIONISTA, SUPERVISOR
+    activas = Servicio.objects.filter(activa=True).order_by('id')
+    if rol == SUPERVISOR:
+        return list(activas.filter(asignaciones__usuario=cuenta).values_list('id', flat=True))
+    if rol in (GERENTE, PREVENCIONISTA) and vinculo is not None:
+        return list(activas.filter(empresa=vinculo.empresa).values_list('id', flat=True))
+    return []
+
+
 class YoView(APIView):
     """Datos de la cuenta que inició sesión, con la forma `Usuario` del contrato frontend–backend."""
     permission_classes = (IsAuthenticated,)
@@ -73,6 +87,7 @@ class YoView(APIView):
         rol = rol_de(cuenta)
         if rol is None:
             raise PermissionDenied('La cuenta no tiene un rol asignado.')
+        servicios = faenas_de(cuenta, rol, vinculo)
         return Response({
             'id': cuenta.pk, 'nombre': cuenta.get_full_name().strip() or cuenta.username, 'correo': cuenta.email,
             'rol': CODIGO_ROL[rol], 'empresa_id': vinculo.empresa_id if vinculo else None,
@@ -82,4 +97,7 @@ class YoView(APIView):
             'empresa': EmpresaSerializer(vinculo.empresa).data if vinculo else None,
             # Empresas a las que puede cambiar sin reingresar la contraseña (menú "Cambiar empresa").
             'empresas_disponibles': empresas_disponibles(request),
+            # RF_02 CA4: faenas activas donde registra. El supervisor, solo las asignadas.
+            'servicios': servicios,
+            'servicio_id': servicios[0] if len(servicios) == 1 else None,
         })

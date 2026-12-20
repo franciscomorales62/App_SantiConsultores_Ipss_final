@@ -1,7 +1,7 @@
 import type { ApiService } from './types'
 import { ApiError } from './types'
 import type {
-  Carpeta, Documento, DocumentoInput, Empresa, EmpresaInput, Formato, Registro, ResumenCarga, Rol, Servicio, Sesion,
+  Carpeta, Documento, DocumentoInput, Empresa, EmpresaInput, Formato, Registro, ResumenCarga, Rol, Servicio, Sesion, SupervisorFaena,
   Trabajador, Usuario, UsuarioInput,
   Alerta, EntradaBitacora, EventoCalendario, Requisito, TareaProgramada,
 } from '../types'
@@ -210,6 +210,8 @@ export function crearHttpApi(baseUrl: string, almacen: AlmacenTokens | (() => st
     listarServicios: () => pedir<Servicio[]>('/servicios/'),
     crearServicio: (datos) => post<Servicio>('/servicios/', datos),
     actualizarServicio: (id, cambios) => post<Servicio>(`/servicios/${id}/`, cambios, 'PATCH'),
+    listarSupervisoresFaena: (id) => pedir<SupervisorFaena[]>(`/servicios/${id}/supervisores/`),
+    asignarSupervisores: (id, usuarioIds) => post<SupervisorFaena[]>(`/servicios/${id}/supervisores/`, { usuario_ids: usuarioIds }, 'PUT'),
     listarUsuarios: async () => (await pedir<UsuarioBackend[]>('/usuarios/')).map(usuarioDesdeBackend),
     async crearUsuario(solicitante, datos) {
       // Sin contraseña: el backend asigna la clave inicial 1234 y obliga a cambiarla en el primer ingreso.

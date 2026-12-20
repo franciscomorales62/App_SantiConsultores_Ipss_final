@@ -113,6 +113,8 @@ class ReglasTests(APITestCase):
 
 class ServiciosYNominaTests(Base):
     def test_cada_empresa_ve_solo_su_nomina(self):
+        AsignacionServicio.objects.create(usuario=self.cuentas['Supervisor'],
+                                          servicio=Servicio.objects.filter(empresa=self.empresa).first())
         self.como('Supervisor')
         servicios = self.client.get('/api/servicios/').data
         self.assertTrue(servicios and all(s['empresa_id'] == self.empresa.pk for s in servicios))
@@ -172,7 +174,7 @@ class FaenasTests(Base):
         ajena = Servicio.objects.filter(empresa=self.empresa).exclude(pk=r.data['id']).first()
         self.assertEqual(self.client.patch(f'/api/servicios/{ajena.pk}/', {'lugar': 'X'}, format='json').status_code, 403)
         listado = {s['id']: s['puede_editar'] for s in self.client.get('/api/servicios/').data}
-        self.assertEqual((listado[r.data['id']], listado[ajena.pk]), (True, False))
+        self.assertEqual(listado, {r.data['id']: True})  # HR-03: la faena no asignada ni siquiera aparece
 
     def test_trabajador_y_revisor_no_crean_ni_editan(self):
         s = Servicio.objects.filter(empresa=self.empresa).first()
@@ -205,6 +207,7 @@ class FaenasTests(Base):
     def test_faena_desactivada_no_recibe_registros(self):
         r = self.crear()
         self.client.patch(f'/api/servicios/{r.data["id"]}/', {'activa': False}, format='json')
+        AsignacionServicio.objects.create(usuario=self.cuentas['Supervisor'], servicio_id=r.data['id'])
         self.como('Supervisor')
         formato = Formato.objects.get(codigo='SC-OPE-RDA-01')
         enviado = self.client.post('/api/registros/', {
@@ -292,7 +295,8 @@ class NominaTests(Base):
         self.assertEqual(self.client.patch(f'/api/trabajadores/{propio.data["id"]}/', {'servicio_id': self.otra_faena.pk},
                                            format='json').status_code, 403)
         lista = {t['id']: t['puede_editar'] for t in self.client.get('/api/trabajadores/?todos=1').data}
-        self.assertEqual((lista[propio.data['id']], lista[ajeno['id']]), (True, False))
+        self.assertTrue(lista[propio.data['id']])
+        self.assertNotIn(ajeno['id'], lista)  # HR-03: la nómina de una faena no asignada no se entrega
 
     def test_trabajador_y_revisor_no_administran_la_nomina(self):
         t = self.crear().data
@@ -460,6 +464,11 @@ class FormatosTests(Base):
 
 
 class RegistrosTests(Base):
+    def setUp(self):
+        super().setUp()
+        self.faena = Servicio.objects.filter(empresa=self.empresa).order_by('id').first()
+        AsignacionServicio.objects.create(usuario=self.cuentas['Supervisor'], servicio=self.faena)
+
     def valores(self):
         return {'actividades': 'Montaje eje A', 'avance': 40, 'dotacion': 8, 'incidentes': 'No', 'fotos': [PNG, PNG],
                 'firma_supervisor': FIRMA}
@@ -468,7 +477,8 @@ class RegistrosTests(Base):
         self.como(rol)
         formato = Formato.objects.get(codigo='SC-OPE-RDA-01')
         return self.client.post('/api/registros/', {
-            'formato_id': formato.pk, 'version': 1, 'empresa_id': (empresa or self.empresa).pk, 'servicio_id': None,
+            'formato_id': formato.pk, 'version': 1, 'empresa_id': (empresa or self.empresa).pk,
+            'servicio_id': self.faena.pk if empresa is None else None,
             'valores': valores, 'automaticos': {'fecha': '2026-11-29', 'hora': '08:00', 'usuario': 'falso', 'dispositivo': 'test'},
         }, format='json')
 
@@ -548,7 +558,9 @@ class NominaEnRegistrosTests(Base):
 
     def setUp(self):
         super().setUp()
-        self.propio = TrabajadorNomina.objects.filter(empresa=self.empresa).first()
+        self.faena = Servicio.objects.filter(empresa=self.empresa).order_by('id').first()
+        AsignacionServicio.objects.create(usuario=self.cuentas['Supervisor'], servicio=self.faena)
+        self.propio = TrabajadorNomina.objects.filter(empresa=self.empresa, servicio=self.faena).first()
         servicio = Servicio.objects.create(empresa=self.otra, nombre='Faena ajena', fecha_inicio='2026-12-01')
         self.ajeno = TrabajadorNomina.objects.create(empresa=self.otra, servicio=servicio, nombre='Persona Ajena',
                                                      rut='9999999-9', cargo='Soldador')
@@ -557,7 +569,7 @@ class NominaEnRegistrosTests(Base):
         self.como('Supervisor')
         formato = Formato.objects.get(codigo='SC-PRP-CHA-01')
         return self.client.post('/api/registros/', {
-            'formato_id': formato.pk, 'version': 1, 'empresa_id': self.empresa.pk, 'servicio_id': None,
+            'formato_id': formato.pk, 'version': 1, 'empresa_id': self.empresa.pk, 'servicio_id': self.faena.pk,
             'valores': {'tema': 'Uso de EPP', 'asistentes': [{'trabajador': str(i), 'firma': FIRMA} for i in ids],
                         'foto': [PNG], 'firma_supervisor': FIRMA},
             'automaticos': {},
@@ -566,10 +578,165 @@ class NominaEnRegistrosTests(Base):
     def test_trabajador_de_otra_empresa_se_rechaza(self):
         r = self.charla(self.ajeno.pk)
         self.assertEqual(r.status_code, 400)
-        self.assertEqual(r.data['errores'], {'asistentes.0.trabajador': 'El trabajador no pertenece a la nómina de la empresa'})
+        self.assertEqual(r.data['errores'], {'asistentes.0.trabajador': 'El trabajador no pertenece a la nómina de la faena'})
         self.assertEqual(self.charla('no-es-id').status_code, 400)
 
     def test_trabajador_repetido_se_rechaza_y_la_nomina_propia_se_acepta(self):
         r = self.charla(self.propio.pk, self.propio.pk)
         self.assertEqual(r.data['errores'], {'asistentes.1.trabajador': 'Este trabajador ya está en la lista'})
         self.assertEqual(self.charla(self.propio.pk).status_code, 201)
+
+
+class FaenasAsignadasTests(Base):
+    """RF_02 CA4 (HR-03): el supervisor trabaja en sus faenas asignadas y cada registro queda ligado a su faena."""
+
+    def setUp(self):
+        super().setUp()
+        self.faena = Servicio.objects.filter(empresa=self.empresa).order_by('id').first()
+        self.otra_faena = Servicio.objects.create(empresa=self.empresa, nombre='Faena B', mandante='Mandante B', lugar='L',
+                                                  fecha_inicio='2026-12-01', fecha_termino='2027-12-31')
+        self.supervisor = self.cuentas['Supervisor']
+        AsignacionServicio.objects.create(usuario=self.supervisor, servicio=self.faena)
+        self.del_a = TrabajadorNomina.objects.filter(empresa=self.empresa, servicio=self.faena).first()
+        self.del_b = TrabajadorNomina.objects.create(empresa=self.empresa, servicio=self.otra_faena, nombre='Rosa Faena B',
+                                                     rut='12345678-5', cargo='Rigger')
+
+    def charla(self, servicio_id, *trabajadores, rol='Supervisor'):
+        self.como(rol)
+        formato = Formato.objects.get(codigo='SC-PRP-CHA-01')
+        return self.client.post('/api/registros/', {
+            'formato_id': formato.pk, 'version': formato.versiones.order_by('-version').first().version,
+            'empresa_id': self.empresa.pk, 'servicio_id': servicio_id,
+            'valores': {'tema': 'Uso de EPP', 'asistentes': [{'trabajador': str(t.pk), 'firma': FIRMA}
+                                                             for t in trabajadores or (self.del_a,)],
+                        'foto': [PNG], 'firma_supervisor': FIRMA},
+            'automaticos': {}}, format='json')
+
+    def test_registro_queda_en_su_faena_y_el_calendario_lo_marca_cumplido(self):
+        from django.utils import timezone
+        r = self.charla(self.faena.pk)
+        self.assertEqual(r.status_code, 201, r.data)
+        self.assertEqual((r.data['servicio_id'], Registro.objects.get(pk=r.data['id']).servicio), (self.faena.pk, self.faena))
+        hoy = timezone.localdate().isoformat()
+        eventos = self.client.get(f'/api/calendario/?desde={hoy}&hasta={hoy}').data
+        charla = next(e for e in eventos if e['codigo'] == 'SC-PRP-CHA-01')
+        self.assertEqual((charla['servicio_id'], charla['estado']), (self.faena.pk, 'CUMPLIDA'))
+
+    def test_el_pdf_muestra_la_faena(self):
+        from unittest import mock
+
+        from . import pdf_registro
+        rid = self.charla(self.faena.pk).data['id']
+        with mock.patch.object(pdf_registro, 'Table', wraps=pdf_registro.Table) as tabla:
+            r = self.client.get(f'/api/registros/{rid}/pdf/')
+        self.assertEqual(r.status_code, 200)
+        textos = [[getattr(celda, 'text', celda) for celda in fila] for llamada in tabla.call_args_list for fila in llamada.args[0]]
+        self.assertIn(['<b>Servicio / faena</b>', f'{self.faena.nombre} · mandante {self.faena.mandante or "—"}'], textos)
+
+    def test_supervisor_no_ve_ni_registra_en_una_faena_no_asignada(self):
+        r = self.charla(self.otra_faena.pk, self.del_b)
+        self.assertEqual((r.status_code, r.data['detail']), (403, 'No tienes asignada esa faena'))
+        r = self.charla(None)
+        self.assertEqual((r.status_code, r.data['detail']), (400, 'Elige una de tus faenas para el registro'))
+        ajeno = self.charla(self.otra_faena.pk, self.del_b, rol='Prevencionista')
+        self.assertEqual(ajeno.status_code, 201, ajeno.data)
+        self.como('Supervisor')
+        self.assertEqual([s['id'] for s in self.client.get('/api/servicios/').data], [self.faena.pk])
+        self.assertNotIn(ajeno.data['id'], [x['id'] for x in self.client.get('/api/registros/').data])
+        self.assertEqual(self.client.get(f'/api/registros/{ajeno.data["id"]}/pdf/').status_code, 404)
+        nomina = self.client.get('/api/trabajadores/').data
+        self.assertTrue(nomina and all(t['servicio_id'] in (self.faena.pk, None) for t in nomina))
+        self.assertEqual(self.client.get(f'/api/trabajadores/?servicio={self.otra_faena.pk}').data, [])
+        from operacion.models import TareaProgramada
+        TareaProgramada.objects.create(servicio=self.otra_faena, formato=Formato.objects.get(codigo='SC-PRP-CHA-01'),
+                                       frecuencia='DIARIA', fecha_inicio='2026-01-01', hora='08:00')
+        self.assertTrue(all(t['servicio_id'] == self.faena.pk for t in self.client.get('/api/tareas-programadas/').data))
+        self.assertTrue(all(e['servicio_id'] == self.faena.pk for e in self.client.get('/api/calendario/').data))
+        self.como('Prevencionista')  # el prevencionista sigue viendo toda su empresa
+        self.assertIn(self.otra_faena.pk, {t['servicio_id'] for t in self.client.get('/api/tareas-programadas/').data})
+        self.assertEqual(len(self.client.get('/api/servicios/').data), Servicio.objects.filter(empresa=self.empresa).count())
+
+    def test_trabajadores_deben_ser_de_la_nomina_de_la_faena(self):
+        r = self.charla(self.faena.pk, self.del_a, self.del_b)
+        self.assertEqual(r.status_code, 400)
+        self.assertEqual(r.data['errores'], {'asistentes.1.trabajador': 'El trabajador no pertenece a la nómina de la faena'})
+
+    def test_otros_roles_registran_en_cualquier_faena_de_la_empresa_o_sin_faena(self):
+        self.assertEqual(self.charla(self.otra_faena.pk, self.del_b, rol='Prevencionista').status_code, 201)
+        sin_faena = self.charla(None, self.del_b, rol='Prevencionista')
+        self.assertEqual((sin_faena.status_code, sin_faena.data['servicio_id']), (201, None))
+        for invalido in (0, 'x', True):
+            r = self.charla(invalido, rol='Prevencionista')
+            self.assertEqual((r.status_code, r.data['detail']), (400, 'La faena no pertenece a la empresa'), invalido)
+        ajena = Servicio.objects.create(empresa=self.otra, nombre='Ajena', fecha_inicio='2026-12-01')
+        self.assertEqual(self.charla(ajena.pk, rol='Prevencionista').status_code, 400)
+
+    def test_asignar_y_quitar_supervisores_queda_en_bitacora(self):
+        url = f'/api/servicios/{self.otra_faena.pk}/supervisores/'
+        self.como('Prevencionista')
+        r = self.client.get(url)
+        self.assertEqual((r.status_code, r.data), (200, [{'id': self.supervisor.pk, 'nombre': 'Supervisor Prueba',
+                                                          'correo': self.supervisor.email, 'asignado': False}]))
+        r = self.client.put(url, {'usuario_ids': [self.supervisor.pk]}, format='json')
+        self.assertEqual((r.status_code, r.data[0]['asignado']), (200, True))
+        self.assertTrue(AsignacionServicio.objects.filter(usuario=self.supervisor, servicio=self.otra_faena).exists())
+        self.assertTrue(Bitacora.objects.filter(accion='ASIGNAR', objeto='faena', objeto_id=str(self.otra_faena.pk),
+                                                detalle__contains='Supervisor Prueba').exists())
+        self.como('Supervisor')  # ahora la ve y registra en ella
+        self.assertEqual(self.charla(self.otra_faena.pk, self.del_b).status_code, 201)
+        self.como('Administrador del cliente')
+        r = self.client.put(url, {'usuario_ids': []}, format='json')
+        self.assertEqual((r.status_code, r.data[0]['asignado']), (200, False))
+        self.assertTrue(Bitacora.objects.filter(accion='DESASIGNAR', objeto='faena', objeto_id=str(self.otra_faena.pk)).exists())
+        self.assertEqual(self.charla(self.otra_faena.pk, self.del_b).status_code, 403)
+
+    def test_permisos_y_validaciones_de_la_asignacion(self):
+        url = f'/api/servicios/{self.faena.pk}/supervisores/'
+        self.como('Supervisor')  # ve en solo lectura las suyas
+        self.assertEqual(self.client.get(url).status_code, 200)
+        self.assertEqual(self.client.get(f'/api/servicios/{self.otra_faena.pk}/supervisores/').status_code, 403)
+        self.assertEqual(self.client.put(url, {'usuario_ids': []}, format='json').status_code, 403)
+        for rol in ('Trabajador', 'Revisor'):
+            self.como(rol)
+            self.assertEqual(self.client.get(url).status_code, 403, rol)
+            self.assertEqual(self.client.put(url, {'usuario_ids': []}, format='json').status_code, 403, rol)
+        self.como('Administrador del cliente')
+        for malo in ({}, {'usuario_ids': 'x'}, {'usuario_ids': [True]},
+                     {'usuario_ids': [self.cuentas['Prevencionista'].pk]}):
+            self.assertEqual(self.client.put(url, malo, format='json').status_code, 400, malo)
+        User = get_user_model()
+        externo = User.objects.create_user('sup_otra', email='sup@otra.test')
+        externo.groups.add(Group.objects.get(name='Supervisor'))
+        VinculoEmpresa.objects.create(usuario=externo, empresa=self.otra, rut='19999999-1', correo=externo.email)
+        self.assertEqual(self.client.put(url, {'usuario_ids': [externo.pk]}, format='json').status_code, 400)
+        ajena = Servicio.objects.create(empresa=self.otra, nombre='Ajena', fecha_inicio='2026-12-01')
+        self.assertEqual(self.client.get(f'/api/servicios/{ajena.pk}/supervisores/').status_code, 404)
+        self.como('admin')
+        r = self.client.put(f'/api/servicios/{ajena.pk}/supervisores/', {'usuario_ids': [externo.pk]}, format='json')
+        self.assertEqual((r.status_code, [s['id'] for s in r.data if s['asignado']]), (200, [externo.pk]))
+
+    def test_sesion_entrega_las_faenas_y_alertas_de_requisitos_por_mandante(self):
+        self.como('Supervisor')
+        yo = self.client.get('/api/auth/yo/').data
+        self.assertEqual((yo['servicios'], yo['servicio_id']), ([self.faena.pk], self.faena.pk))
+        AsignacionServicio.objects.create(usuario=self.supervisor, servicio=self.otra_faena)
+        yo = self.client.get('/api/auth/yo/').data
+        self.assertEqual((sorted(yo['servicios']), yo['servicio_id']), (sorted([self.faena.pk, self.otra_faena.pk]), None))
+        self.otra_faena.activa = False
+        self.otra_faena.save()
+        self.assertEqual(self.client.get('/api/auth/yo/').data['servicios'], [self.faena.pk])
+        self.como('Prevencionista')
+        self.assertEqual(self.client.get('/api/auth/yo/').data['servicios'],
+                         list(Servicio.objects.filter(empresa=self.empresa, activa=True).order_by('id').values_list('id', flat=True)))
+        self.como('Trabajador')
+        self.assertEqual(self.client.get('/api/auth/yo/').data['servicios'], [])
+        # Alertas de requisitos: el supervisor ve las de los mandantes de sus faenas.
+        AsignacionServicio.objects.filter(servicio=self.otra_faena).delete()
+        from operacion.models import Requisito
+        Requisito.objects.create(empresa=self.empresa, mandante='Mandante B', nombre='Solo de B', tipo_documento='ZZ')
+        self.como('Supervisor')
+        titulos = {a['titulo'] for a in self.client.get('/api/alertas/').data if a['tipo'] == 'FALTA'}
+        self.assertNotIn('Solo de B', titulos)
+        self.assertTrue(titulos)  # los de su faena siguen apareciendo
+        self.como('Prevencionista')
+        self.assertIn('Solo de B', {a['titulo'] for a in self.client.get('/api/alertas/').data})

@@ -182,4 +182,15 @@ describe('httpApi · elegir y cambiar empresa', () => {
     expect([crear[0], crear[1].method, cuerpo(crear)]).toEqual(['/api/trabajadores/', 'POST', datos])
     expect([editar[0], editar[1].method, cuerpo(editar)]).toEqual(['/api/trabajadores/9/', 'PATCH', { servicio_id: 3 }])
   })
+
+  it('supervisores de una faena: GET y PUT /servicios/{id}/supervisores/ (HR-03)', async () => {
+    const fetchMock = vi.fn(() => respuesta(200, []))
+    vi.stubGlobal('fetch', fetchMock)
+    const api = crearHttpApi('/api', () => 't')
+    await api.listarSupervisoresFaena(4)
+    await api.asignarSupervisores(4, [3, 8])
+    const [listar, asignar] = llamadasDe(fetchMock)
+    expect([listar[0], listar[1].method ?? 'GET']).toEqual(['/api/servicios/4/supervisores/', 'GET'])
+    expect([asignar[0], asignar[1].method, cuerpo(asignar)]).toEqual(['/api/servicios/4/supervisores/', 'PUT', { usuario_ids: [3, 8] }])
+  })
 })

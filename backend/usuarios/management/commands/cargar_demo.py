@@ -76,3 +76,9 @@ class Command(BaseCommand):
         ))
         from django.core.management import call_command
         call_command('cargar_operacion_demo', stdout=self.stdout)
+        # RF_02 CA4: el supervisor de demostración trabaja en la primera faena de su empresa.
+        from operacion.models import AsignacionServicio, Servicio
+        for usuario, *_resto, rol, indice, _rut in CUENTAS:
+            faena = Servicio.objects.filter(empresa=empresas[indice]).order_by('id').first() if indice is not None else None
+            if rol == 'Supervisor' and faena is not None:
+                AsignacionServicio.objects.get_or_create(usuario=usuarios.get(username=usuario), servicio=faena)

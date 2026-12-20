@@ -10,6 +10,7 @@ from datetime import date
 
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.db import IntegrityError, transaction
+from django.db.models import Q
 from django.db.models.deletion import ProtectedError
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
@@ -118,13 +119,22 @@ ROLES_FAENAS = (SUPER_ADMIN, GERENTE, PREVENCIONISTA, SUPERVISOR)
 LARGO_TEXTO_FAENA = 180
 
 
+def faenas_asignadas(usuario):
+    """RF_02 CA4: el supervisor trabaja solo en sus faenas asignadas.
+
+    Devuelve el conjunto de IDs asignados si es supervisor, o None si ve todas las faenas de su empresa.
+    """
+    if puede(usuario, SUPERVISOR) and not es_administrador_santi(usuario):
+        return set(AsignacionServicio.objects.filter(usuario=usuario).values_list('servicio_id', flat=True))
+    return None
+
+
 def faenas_editables(usuario):
     """True si edita todas las faenas de sus empresas; si no, el conjunto de IDs que puede editar."""
     if es_administrador_santi(usuario) or puede(usuario, GERENTE, PREVENCIONISTA):
         return True
-    if puede(usuario, SUPERVISOR):
-        return set(AsignacionServicio.objects.filter(usuario=usuario).values_list('servicio_id', flat=True))
-    return set()
+    asignadas = faenas_asignadas(usuario)
+    return asignadas if asignadas is not None else set()
 
 
 def datos_faena(d, actual=None):
@@ -160,8 +170,11 @@ class ServiciosView(APIView):
 
     def get(self, request):
         editables = faenas_editables(request.user)
-        return Response([servicio_json(s, editables)
-                         for s in Servicio.objects.filter(empresa__in=empresas_visibles(request.user))])
+        qs = Servicio.objects.filter(empresa__in=empresas_visibles(request.user))
+        asignadas = faenas_asignadas(request.user)
+        if asignadas is not None:
+            qs = qs.filter(pk__in=asignadas)
+        return Response([servicio_json(s, editables) for s in qs])
 
     def post(self, request):
         if not puede(request.user, *ROLES_FAENAS) and not es_administrador_santi(request.user):
@@ -199,6 +212,66 @@ class ServicioDetalleView(APIView):
             accion = 'ACTIVAR' if s.activa else 'DESACTIVAR'
         _auditar(request, accion, 'faena', s.id, '; '.join(cambios) or 'sin cambios', s.empresa)
         return Response(servicio_json(s, editables))
+
+
+# ---------------------------------------------------------------------------
+# Supervisores asignados a cada faena (RF_02 CA4, HR-03)
+# ---------------------------------------------------------------------------
+
+ROLES_ASIGNAN_SUPERVISORES = (SUPER_ADMIN, GERENTE, PREVENCIONISTA)
+
+
+def supervisores_de_faena(s):
+    """Supervisores activos de la empresa de la faena, más los ya asignados aunque estén desactivados."""
+    from django.contrib.auth import get_user_model
+    asignados = set(s.asignaciones.values_list('usuario_id', flat=True))
+    candidatos = get_user_model().objects.filter(
+        Q(groups__name=SUPERVISOR, vinculo_empresa__empresa=s.empresa, is_active=True) | Q(pk__in=asignados),
+    ).distinct().order_by('first_name', 'last_name', 'id')
+    return [{'id': u.id, 'nombre': nombre_de(u), 'correo': u.email, 'asignado': u.id in asignados} for u in candidatos]
+
+
+class ServicioSupervisoresView(APIView):
+    """GET: supervisores de la empresa y si están asignados a la faena. PUT: fija la lista de asignados."""
+    permission_classes = (IsAuthenticated,)
+
+    def faena(self, request, pk):
+        s = Servicio.objects.filter(pk=pk, empresa__in=empresas_visibles(request.user)).first()
+        if s is None:
+            raise NotFound('Faena no encontrada')
+        return s
+
+    def get(self, request, pk):
+        s = self.faena(request, pk)
+        asignadas = faenas_asignadas(request.user)
+        if asignadas is not None:
+            # El supervisor ve en solo lectura quiénes comparten sus faenas.
+            if s.id not in asignadas:
+                error('No tienes asignada esta faena', 403)
+        elif not puede(request.user, *ROLES_ASIGNAN_SUPERVISORES) and not es_administrador_santi(request.user):
+            error('Tu rol no puede ver los supervisores de la faena', 403)
+        return Response(supervisores_de_faena(s))
+
+    def put(self, request, pk):
+        s = self.faena(request, pk)
+        if not puede(request.user, *ROLES_ASIGNAN_SUPERVISORES) and not es_administrador_santi(request.user):
+            error('Tu rol no puede asignar supervisores', 403)
+        ids = request.data.get('usuario_ids')
+        if not isinstance(ids, list) or not all(isinstance(i, int) and not isinstance(i, bool) for i in ids):
+            error('Indica la lista de supervisores (usuario_ids)')
+        validos = {c['id']: c for c in supervisores_de_faena(s)}
+        if any(i not in validos for i in ids):
+            error('Elige supervisores de la empresa de la faena')
+        nuevos, actuales = set(ids), {i for i, c in validos.items() if c['asignado']}
+        with transaction.atomic():
+            for usuario_id in sorted(nuevos - actuales):
+                AsignacionServicio.objects.get_or_create(usuario_id=usuario_id, servicio=s)
+            AsignacionServicio.objects.filter(servicio=s, usuario_id__in=actuales - nuevos).delete()
+        for accion, grupo in (('ASIGNAR', nuevos - actuales), ('DESASIGNAR', actuales - nuevos)):
+            for usuario_id in sorted(grupo):
+                c = validos[usuario_id]
+                _auditar(request, accion, 'faena', s.id, f'{c["nombre"]} ({c["correo"]}) en {s.nombre}', s.empresa)
+        return Response(supervisores_de_faena(s))
 
 
 # ---------------------------------------------------------------------------
@@ -281,6 +354,10 @@ class TrabajadoresView(APIView):
         if puede(request.user, TRABAJADOR):
             return Response([])
         qs = TrabajadorNomina.objects.filter(empresa__in=empresas_visibles(request.user))
+        asignadas = faenas_asignadas(request.user)
+        if asignadas is not None:
+            # El supervisor ve la nómina de sus faenas y a quienes aún no tienen faena (para sumarlos a las suyas).
+            qs = qs.filter(Q(servicio_id__in=asignadas) | Q(servicio__isnull=True))
         if request.query_params.get('servicio'):
             qs = qs.filter(servicio_id=request.query_params['servicio'])
         # Al llenar formatos solo se ofrecen trabajadores activos; la administración pide ?todos=1.
@@ -636,10 +713,19 @@ def respuesta_pdf(registro):
     return resp
 
 
+def registros_visibles(usuario):
+    """Registros de sus empresas; el supervisor, solo los de sus faenas asignadas y los que él mismo envió."""
+    qs = Registro.objects.filter(empresa__in=empresas_visibles(usuario))
+    asignadas = faenas_asignadas(usuario)
+    if asignadas is not None:
+        qs = qs.filter(Q(servicio_id__in=asignadas) | Q(usuario=usuario))
+    return qs
+
+
 def registro_consultable(usuario, pk):
     if puede(usuario, TRABAJADOR):
         error('Tu rol no puede descargar registros', 403)
-    registro = Registro.objects.filter(pk=pk, empresa__in=empresas_visibles(usuario)).select_related(
+    registro = registros_visibles(usuario).filter(pk=pk).select_related(
         'formato', 'empresa', 'servicio', 'usuario', 'validado_por').first()
     if registro is None:
         raise NotFound('Registro no encontrado')
@@ -788,13 +874,31 @@ def registro_json(r):
             'hash_sha256': r.hash_sha256 or None}
 
 
+def faena_del_registro(usuario, empresa, servicio_id):
+    """RF_02 CA4: el supervisor registra siempre en una de sus faenas; los demás roles, en cualquier faena de la
+    empresa o sin faena. Un ID que no corresponde (incluido 0) es un error, no un registro sin faena."""
+    asignadas = faenas_asignadas(usuario)
+    if servicio_id is None or servicio_id == '':
+        if asignadas is not None:
+            error('Elige una de tus faenas para el registro')
+        return None
+    servicio = Servicio.objects.filter(pk=servicio_id, empresa=empresa).first() \
+        if not isinstance(servicio_id, bool) and str(servicio_id).isdigit() else None
+    if servicio is None:
+        error('La faena no pertenece a la empresa')
+    if asignadas is not None and servicio.id not in asignadas:
+        error('No tienes asignada esa faena', 403)
+    if not servicio.activa:
+        error('La faena está desactivada: no recibe registros nuevos')
+    return servicio
+
+
 class RegistrosView(APIView):
     permission_classes = (IsAuthenticated,)
 
     def get(self, request):
         negar_trabajador(request.user, 'Tu rol no puede ver los registros de la empresa')
-        qs = Registro.objects.filter(empresa__in=empresas_visibles(request.user)).select_related('formato')
-        return Response([registro_json(r) for r in qs])
+        return Response([registro_json(r) for r in registros_visibles(request.user).select_related('formato')])
 
     def post(self, request):
         d = request.data
@@ -808,23 +912,22 @@ class RegistrosView(APIView):
         version = formato.versiones.filter(version=d.get('version')).first()
         if version is None:
             error('Versión de formato inexistente')
-        servicio = None
-        if d.get('servicio_id'):
-            servicio = Servicio.objects.filter(pk=d['servicio_id'], empresa=empresa).first()
-            if servicio is None:
-                error('El servicio no pertenece a la empresa')
-            if not servicio.activa:
-                error('La faena está desactivada: no recibe registros nuevos')
+        servicio = faena_del_registro(usuario, empresa, d.get('servicio_id'))
         valores = d.get('valores') if isinstance(d.get('valores'), dict) else {}
         # El backend vuelve a validar: no confía en la validación del navegador.
         errores = validar_registro(version.campos, valores)
-        # RNF_02: los trabajadores del registro deben ser de la nómina de esta empresa (no de otra).
+        # RNF_02 y RF_02 CA4: los trabajadores del registro deben ser de la nómina de su faena (o de la empresa
+        # cuando el registro no es de una faena).
         pares = trabajadores_del_registro(version.campos, valores)
-        propios = {str(pk) for pk in TrabajadorNomina.objects.filter(
-            empresa=empresa, activo=True, pk__in=[int(v) for _, v in pares if str(v).isascii() and str(v).isdigit()]).values_list('pk', flat=True)}
+        nomina = TrabajadorNomina.objects.filter(empresa=empresa, activo=True)
+        if servicio is not None:
+            nomina = nomina.filter(servicio=servicio)
+        propios = {str(pk) for pk in nomina.filter(
+            pk__in=[int(v) for _, v in pares if str(v).isascii() and str(v).isdigit()]).values_list('pk', flat=True)}
+        fuera = 'El trabajador no pertenece a la nómina de la ' + ('faena' if servicio is not None else 'empresa')
         for clave, v in pares:
             if str(v) not in propios and clave not in errores:
-                errores[clave] = 'El trabajador no pertenece a la nómina de la empresa'
+                errores[clave] = fuera
         if errores:
             raise ValidationError({'detail': 'El registro tiene campos incompletos', 'errores': errores})
         automaticos = dict(d.get('automaticos') or {})

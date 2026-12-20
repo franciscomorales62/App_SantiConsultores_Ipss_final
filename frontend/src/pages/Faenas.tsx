@@ -5,13 +5,14 @@ import { puedeCrearFaenas } from '../auth/permissions'
 import { useCarga } from '../hooks/useCarga'
 import type { Servicio, ServicioInput } from '../types'
 import { NominaFaenas } from './NominaFaenas'
+import { SupervisoresFaena } from './SupervisoresFaena'
 
 type Edicion = { id: number | null; datos: ServicioInput }
 
 /**
  * RF_13 CA1: faenas creadas desde la app (nombre, mandante, lugar, inicio y término).
  * El supervisor también crea faenas y queda asignado a ellas; solo ve y edita las suyas.
- * Debajo, la nómina de trabajadores de esas faenas (HR-02).
+ * Debajo, los supervisores asignados a cada faena (HR-03) y la nómina de trabajadores (HR-02).
  */
 export function Faenas() {
   const api = useApi()
@@ -149,6 +150,7 @@ export function Faenas() {
         </div>
       )}
 
+      {faenas.length > 0 && <SupervisoresFaena faenas={faenas} nombreEmpresa={usuario.rol === 'SUPER_ADMIN' ? nombreEmpresa : undefined} />}
       <NominaFaenas faenas={faenas} empresas={empresas} />
     </section>
   )

@@ -11,7 +11,8 @@ from usuarios.models import Documento
 from usuarios.permisos_empresa import GERENTE, PREVENCIONISTA, REVISOR, SUPER_ADMIN, SUPERVISOR, empresa_usuario
 
 from .api import (
-    CODIGO_ROL, empresa_permitida, empresas_visibles, error, fecha_o_nada, negar_trabajador, nombre_de, puede, rol_actual,
+    CODIGO_ROL, empresa_permitida, empresas_visibles, error, faenas_asignadas, fecha_o_nada, negar_trabajador, nombre_de,
+    puede, rol_actual,
 )
 from .models import Bitacora, Formato, Observacion, Registro, Requisito, Servicio, TareaProgramada
 
@@ -144,7 +145,14 @@ class AlertasView(APIView):
             alertas.append({'tipo': estado, 'empresa_id': d.carpeta.departamento.empresa_id, 'documento_id': d.id,
                             'titulo': d.nombre, 'fecha': d.fecha_vencimiento.isoformat(),
                             'detalle': 'Documento vencido' if estado == 'VENCIDO' else 'Documento por vencer'})
-        for r in Requisito.objects.filter(empresa__in=empresas, activo=True):
+        requisitos = Requisito.objects.filter(empresa__in=empresas, activo=True)
+        asignadas = faenas_asignadas(request.user)
+        if asignadas is not None:
+            # RF_02 CA4: el supervisor ve los requisitos de los mandantes de sus faenas. Los documentos aún no
+            # están ligados a una faena (HR-08), así que sus alertas siguen siendo de la empresa.
+            requisitos = requisitos.filter(
+                mandante__in=Servicio.objects.filter(pk__in=asignadas).values_list('mandante', flat=True))
+        for r in requisitos:
             j = requisito_json(r, hoy)
             if j['estado'] == 'FALTA':
                 alertas.append({'tipo': 'FALTA', 'empresa_id': r.empresa_id, 'documento_id': None,
@@ -170,6 +178,13 @@ def tarea_json(t):
             'hora': t.hora, 'responsable': t.responsable}
 
 
+def tareas_visibles(usuario):
+    """Tareas programadas de sus empresas; el supervisor, solo las de sus faenas asignadas (RF_02 CA4)."""
+    qs = TareaProgramada.objects.filter(servicio__empresa__in=empresas_visibles(usuario)).select_related('servicio', 'formato')
+    asignadas = faenas_asignadas(usuario)
+    return qs if asignadas is None else qs.filter(servicio_id__in=asignadas)
+
+
 def ocurre(t, dia):
     if dia < t.fecha_inicio or (t.fecha_fin and dia > t.fecha_fin):
         return False
@@ -185,8 +200,7 @@ class TareasProgramadasView(APIView):
 
     def get(self, request):
         negar_trabajador(request.user, 'Tu rol no puede ver el calendario de faena')
-        qs = TareaProgramada.objects.filter(servicio__empresa__in=empresas_visibles(request.user)).select_related('servicio', 'formato')
-        return Response([tarea_json(t) for t in qs])
+        return Response([tarea_json(t) for t in tareas_visibles(request.user)])
 
     def post(self, request):
         if not puede(request.user, SUPER_ADMIN, GERENTE, PREVENCIONISTA):
@@ -242,8 +256,7 @@ class CalendarioView(APIView):
         hasta = fecha_o_nada(request.query_params.get('hasta')) or desde + timedelta(days=6)
         if hasta < desde or (hasta - desde).days > MAX_DIAS_CALENDARIO:
             error(f'Rango no válido (máximo {MAX_DIAS_CALENDARIO} días)')
-        tareas = list(TareaProgramada.objects.filter(servicio__empresa__in=empresas_visibles(request.user))
-                      .select_related('servicio', 'formato'))
+        tareas = list(tareas_visibles(request.user))
         hechos = set(Registro.objects.filter(empresa__in=empresas_visibles(request.user), creado__date__gte=desde,
                                              creado__date__lte=hasta)
                      .values_list('formato_id', 'servicio_id', 'creado__date'))

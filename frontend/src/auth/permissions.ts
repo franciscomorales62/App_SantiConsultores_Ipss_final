@@ -81,6 +81,11 @@ export function puedeCrearFaenas(rol: Rol): boolean {
   return rol === 'SUPER_ADMIN' || rol === 'ADMIN_CLIENTE' || rol === 'PREVENCIONISTA' || rol === 'SUPERVISOR'
 }
 
+/** RF_02 CA4 (HR-03): quién asigna supervisores a las faenas. El supervisor solo ve las asignaciones de sus faenas. */
+export function puedeAsignarSupervisores(rol: Rol): boolean {
+  return rol === 'SUPER_ADMIN' || rol === 'ADMIN_CLIENTE' || rol === 'PREVENCIONISTA'
+}
+
 /** RF_13: quién programa tareas en el calendario de faena. */
 export function puedeProgramarTareas(rol: Rol): boolean {
   return rol === 'SUPER_ADMIN' || rol === 'ADMIN_CLIENTE' || rol === 'PREVENCIONISTA'

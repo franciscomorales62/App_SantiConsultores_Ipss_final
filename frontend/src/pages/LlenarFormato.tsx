@@ -1,12 +1,12 @@
 import { useCallback, useState, type FormEvent } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { useApi } from '../api/ApiContext'
 import { useUsuario } from '../auth/AuthContext'
 import { FormularioFormato } from '../components/FormularioFormato'
 import { useCarga } from '../hooks/useCarga'
 import type { DatosAutomaticos, Formato, Registro, Servicio, Trabajador, ValorCampo } from '../types'
 import { versionActual } from '../utils/constructor'
-import { horaActual, hoyIso } from '../utils/formatos'
+import { faenasParaRegistrar, horaActual, hoyIso } from '../utils/formatos'
 import { resultadoChecklist, validarRegistro, valoresIniciales, type Errores, type Valores } from '../utils/validacion'
 
 function dispositivo(): string {
@@ -65,7 +65,7 @@ function Llenado({ formato, nomina, servicio }: { formato: Formato; nomina: Trab
       }
       const r = await api.crearRegistro({
         formato_id: formato.id, codigo: formato.codigo, version: version.version, empresa_id: usuario.empresa_id ?? 0,
-        servicio_id: usuario.servicio_id ?? 0, usuario_id: usuario.id, valores, automaticos,
+        servicio_id: servicio?.id ?? null, usuario_id: usuario.id, valores, automaticos,
       })
       setGuardado(r)
     } catch (err) {
@@ -90,7 +90,7 @@ function Llenado({ formato, nomina, servicio }: { formato: Formato; nomina: Trab
           <dt>Dispositivo</dt><dd>{guardado.automaticos.dispositivo}</dd>
           <dt>GPS</dt><dd>{guardado.automaticos.gps ?? 'No disponible'}</dd>
         </dl>
-        <Link to="/tareas" className="btn">Volver a mis tareas</Link>
+        <Link to={servicio ? `/tareas?faena=${servicio.id}` : '/tareas'} className="btn">Volver a mis tareas</Link>
       </div>
     )
   }
@@ -121,26 +121,64 @@ function Llenado({ formato, nomina, servicio }: { formato: Formato; nomina: Trab
   )
 }
 
-/** Pantalla de llenado de cualquier formato publicado (pauta, etapa 3). */
-export function LlenarFormato() {
-  const { id } = useParams()
+/** Carga la nómina activa de la faena elegida (o de la empresa, si el registro no es de una faena). */
+function ConNomina({ formato, servicio }: { formato: Formato; servicio?: Servicio }) {
   const api = useApi()
   const usuario = useUsuario()
-  const cargar = useCallback(
-    () => Promise.all([
-      api.listarFormatos(),
-      api.listarTrabajadores(usuario, usuario.servicio_id ?? undefined),
-      api.listarServicios(usuario),
-    ]),
-    [api, usuario],
-  )
+  const cargar = useCallback(() => api.listarTrabajadores(usuario, servicio?.id), [api, usuario, servicio?.id])
+  const { datos, error, cargando } = useCarga(cargar, servicio?.id)
+  if (cargando) return <p className="cargando">Cargando nómina…</p>
+  if (error) return <p className="error">{error}</p>
+  return <Llenado key={servicio?.id ?? 0} formato={formato} nomina={datos!} servicio={servicio} />
+}
+
+/**
+ * Pantalla de llenado de cualquier formato publicado (pauta, etapa 3).
+ * RF_02 CA4 (HR-03): el registro queda en una faena. Con una sola, se usa directamente; con varias, se elige antes
+ * del formulario. El supervisor sin faenas asignadas no puede registrar.
+ */
+export function LlenarFormato() {
+  const { id } = useParams()
+  const [params, setParams] = useSearchParams()
+  const api = useApi()
+  const usuario = useUsuario()
+  const cargar = useCallback(() => Promise.all([api.listarFormatos(), api.listarServicios(usuario)]), [api, usuario])
   const { datos, error, cargando } = useCarga(cargar)
   if (cargando) return <p className="cargando">Cargando…</p>
   if (error) return <p className="error">{error}</p>
-  const [formatos, nomina, servicios] = datos!
+  const [formatos, servicios] = datos!
   const formato = formatos.find((f) => f.id === Number(id))
   if (!formato || formato.estado !== 'PUBLICADO' || !versionActual(formato)) {
     return <section><h1>Formato no disponible</h1><p>Este formato no está publicado.</p><Link to="/tareas">Volver</Link></section>
   }
-  return <Llenado formato={formato} nomina={nomina} servicio={servicios.find((s) => s.id === usuario.servicio_id)} />
+  const faenas = faenasParaRegistrar(servicios, usuario.empresa_id)
+  if (faenas.length === 0 && usuario.rol === 'SUPERVISOR') {
+    return (
+      <section>
+        <h1>{formato.nombre}</h1>
+        <p className="aviso aviso-error" role="alert">No tienes faenas asignadas. Pide al administrador o al prevencionista que te asigne una.</p>
+        <Link to="/tareas" className="btn btn-sec">Volver</Link>
+      </section>
+    )
+  }
+  const servicio = faenas.length === 1 ? faenas[0] : faenas.find((s) => s.id === Number(params.get('faena')))
+  return (
+    <>
+      {faenas.length > 1 && (
+        <div className="llenado">
+          <div className="filtros">
+            <div className="campo">
+              <label htmlFor="faena-registro">Faena del registro</label>
+              <select id="faena-registro" value={servicio?.id ?? ''} onChange={(e) => setParams(e.target.value ? { faena: e.target.value } : {}, { replace: true })}>
+                <option value="">Elige la faena</option>
+                {faenas.map((s) => <option key={s.id} value={s.id}>{s.nombre} · {s.mandante}</option>)}
+              </select>
+            </div>
+          </div>
+          {!servicio && <p className="sub-claro">Elige la faena antes de llenar el formato: el registro y la nómina son de esa faena.</p>}
+        </div>
+      )}
+      {(faenas.length <= 1 || servicio) && <ConNomina formato={formato} servicio={servicio} />}
+    </>
+  )
 }
