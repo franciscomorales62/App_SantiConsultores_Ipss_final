@@ -202,6 +202,16 @@ Pendiente: los criterios 3 y 4 del RF_05 incluyen buscar y asociar por **trabaja
 | CP-06-20 | — | Falla simulada del almacenamiento | Descargar | 500 controlado y registro en el log | ✅ Conforme | `test_documentos_descarga_rf06.test_15_error_almacenamiento` |
 | CP-06-21 | — | Trabajador; usuario sin sesión | Cargar o descargar | 403 / 401 | ✅ Conforme | `test_documentos_rf06.test_05`, `test_06`; `test_documentos_masivos_rf06.test_05`, `test_06`; `test_documentos_descarga_rf06.test_05`, `test_06` |
 
+### RF_08 — Inspección de área (HR-15, preguntas provisorias de prueba)
+
+| ID | Criterio | Entrada | Acción | Resultado esperado | Obtenido | Prueba automatizada |
+|---|---|---|---|---|---|---|
+| CP-08-01 | Formato publicado | `SC-PRP-INS-01` | Consultar los formatos | Publicado, semanal, valida el prevencionista, 13 condiciones y sin ítems críticos | ✅ Conforme | `tests_inspeccion.test_publicada_con_sus_preguntas` |
+| CP-08-02 | Registro sin hallazgos | Todas las condiciones en SÍ | Enviar el registro | 201, resultado `APTO`, documento en "Inspecciones y check-lists" | ✅ Conforme | `tests_inspeccion.test_todo_en_si_queda_apto` |
+| CP-08-03 | Hallazgo | Una condición en NO | Enviar sin y con observación y foto | Sin evidencia, 400; con evidencia, 201 y resultado `OBS`, sin aviso NO APTO | ✅ Conforme | `tests_inspeccion.test_un_no_exige_observacion_y_foto_y_queda_observado` |
+| CP-08-04 | Base existente | Formato sin configurar (como producción) | Aplicar y revertir la migración 0019 | Se publica una sola vez; si ya estaba configurado, no se toca | ✅ Conforme | `tests_inspeccion.test_migracion_solo_publica_si_sigue_sin_configurar` |
+| CP-08-05 | Tareas del supervisor | Supervisor de la faena | Abrir la inspección desde sus tareas | Muestra el formato con sus 13 condiciones | ✅ Conforme | `pages/inspeccion.test.tsx` |
+
 ### RF_10 — Firma en canvas
 
 > **Agregado el 20-12-2026 (HR-22).** Esta sección está fuera del alcance del Avance 2. Los casos usan un **mecanismo demostrativo de firma electrónica simple, sin proveedor externo**: una firma manuscrita dibujada en un `<canvas>` y guardada como PNG, sin certificado ni firma electrónica avanzada. En las pruebas, la firma es un PNG generado por el propio código de prueba. El mecanismo, su valor jurídico y sus limitaciones se explican en [`docs/FIRMA_CANVAS.md`](../FIRMA_CANVAS.md).

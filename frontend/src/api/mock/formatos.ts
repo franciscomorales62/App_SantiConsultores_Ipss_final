@@ -218,7 +218,43 @@ const OLA_1: Formato[] = [
 
 type Basico = [string, string, Formato['departamento'], number, 2 | 3, Formato['captura'], Formato['frecuencia'], string]
 
-/** Olas 2 y 3: quedan en el inventario sin configurar; se cargan después solo con el constructor. */
+/**
+ * HR-15: inspección de área con preguntas **provisorias, de prueba**, mientras la clienta entrega las definitivas
+ * (iguales a `semilla_pauta.json`). Sin ítems críticos: un NO deja el registro observado y exige observación y foto.
+ */
+const CONDICIONES_INSPECCION = [
+  'Orden y aseo del área de trabajo',
+  'Vías de tránsito y salidas de emergencia despejadas y señalizadas',
+  'Iluminación y ventilación adecuadas',
+  'Extintores accesibles, señalizados y con carga vigente',
+  'Botiquín y lavaojos disponibles',
+  'Tableros eléctricos cerrados, rotulados y con protección diferencial',
+  'Extensiones y cables sin daños ni empalmes',
+  'Trabajos en altura con barandas, línea de vida o arnés',
+  'Sustancias peligrosas rotuladas y con su hoja de datos de seguridad (HDS)',
+  'Señalización de riesgos y de uso obligatorio de EPP',
+  'Personal usando el EPP requerido',
+  'Herramientas y equipos en buen estado',
+  'Residuos segregados en contenedores rotulados',
+]
+const INSPECCION: Partial<Formato> = {
+  firma: 'Supervisor / prevencionista', valida: 'Prevencionista', evidencia: 'Foto si un ítem es No', estado: 'PUBLICADO',
+  versiones: [{
+    version: 1, fecha: '2026-12-20T09:00:00Z', autor: 'Santi Consultores (preguntas de prueba)',
+    campos: [
+      { id: 'area', etiqueta: 'Área o sector inspeccionado', tipo: 'texto', obligatorio: true },
+      { id: 'motivo', etiqueta: 'Tipo de inspección', tipo: 'lista', obligatorio: true,
+        opciones: ['Planificada (semanal)', 'Seguimiento de un hallazgo anterior', 'Solicitada por el mandante'] },
+      { id: 'condiciones', etiqueta: 'Condiciones del área', tipo: 'sna', obligatorio: true, no_exige_evidencia: true,
+        ayuda: 'Si un ítem queda en NO, describe el hallazgo y agrega una foto.', items: CONDICIONES_INSPECCION },
+      { id: 'medidas', etiqueta: 'Medidas correctivas, responsable y plazo', tipo: 'texto_largo', obligatorio: false },
+      { id: 'fotos', etiqueta: 'Fotos generales del área', tipo: 'foto', obligatorio: false },
+      firma('firma_inspector', 'Firma de quien inspecciona'),
+    ],
+  }],
+}
+
+/** Olas 2 y 3: quedan en el inventario sin configurar (salvo la inspección, HR-15); se cargan después con el constructor. */
 const OLAS_2_Y_3: Basico[] = [
   ['SC-PRP-INS-01', 'Inspección de área y condiciones de trabajo', 'PRP', 3, 2, ['F', 'Fo'], 'SEMANAL', 'Supervisor / prevencionista'],
   ['SC-PRP-PTC-01', 'Permiso de trabajo crítico', 'PRP', 5, 2, ['F', 'Fi', 'Fo'], 'POR_TAREA', 'Supervisor / prevencionista'],
@@ -243,7 +279,8 @@ const OLAS_2_Y_3: Basico[] = [
 export function formatosIniciales(): Formato[] {
   const resto: Formato[] = OLAS_2_Y_3.map(([codigo, nombre, departamento, carpeta_id, ola, captura, frecuencia, llena], i) => ({
     id: 7 + i, codigo, nombre, departamento, carpeta_id, ola, captura, frecuencia, hora_limite: null,
-    llena, firma: '', valida: '', evidencia: '', estado: 'SIN_CONFIGURAR', versiones: [],
+    llena, firma: '', valida: '', evidencia: '', estado: 'SIN_CONFIGURAR' as const, versiones: [],
+    ...(codigo === 'SC-PRP-INS-01' ? INSPECCION : {}),
   }))
   // Copia profunda para que cada instancia de la API mock parta del mismo estado.
   return structuredClone([...OLA_1, ...resto])

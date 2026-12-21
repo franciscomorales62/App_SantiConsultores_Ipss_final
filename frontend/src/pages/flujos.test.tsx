@@ -83,7 +83,7 @@ describe('Etapa 3 · el supervisor llena la charla diaria (SC-PRP-CHA-01)', () =
     const user = await ingresar('supervisor@andinos.cl')
     await screen.findByRole('heading', { name: /Hola/ })
     await user.click(screen.getByRole('link', { name: 'Cumplimiento' }))
-    renderApp('/tareas/7')
+    renderApp('/tareas/8')  // SC-PRP-PTC-01, aún sin configurar
     expect(await screen.findByRole('heading', { name: 'Formato no disponible' })).toBeInTheDocument()
   })
 })
@@ -140,7 +140,7 @@ describe('Etapa 2 · el administrador arma un formato sin programar (regla de or
     renderApp('/login', api)
     const user = await ingresar('admin@santi.cl')
     await user.click(await screen.findByRole('link', { name: 'Formatos' }))
-    expect(await screen.findByText(/6 de 24 publicados/)).toBeInTheDocument()
+    expect(await screen.findByText(/7 de 24 publicados/)).toBeInTheDocument()
 
     await user.click(screen.getByRole('tab', { name: 'Ola 2' }))
     expect(screen.queryByText('SC-PRP-CHA-01')).not.toBeInTheDocument()

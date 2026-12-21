@@ -24,7 +24,7 @@ describe('tareas del día', () => {
 
   it('solo muestra formatos publicados', () => {
     const tareas = tareasDelDia(formatos, [], 3, AHORA)
-    expect(tareas).toHaveLength(6)
+    expect(tareas).toHaveLength(7)  // ola 1 y la inspección (HR-15)
     expect(tareasDelDia(formatos.map((f) => ({ ...f, estado: 'PAUSADO' as const })), [], 3, AHORA)).toHaveLength(0)
   })
 

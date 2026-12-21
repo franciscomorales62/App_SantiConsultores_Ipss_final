@@ -390,7 +390,7 @@ describe('RF_11 · Dashboard de cumplimiento y pendientes', () => {
     renderApp()
     await ingresar('supervisor@andinos.cl')
     expect(await screen.findByLabelText(/Avance diario \d+ por ciento/)).toBeInTheDocument()
-    expect(screen.getAllByRole('listitem').length).toBe(6)
+    expect(screen.getAllByRole('listitem').length).toBe(7)
   })
 })
 

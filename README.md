@@ -51,8 +51,8 @@ Se ingresa solo con correo y contraseña.
 ## Pruebas
 
 ```bash
-cd backend && python manage.py test usuarios operacion     # 332 pruebas
-cd frontend && npm test                                    # 238 pruebas · casos CP por requerimiento
+cd backend && python manage.py test usuarios operacion     # 337 pruebas
+cd frontend && npm test                                    # 240 pruebas · casos CP por requerimiento
 ```
 
 Evidencias en `docs/pruebas/evidencias/`: ejecución y cobertura del backend, y la prueba de integración de punta a punta (`integracion_frontend_backend.txt`, 18 de 18 flujos correctos con el frontend conectado a Django).
@@ -64,6 +64,7 @@ Evidencias en `docs/pruebas/evidencias/`: ejecución y cobertura del backend, y 
 - **Ingreso sin RUT:** correo y contraseña; después de autenticarse confirma la empresa en una pantalla aparte (si tiene varias, elige) y puede cambiarla desde el menú.
 - **No conformidades con la EA1 corregidas** (antes documentadas como `expectedFailure`): clave con letras y números, 10 MB por archivo, 50 archivos por carga, prevencionista y revisor consultan documentos. También se corrigió el defecto d02 (los roles no existían en una base nueva).
 - **App `operacion`:** servicios y nómina, carpetas base de la pauta, documentos con vencimiento y observaciones del revisor (RF_07), formatos configurables con versiones (RF_08), registros revalidados en el servidor con firma y fotos (RF_10, RF_12).
+- **Inspección de área (`SC-PRP-INS-01`, HR-15):** publicada con **preguntas provisorias, de prueba** (área, tipo de inspección, 13 condiciones Sí/No/N.A., medidas correctivas, fotos y firma), mientras la clienta entrega las definitivas. Para reemplazarlas no hay que programar: en Formatos se edita y se guarda una versión nueva (los registros hechos conservan la suya). La migración 0019 la publica en bases existentes solo si seguía sin configurar.
 - **Frontend actual** (el que se presentó a la clienta el 23-11) reemplaza al anterior y queda conectado al backend.
 
 ## Estructura

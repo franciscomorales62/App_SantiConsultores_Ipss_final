@@ -449,11 +449,11 @@ class FormatosTests(Base):
         self.como('admin')
         self.assertEqual(self.client.post('/api/formatos/', {**self.ficha, 'codigo': 'MAL'}, format='json').status_code, 400)
         self.assertEqual(self.client.post('/api/formatos/', {**self.ficha, 'codigo': 'SC-PRP-CHA-01'}, format='json').status_code, 400)
-        fid = Formato.objects.get(codigo='SC-PRP-INS-01').pk
+        fid = Formato.objects.get(codigo='SC-PRP-PTC-01').pk
         r = self.client.post(f'/api/formatos/{fid}/versiones/', {'campos': [{'id': 'a', 'etiqueta': '', 'tipo': 'texto'}]}, format='json')
         self.assertEqual(r.status_code, 400)
-        r = self.client.patch(f'/api/formatos/{fid}/', {**self.ficha, 'codigo': 'SC-PRP-INS-01', 'nombre': 'Inspección'}, format='json')
-        self.assertEqual((r.data['nombre'], r.data['estado']), ('Inspección', 'SIN_CONFIGURAR'))
+        r = self.client.patch(f'/api/formatos/{fid}/', {**self.ficha, 'codigo': 'SC-PRP-PTC-01', 'nombre': 'Permiso'}, format='json')
+        self.assertEqual((r.data['nombre'], r.data['estado']), ('Permiso', 'SIN_CONFIGURAR'))
         self.como('Supervisor')
         self.assertEqual(self.client.post('/api/formatos/', self.ficha, format='json').status_code, 403)
         self.assertEqual(len(self.client.get('/api/formatos/').data), 25)

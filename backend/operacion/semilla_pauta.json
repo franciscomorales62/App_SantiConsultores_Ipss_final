@@ -959,11 +959,77 @@
    "frecuencia": "SEMANAL",
    "hora_limite": null,
    "llena": "Supervisor / prevencionista",
-   "firma": "",
-   "valida": "",
-   "evidencia": "",
-   "estado": "SIN_CONFIGURAR",
-   "versiones": []
+   "firma": "Supervisor / prevencionista",
+   "valida": "Prevencionista",
+   "evidencia": "Foto si un ítem es No",
+   "estado": "PUBLICADO",
+   "versiones": [
+    {
+     "version": 1,
+     "fecha": "2026-12-20T09:00:00Z",
+     "autor": "Santi Consultores (preguntas de prueba)",
+     "campos": [
+      {
+       "id": "area",
+       "etiqueta": "Área o sector inspeccionado",
+       "tipo": "texto",
+       "obligatorio": true
+      },
+      {
+       "id": "motivo",
+       "etiqueta": "Tipo de inspección",
+       "tipo": "lista",
+       "obligatorio": true,
+       "opciones": [
+        "Planificada (semanal)",
+        "Seguimiento de un hallazgo anterior",
+        "Solicitada por el mandante"
+       ]
+      },
+      {
+       "id": "condiciones",
+       "etiqueta": "Condiciones del área",
+       "tipo": "sna",
+       "obligatorio": true,
+       "no_exige_evidencia": true,
+       "ayuda": "Si un ítem queda en NO, describe el hallazgo y agrega una foto.",
+       "items": [
+        "Orden y aseo del área de trabajo",
+        "Vías de tránsito y salidas de emergencia despejadas y señalizadas",
+        "Iluminación y ventilación adecuadas",
+        "Extintores accesibles, señalizados y con carga vigente",
+        "Botiquín y lavaojos disponibles",
+        "Tableros eléctricos cerrados, rotulados y con protección diferencial",
+        "Extensiones y cables sin daños ni empalmes",
+        "Trabajos en altura con barandas, línea de vida o arnés",
+        "Sustancias peligrosas rotuladas y con su hoja de datos de seguridad (HDS)",
+        "Señalización de riesgos y de uso obligatorio de EPP",
+        "Personal usando el EPP requerido",
+        "Herramientas y equipos en buen estado",
+        "Residuos segregados en contenedores rotulados"
+       ]
+      },
+      {
+       "id": "medidas",
+       "etiqueta": "Medidas correctivas, responsable y plazo",
+       "tipo": "texto_largo",
+       "obligatorio": false
+      },
+      {
+       "id": "fotos",
+       "etiqueta": "Fotos generales del área",
+       "tipo": "foto",
+       "obligatorio": false
+      },
+      {
+       "id": "firma_inspector",
+       "etiqueta": "Firma de quien inspecciona",
+       "tipo": "firma",
+       "obligatorio": true
+      }
+     ]
+    }
+   ]
   },
   {
    "id": 8,
