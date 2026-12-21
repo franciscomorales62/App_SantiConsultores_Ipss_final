@@ -137,8 +137,13 @@ Los criterios 3 y 4 del RF_02 (el Trabajador solo ve sus documentos y el Supervi
 | CP-03-03 | 2 | Usuario no administrador | Listar, ver, crear o modificar empresas | 403; la empresa no cambia | ✅ Conforme | `test_empresas_rf03.test_restringir_consulta_y_modificacion` |
 | CP-03-04 | 2 | Usuario de la empresa A | Acceder a datos de la empresa B | Rechazado | ✅ Conforme | 27 casos de RNF_02 (sección 5) |
 | CP-03-05 | 2 | Administrador crea una empresa | Consultar sus departamentos | La empresa nace con los 4 departamentos | ✅ Conforme | `test_estructura_documental_rf05.test_nueva_empresa_tiene_cuatro_departamentos` |
+| CP-03-06 | 3 | Empresa con requisitos y sin documentos | `GET /api/cumplimiento/` | 0 % y rojo (ya no 100 % verde) | ✅ Conforme | `tests_cumplimiento.test_requisitos_sin_documentos_dan_cero_rojo` |
+| CP-03-07 | 3 | Empresa sin exigencias | `GET /api/cumplimiento/` | `sin_requisitos: true`, sin porcentaje | ✅ Conforme | `tests_cumplimiento.test_sin_requisitos_no_es_cien_por_ciento` |
+| CP-03-08 | 3 | Requeridos vigentes, por vencer, vencidos, pendientes, rechazados y faltantes | `GET /api/cumplimiento/` | Solo vigentes y por vencer suman | ✅ Conforme | `tests_cumplimiento.test_rechazados_pendientes_y_vencidos_no_suman` |
+| CP-03-09 | 3 | 90 %, 89 %, 70 % y 69 % | Calcular el semáforo | Verde, amarillo, amarillo y rojo | ✅ Conforme | `tests_cumplimiento.test_umbrales_del_semaforo` |
+| CP-03-10 | 3 | Cuenta de la empresa A; SUPER_ADMIN | Pedir el cumplimiento de B | A recibe 404; el SUPER_ADMIN ve todas | ✅ Conforme | `tests_cumplimiento.test_aislamiento_y_roles` |
 
-El criterio 3 del RF_03 (porcentaje de cumplimiento en la vista maestra) depende del RF_07 y del RF_11, planificados para el siguiente avance.
+El criterio 3 del RF_03 (porcentaje de cumplimiento en la vista maestra) se calcula en el servidor desde HR-23: `GET /api/cumplimiento/` alimenta el dashboard y la columna "Cumplimiento" de la lista de empresas (`pages/cumplimiento.test.tsx`).
 
 ### RF_04 — Gestión de usuarios por empresa
 
@@ -293,7 +298,7 @@ Estas pruebas están marcadas con `@expectedFailure`: se ejecutan siempre y docu
 |---|---|---|---|
 | RF_01 Autenticación | 1, 2, 3 y 4 | — | ✅ Completo |
 | RF_02 Roles | 2 | 1 (NC-02); 3 y 4 dependen de RF_13 y de documentos por trabajador | 🟡 Parcial |
-| RF_03 Multiempresa | 1 y 2 | 3 (% de cumplimiento, depende de RF_07 y RF_11) | 🟡 Parcial |
+| RF_03 Multiempresa | 1, 2 y 3 (3 desde HR-23) | — | ✅ Completo |
 | RF_04 Usuarios | 1, 2 y 3 | Defecto NC-03 en instalación nueva | 🟡 Completo con defecto |
 | RF_05 Estructura documental | 1 y 2; 3 por nombre, tipo y fecha | 3 y 4 por trabajador y faena (dependen de RF_13) | 🟡 Parcial |
 | RF_06 Carga | 2 y 3; 1 en formatos | 1 en límites de tamaño y cantidad (NC-04) | 🟡 Completo con diferencia de límites |

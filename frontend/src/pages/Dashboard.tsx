@@ -3,56 +3,61 @@ import { useApi } from '../api/ApiContext'
 import { useUsuario } from '../auth/AuthContext'
 import { EstadoBadge } from '../components/EstadoBadge'
 import { useCarga } from '../hooks/useCarga'
-import { resumirCumplimiento, type ResumenCumplimiento } from '../utils/cumplimiento'
+import type { GrupoCumplimiento } from '../types'
 
 const TEXTO_SEMAFORO = { VERDE: 'Al día', AMARILLO: 'Con alertas', ROJO: 'Crítico' }
 
-function Indicador({ titulo, r, i }: { titulo: string; r: ResumenCumplimiento; i: number }) {
+/** Tarjeta con el porcentaje que calcula el servidor (HR-23). Sin requisitos no hay porcentaje ni semáforo. */
+export function Indicador({ g, i }: { g: GrupoCumplimiento; i: number }) {
+  const color = g.semaforo ? ` semaforo-${g.semaforo.toLowerCase()}` : ''
   return (
-    <div className={`tarjeta indicador semaforo-${r.semaforo.toLowerCase()}`} style={{ '--i': i } as CSSProperties}>
+    <div className={`tarjeta indicador${color}`} style={{ '--i': i } as CSSProperties}>
       <div className="indicador-cab">
-        <h3>{titulo}</h3>
-        <span className="semaforo-txt"><i className="punto" />{TEXTO_SEMAFORO[r.semaforo]}</span>
+        <h3>{g.nombre}</h3>
+        <span className="semaforo-txt"><i className="punto" />{g.semaforo ? TEXTO_SEMAFORO[g.semaforo] : 'Sin requisitos'}</span>
       </div>
-      <div className="porcentaje" aria-label={`Cumplimiento ${r.porcentaje} por ciento`}>{r.porcentaje}%</div>
-      <div className="barra-progreso"><span style={{ width: `${r.porcentaje}%` }} /></div>
+      {g.porcentaje === null ? (
+        <div className="porcentaje" aria-label="Sin documentos exigidos">—</div>
+      ) : (
+        <div className="porcentaje" aria-label={`Cumplimiento ${g.porcentaje} por ciento`}>{g.porcentaje}%</div>
+      )}
+      <div className="barra-progreso"><span style={{ width: `${g.porcentaje ?? 0}%` }} /></div>
       <ul className="conteos">
-        <li><b>{r.vigentes}</b> vigentes</li>
-        <li><b>{r.porVencer}</b> por vencer</li>
-        <li><b>{r.vencidos}</b> vencidos</li>
-        <li><b>{r.pendientes}</b> pendientes</li>
-        <li><b>{r.rechazados}</b> rechazados</li>
+        <li><b>{g.vigentes}</b> vigentes</li>
+        <li><b>{g.por_vencer}</b> por vencer</li>
+        <li><b>{g.vencidos}</b> vencidos</li>
+        <li><b>{g.pendientes}</b> pendientes</li>
+        <li><b>{g.rechazados}</b> rechazados</li>
+        <li><b>{g.cumplidos}</b> de {g.requeridos} exigidos</li>
       </ul>
     </div>
   )
 }
 
-/** RF_11: dashboard de cumplimiento con semáforo y tareas pendientes. */
+/** RF_11: dashboard de cumplimiento con semáforo y tareas pendientes. El porcentaje viene del servidor (HR-23). */
 export function Dashboard() {
   const api = useApi()
   const usuario = useUsuario()
   const cargar = useCallback(
-    () => Promise.all([api.listarEmpresas(usuario), api.listarDocumentos(usuario)]),
+    () => Promise.all([api.obtenerCumplimiento('empresa'), api.listarDocumentos(usuario)]),
     [api, usuario],
   )
   const { datos, error, cargando } = useCarga(cargar)
 
   if (cargando) return <p>Cargando…</p>
   if (error) return <p className="error">{error}</p>
-  const [empresas, documentos] = datos!
+  const [cumplimiento, documentos] = datos!
 
   const pendientes = documentos
     .filter((d) => d.obligatorio && d.estado !== 'VIGENTE')
     .sort((a, b) => (a.fecha_vencimiento ?? '').localeCompare(b.fecha_vencimiento ?? ''))
-  const nombreEmpresa = (id: number) => empresas.find((e) => e.id === id)?.nombre ?? '—'
+  const nombreEmpresa = (id: number) => cumplimiento.grupos.find((g) => g.empresa_id === id)?.nombre ?? '—'
 
   return (
     <section>
       <h1>Cumplimiento documental</h1>
       <div className="grilla">
-        {empresas.filter((e) => e.activo).map((e, i) => (
-          <Indicador key={e.id} i={i} titulo={e.nombre} r={resumirCumplimiento(documentos.filter((d) => d.empresa_id === e.id))} />
-        ))}
+        {cumplimiento.grupos.filter((g) => g.activa !== false).map((g, i) => <Indicador key={g.clave} i={i} g={g} />)}
       </div>
 
       <h2>Pendientes ({pendientes.length})</h2>

@@ -1,13 +1,15 @@
 import type { ApiService } from '../types'
 import { ApiError, datosDeFormato } from '../types'
 import type {
-  Alerta, Campo, CambioEstadoDocumento, Carpeta, Documento, DocumentoRequerido, Empresa, EstadoDocumento, EstadoRequisito, EmpresaInput, EntradaBitacora, EventoCalendario, FirmaRegistro, Formato, Registro, RegistroDetalle, Requisito, Servicio, ServicioInput,
+  Alerta, Campo, CambioEstadoDocumento, Carpeta, Departamento, Documento, GrupoCumplimiento, DocumentoRequerido, Empresa, EstadoDocumento, EstadoRequisito, EmpresaInput, EntradaBitacora, EventoCalendario, FirmaRegistro, Formato, Registro, RegistroDetalle, Requisito, Servicio, ServicioInput,
   FirmantePosible, Notificacion, SolicitudFirma, SupervisorFaena, VerificacionDocumento, VerificacionRegistro, TareaProgramada, TipoDocumento, Trabajador, TrabajadorCambios, Usuario, UsuarioInput, ValorCampo,
 } from '../../types'
 import {
   puedeAccederEmpresa, puedeCargarDocumentos, puedeGestionarCarpetas, puedeGestionarUsuarios, puedeObservar, puedeValidar, rolesAsignables,
 } from '../../auth/permissions'
 import { MAX_ARCHIVOS_LOTE, validarArchivo } from '../../utils/archivos'
+import { semaforo } from '../../utils/cumplimiento'
+import { NOMBRE_DEPTO } from '../../utils/documentos'
 import { formatearRut, limpiarRut, validarRut } from '../../utils/rut'
 import { agregarVersion, PATRON_CODIGO, validarConfiguracion, versionActual } from '../../utils/constructor'
 import { evaluaAptitud, FIRMA_PENDIENTE, filasConFirmaPendiente, PREGUNTA_APTITUD, resultadoRegistro, validarRegistro as validarValores } from '../../utils/validacion'
@@ -1288,6 +1290,89 @@ export function crearMockApi(retardoMs = 250): MockApi {
       }
       const orden = { VENCIDO: 0, FALTA: 1, OBSERVACION: 2, POR_VENCER: 3 }
       return esperar(alertas.sort((a, b) => orden[a.tipo] - orden[b.tipo] || (a.fecha ?? '').localeCompare(b.fecha ?? '')))
+    },
+    // RF_11 (HR-23): como `operacion/cumplimiento.py`.
+    async obtenerCumplimiento(nivel = 'empresa', filtro = {}) {
+      const u = usuarioActual()
+      negarTrabajador(u, 'Tu rol no puede ver el cumplimiento de la empresa')
+      if (!['empresa', 'faena', 'departamento', 'carpeta'].includes(nivel)) throw new ApiError('Nivel no válido: empresa, faena, departamento o carpeta', 400)
+      let visibles = empresas.filter((e) => puedeAccederEmpresa(u, e.id))
+      if (filtro.empresa) {
+        visibles = visibles.filter((e) => e.id === filtro.empresa)
+        if (!visibles.length) throw new ApiError('Empresa no encontrada', 404)
+      }
+      const faena = filtro.servicio ? servicios.find((s) => s.id === filtro.servicio && visibles.some((e) => e.id === s.empresa_id)) : undefined
+      if (filtro.servicio && !faena) throw new ApiError('Faena no encontrada', 404)
+      if (faena) visibles = visibles.filter((e) => e.id === faena.empresa_id)
+      const ids = visibles.map((e) => e.id)
+      type Unidad = { empresa_id: number; faenas: number[]; departamento: Departamento | null; doc: DocMock | undefined; estado: EstadoDocumento | 'FALTA' }
+      const unidades: Unidad[] = []
+      // Requeridos de trabajadores activos (HR-11) y requisitos de la empresa cuyo tipo no es por trabajador.
+      for (const r of requeridosJson(requeridos)) {
+        const t = trabajadores.find((x) => x.id === r.trabajador_id)
+        if (!t?.activo || !ids.includes(t.empresa_id) || (faena && r.servicio_id !== faena.id)) continue
+        const doc = documentos.find((d) => d.id === r.documento_id)
+        unidades.push({ empresa_id: t.empresa_id, faenas: [r.servicio_id], departamento: r.departamento, doc, estado: doc ? r.estado : 'FALTA' })
+      }
+      for (const r of requisitos.filter((x) => x.activo && ids.includes(x.empresa_id))) {
+        const tipo = tiposDocumento.find((x) => x.id === r.tipo_id)
+        if (tipo?.por_trabajador) continue
+        const mandante = normalizar(r.mandante)
+        if (faena && (!mandante || normalizar(faena.mandante) !== mandante)) continue
+        const j = conEstado(r)
+        const docs = documentos.filter((d) => d.empresa_id === r.empresa_id && r.tipo_id !== null && d.tipo_documento_id === r.tipo_id)
+        const doc = docs.find((d) => d.id === j.documento_id) ?? docs.find((d) => estadoDoc(d) === 'PENDIENTE') ?? docs[0]
+        const faenas = faena ? [faena.id] : mandante ? servicios.filter((s) => s.empresa_id === r.empresa_id && normalizar(s.mandante) === mandante).map((s) => s.id) : []
+        unidades.push({ empresa_id: r.empresa_id, faenas, departamento: tipo?.departamento ?? null, doc, estado: j.estado })
+      }
+      const grupos = new Map<string, GrupoCumplimiento>()
+      const grupo = (clave: string, nombre: string, empresa_id: number, extra: Partial<GrupoCumplimiento> = {}) => {
+        if (!grupos.has(clave)) {
+          grupos.set(clave, { clave, nombre, empresa_id, ...extra, requeridos: 0, cumplidos: 0, vigentes: 0, por_vencer: 0, vencidos: 0,
+            pendientes: 0, faltan: 0, rechazados: 0, porcentaje: null, semaforo: null, sin_requisitos: true })
+        }
+        return grupos.get(clave)!
+      }
+      const sumar = (g: GrupoCumplimiento, estado: Unidad['estado']) => {
+        g.requeridos++
+        if (estado === 'VIGENTE') g.vigentes++
+        else if (estado === 'POR_VENCER') g.por_vencer++
+        else if (estado === 'VENCIDO') g.vencidos++
+        else if (estado === 'RECHAZADO') g.rechazados++
+        else { g.pendientes++; if (estado === 'FALTA') g.faltan++ }
+      }
+      const nombreDepto = (d: Departamento | null) => (d ? NOMBRE_DEPTO[d] : 'Sin departamento')
+      if (nivel === 'empresa') visibles.forEach((e) => grupo(`empresa-${e.id}`, e.nombre, e.id, { activa: e.activo }))
+      if (nivel === 'faena') {
+        for (const s of faena ? [faena] : servicios.filter((x) => ids.includes(x.empresa_id))) {
+          grupo(`faena-${s.id}`, s.nombre, s.empresa_id, { servicio_id: s.id, mandante: s.mandante || null, activa: s.activa })
+        }
+      }
+      if (nivel === 'departamento') {
+        for (const e of visibles) for (const d of Object.keys(NOMBRE_DEPTO) as Departamento[]) grupo(`departamento-${e.id}-${d}`, NOMBRE_DEPTO[d], e.id, { departamento: d })
+      }
+      for (const x of unidades) {
+        const e = x.empresa_id
+        if (nivel === 'empresa') sumar(grupos.get(`empresa-${e}`)!, x.estado)
+        else if (nivel === 'faena') x.faenas.forEach((s) => grupos.has(`faena-${s}`) && sumar(grupos.get(`faena-${s}`)!, x.estado))
+        else if (nivel === 'departamento') sumar(grupo(`departamento-${e}-${x.departamento ?? ''}`, nombreDepto(x.departamento), e, { departamento: x.departamento }), x.estado)
+        else if (!x.doc) sumar(grupo(`carpeta-${e}-sin-${x.departamento ?? ''}`, `${nombreDepto(x.departamento)} · Sin documento cargado`, e, { carpeta_id: null, departamento: x.departamento }), x.estado)
+        else {
+          const d = x.doc
+          const c = carpetas.find((k) => k.departamento === d.departamento && k.nombre === d.carpeta && (k.empresa_id === null || k.empresa_id === d.empresa_id))
+          const clave = `carpeta-${e}-${c?.id ?? `${d.departamento}-${d.carpeta}`}`
+          sumar(grupo(clave, `${NOMBRE_DEPTO[d.departamento]} · ${d.carpeta}`, e, { carpeta_id: c?.id ?? null, departamento: d.departamento }), x.estado)
+        }
+      }
+      const lista = [...grupos.values()].map((g) => {
+        g.cumplidos = g.vigentes + g.por_vencer
+        g.sin_requisitos = g.requeridos === 0
+        g.porcentaje = g.requeridos ? Math.round((g.cumplidos / g.requeridos) * 100) : null
+        g.semaforo = g.porcentaje === null ? null : semaforo(g.porcentaje)
+        return g
+      })
+      const nombreEmpresa = (id: number) => empresas.find((e) => e.id === id)?.nombre ?? ''
+      return esperar({ nivel, grupos: lista.sort((a, b) => nombreEmpresa(a.empresa_id).localeCompare(nombreEmpresa(b.empresa_id), 'es') || a.empresa_id - b.empresa_id || a.nombre.localeCompare(b.nombre, 'es')) })
     },
     // RF_12
     async listarBitacora() {

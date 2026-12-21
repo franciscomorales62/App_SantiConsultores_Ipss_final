@@ -11,7 +11,8 @@ from rest_framework.views import APIView
 from usuarios.models import Documento, TipoDocumento
 from usuarios.permisos_empresa import GERENTE, PREVENCIONISTA, REVISOR, SUPER_ADMIN, SUPERVISOR, empresa_usuario
 
-from .estados import DIAS_AVISO, POR_FECHA, actualizar_por_fecha, estado_por_fecha
+from .cumplimiento import NIVELES, calcular, estados_de_requisitos
+from .estados import DIAS_AVISO, actualizar_por_fecha
 from .api import (
     CODIGO_ROL, documentos_visibles, empresa_permitida, empresas_visibles, error, faenas_asignadas, fecha_o_nada, negar_trabajador, nombre_de,
     puede, rol_actual, tipo_del_catalogo,
@@ -155,29 +156,24 @@ class TipoDocumentoDetalleView(APIView):
         return Response(tipo_documento_json(tipo))
 
 
-def documentos_del_requisito(r):
-    """HR-07: documentos de la empresa con el tipo del requisito (por la FK, ya no por texto)."""
-    if r.tipo_id is None:
-        return Documento.objects.none()
-    return Documento.objects.filter(carpeta__departamento__empresa=r.empresa_id, tipo_documento_id=r.tipo_id)
-
-
-def requisito_json(r, hoy):
+def requisito_json(r, hoy, calculado=None):
     """HR-09: cumplen los documentos con estado por fecha; PENDIENTE y RECHAZADO no cuentan.
 
     El requisito toma el documento que vence más tarde y aplica sus propios `dias_aviso`. Si solo hay documentos
-    esperando validación, el requisito queda PENDIENTE; sin ninguno, FALTA.
+    esperando validación, el requisito queda PENDIENTE; sin ninguno, FALTA. `calculado` viene de
+    `cumplimiento.estados_de_requisitos`, que resuelve una lista entera con una sola consulta (H-25).
     """
-    docs = documentos_del_requisito(r)
-    vigente = max(docs.filter(estado__in=POR_FECHA), key=lambda d: d.fecha_vencimiento or date.max, default=None)
-    if vigente is not None:
-        estado = estado_por_fecha(vigente.fecha_vencimiento, hoy, r.dias_aviso)
-    else:
-        estado = 'PENDIENTE' if docs.filter(estado=Documento.Estado.PENDIENTE).exists() else 'FALTA'
+    estado, vigente, _ = calculado or estados_de_requisitos([r], hoy)[r.id]
     return {'id': r.id, 'empresa_id': r.empresa_id, 'mandante': r.mandante, 'nombre': r.nombre,
             'tipo_documento': r.tipo.nombre if r.tipo else r.tipo_documento, 'tipo_id': r.tipo_id, 'dias_aviso': r.dias_aviso, 'activo': r.activo, 'estado': estado,
-            'documento_id': vigente.id if vigente else None,
-            'fecha_vencimiento': vigente.fecha_vencimiento.isoformat() if vigente and vigente.fecha_vencimiento else None}
+            'documento_id': vigente['id'] if vigente else None,
+            'fecha_vencimiento': vigente['fecha_vencimiento'].isoformat() if vigente and vigente['fecha_vencimiento'] else None}
+
+
+def requisitos_json(requisitos, hoy):
+    requisitos = list(requisitos)
+    estados = estados_de_requisitos(requisitos, hoy)
+    return [requisito_json(r, hoy, estados[r.id]) for r in requisitos]
 
 
 class RequisitosView(APIView):
@@ -189,7 +185,7 @@ class RequisitosView(APIView):
         qs = Requisito.objects.filter(empresa__in=empresas_visibles(request.user), activo=True).select_related('tipo')
         if request.query_params.get('empresa'):
             qs = qs.filter(empresa_id=request.query_params['empresa'])
-        return Response([requisito_json(r, hoy) for r in qs])
+        return Response(requisitos_json(qs, hoy))
 
     def post(self, request):
         if not puede(request.user, SUPER_ADMIN, GERENTE):
@@ -258,11 +254,10 @@ class AlertasView(APIView):
             # RF_02 CA4: el supervisor ve los requisitos de los mandantes de sus faenas.
             requisitos = requisitos.filter(
                 mandante__in=Servicio.objects.filter(pk__in=asignadas).values_list('mandante', flat=True))
-        for r in requisitos:
-            j = requisito_json(r, hoy)
+        for j in requisitos_json(requisitos.select_related('tipo'), hoy):
             if j['estado'] == 'FALTA':
-                alertas.append({'tipo': 'FALTA', 'empresa_id': r.empresa_id, 'documento_id': None,
-                                'titulo': r.nombre, 'fecha': None, 'detalle': f'Exigido por {r.mandante}; sin documento'})
+                alertas.append({'tipo': 'FALTA', 'empresa_id': j['empresa_id'], 'documento_id': None,
+                                'titulo': j['nombre'], 'fecha': None, 'detalle': f'Exigido por {j["mandante"]}; sin documento'})
         for o in Observacion.objects.filter(documento__in=documentos, actualizar_hasta__lt=hoy).select_related(
                 'documento__carpeta__departamento'):
             alertas.append({'tipo': 'OBSERVACION', 'empresa_id': o.documento.carpeta.departamento.empresa_id,
@@ -271,6 +266,37 @@ class AlertasView(APIView):
         orden = {'VENCIDO': 0, 'FALTA': 1, 'OBSERVACION': 2, 'POR_VENCER': 3}
         alertas.sort(key=lambda a: (orden[a['tipo']], a['fecha'] or ''))
         return Response(alertas)
+
+
+class CumplimientoView(APIView):
+    """RF_11 CA1 y CA2, RF_03 CA3 (HR-23): porcentaje de cumplimiento por empresa, faena, departamento o carpeta.
+
+    SUPER_ADMIN ve todas las empresas (vista maestra); los demás roles, toda su empresa (el supervisor también: "ve el
+    cumplimiento de su empresa"). El trabajador no tiene dashboard.
+    """
+    permission_classes = (IsAuthenticated,)
+
+    def get(self, request):
+        negar_trabajador(request.user, 'Tu rol no puede ver el cumplimiento de la empresa')
+        nivel = request.query_params.get('nivel') or 'empresa'
+        if nivel not in NIVELES:
+            error('Nivel no válido: empresa, faena, departamento o carpeta')
+        empresas = empresas_visibles(request.user)
+        empresa = request.query_params.get('empresa')
+        if empresa:
+            empresas = empresas.filter(pk=empresa) if str(empresa).isdigit() else empresas.none()
+            if not empresas.exists():
+                raise NotFound('Empresa no encontrada')
+        servicio = request.query_params.get('servicio')
+        if servicio:
+            servicio = Servicio.objects.filter(pk=servicio, empresa__in=empresas).first() \
+                if str(servicio).isdigit() else None
+            if servicio is None:
+                raise NotFound('Faena no encontrada')
+            empresas = empresas.filter(pk=servicio.empresa_id)
+        else:
+            servicio = None
+        return Response({'nivel': nivel, 'grupos': calcular(nivel, empresas, servicio)})
 
 
 # ---------------------------------------------------------------------------

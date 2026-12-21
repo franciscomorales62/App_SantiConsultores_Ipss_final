@@ -1,6 +1,6 @@
 # Contrato de API entre frontend y backend · SantiApp
 
-Versión del contrato: **2.21** (20-12-2026) · **implementado y verificado** en el backend de este repositorio
+Versión del contrato: **2.22** (20-12-2026) · **implementado y verificado** en el backend de este repositorio
 
 Este documento es el acuerdo entre el frontend (React + TypeScript) y el backend (Django REST Framework).
 Si alguna de las dos partes necesita cambiar algo de lo que aquí se describe, se actualiza este archivo **antes** de programar, se sube la versión del contrato y se avisa al equipo.
@@ -456,6 +456,20 @@ Errores: `400` si el formato no está publicado, si la versión no existe o si f
 
 **Alcance del SUPERVISOR en el calendario y las alertas (RF_02 CA4):** `GET /api/tareas-programadas/` y `GET /api/calendario/` solo incluyen las tareas de sus faenas asignadas. Un día queda `CUMPLIDA` cuando hay un registro de ese formato **en esa faena** ese día. En `GET /api/alertas/`, los requisitos sin documento (`FALTA`) son solo los de los mandantes de sus faenas, y las alertas de documentos, las de sus faenas y las de la empresa sin faena (HR-08). Las alertas de documentos son los `VENCIDO` y `POR_VENCER` según el estado guardado (15 días, HR-09); lo que espera validación no genera alerta de vencimiento. El ADMIN_CLIENTE y el PREVENCIONISTA siguen viendo toda su empresa.
 
+**`GET /api/cumplimiento/?nivel=empresa|faena|departamento|carpeta&empresa=&servicio=`** (HR-23, RF_11 CA1 y CA2, RF_03 CA3) → `{nivel, grupos: GrupoCumplimiento[]}`. Es la única fuente del porcentaje: el dashboard y la lista de empresas ya no lo calculan en el navegador.
+- **Qué se exige:** cada documento requerido a un trabajador **activo** con faena (HR-11), de un tipo activo marcado "por trabajador", y cada requisito activo de la empresa cuyo tipo **no** es por trabajador (F30, póliza, RIOHS). Los requisitos de tipos por trabajador no se cuentan aparte (ya están en los requeridos).
+- **Fórmula:** `porcentaje = round(cumplidos ÷ requeridos × 100)`. Cumplen `VIGENTE` y `POR_VENCER`. No cumplen `VENCIDO`, `PENDIENTE` (espera validación o firma), `RECHAZADO` ni la falta de documento. Un requisito de empresa cuyo único documento fue rechazado cuenta como faltante, igual que en `/api/requisitos/`.
+- **Sin exigencias:** `sin_requisitos: true`, `porcentaje: null` y `semaforo: null` (antes se mostraba 100 %).
+- **Semáforo:** `VERDE` ≥ 90, `AMARILLO` de 70 a 89, `ROJO` < 70.
+- `GrupoCumplimiento`: `{clave, nombre, empresa_id, requeridos, cumplidos, vigentes, por_vencer, vencidos, pendientes, faltan, rechazados, porcentaje, semaforo, sin_requisitos}`. `pendientes` incluye `faltan`. Según el nivel trae además:
+  - `empresa`: `activa`; un grupo por empresa visible, aunque no tenga exigencias.
+  - `faena`: `servicio_id`, `mandante`, `activa`; los requeridos de sus trabajadores más los requisitos de la empresa cuyo mandante es el de la faena (un requisito cuenta en cada faena de ese mandante; los de un mandante sin faena, solo en el nivel empresa).
+  - `departamento`: `departamento` (código de la pauta o `null`), el del tipo de documento; siempre los cuatro departamentos de cada empresa.
+  - `carpeta`: `carpeta_id` y `departamento`; la carpeta del documento que cumple (o del que dio el estado). Lo que aún no tiene documento va en el grupo `"<Departamento> · Sin documento cargado"` con `carpeta_id: null`.
+- **Filtros:** `empresa` (otra empresa o una inexistente: `404` `"Empresa no encontrada"`) y `servicio` (una faena ajena: `404` `"Faena no encontrada"`). Un `nivel` distinto: `400`.
+- **Alcance:** SUPER_ADMIN, todas las empresas. ADMIN_CLIENTE, SUPERVISOR, PREVENCIONISTA y REVISOR, toda su empresa (el supervisor también, según el archivo de roles). TRABAJADOR: `403` (`"Tu rol no puede ver el cumplimiento de la empresa"`).
+- Antes de contar se aplica el paso del tiempo (HR-09). La cantidad de consultas no depende de la cantidad de requisitos; `GET /api/requisitos/` y `GET /api/alertas/` resuelven el estado de todos los requisitos con una sola consulta de documentos (H-25).
+
 **Tareas de faena (RF_13 CA2, HR-27):**
 - `POST /api/tareas-programadas/` lo usan el SUPER_ADMIN, el ADMIN_CLIENTE, el PREVENCIONISTA **y el SUPERVISOR**. El supervisor solo en sus faenas asignadas: otra faena de su empresa da `403` (`"Solo puedes programar tareas en tus faenas"`). TRABAJADOR y REVISOR, `403`.
 - Campos nuevos, todos opcionales:
@@ -486,6 +500,7 @@ Errores: `400` si el formato no está publicado, si la versión no existe o si f
 | 1.1 | 29-11-2026 | Reunión con la clienta: subida de documentos escaneados, observaciones con fecha "actualizar hasta", campo `escaneo` y `codigo_ref` en formatos. |
 | 1.2 | 29-11-2026 | RF_01 login con RUT de empresa y bloqueo 5/15 min; RF_04 crear/editar/desactivar usuarios; RF_05 carpetas por empresa (crear, renombrar, eliminar vacía) y filtros; RF_06 carga masiva con validación por archivo. |
 | 2.1 | 29-11-2026 | Ingreso solo con correo y contraseña; si la persona está en varias empresas, `409` con la lista para elegir. `POST /api/auth/cambiar-empresa/` y `empresas_disponibles` en `/auth/yo/`. El RUT de empresa ya no se escribe al iniciar sesión. |
+| 2.22 | 20-12-2026 | HR-23 (H-14, H-25): `GET /api/cumplimiento/` con el porcentaje por empresa, faena, departamento o carpeta, calculado en el servidor; `sin_requisitos` en vez de 100 %. Requisitos y alertas sin una consulta por requisito. |
 | 2.21 | 20-12-2026 | HR-21 (H-10): `GET /api/registros/{id}/` con valores, campos de su versión, firmas con su constancia, firmas pendientes y validación. La lista de registros va de los más recientes a los más antiguos. |
 | 2.20 | 20-12-2026 | RF_10 CA5 y CA6, RNF_03 (HR-20): `GET /api/documentos/{id}/verificar/` con el archivo, los datos del registro, las constancias y las firmas a distancia. |
 | 2.19 | 20-12-2026 | RF_10 CA2 (HR-19): firma posterior de una fila desde la sesión del trabajador (`PENDIENTE_SESION`), `con_cuenta` en la nómina, `firmas_pendientes` en el registro, aprobación bloqueada con firmas pendientes y huella que cubre las firmas posteriores. |

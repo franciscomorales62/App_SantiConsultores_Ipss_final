@@ -576,6 +576,46 @@ export interface Alerta {
   detalle: string
 }
 
+/** RF_11 (HR-23): niveles del cumplimiento que calcula el servidor. */
+export type NivelCumplimiento = 'empresa' | 'faena' | 'departamento' | 'carpeta'
+export type Semaforo = 'VERDE' | 'AMARILLO' | 'ROJO'
+
+/**
+ * Un grupo del cumplimiento: `cumplidos ÷ requeridos × 100`. Cumplen los vigentes y los por vencer; vencidos,
+ * pendientes (esperan validación o firma, o faltan) y rechazados no. Sin requeridos: `sin_requisitos` y sin porcentaje.
+ */
+export interface GrupoCumplimiento {
+  clave: string
+  nombre: string
+  empresa_id: number
+  requeridos: number
+  cumplidos: number
+  vigentes: number
+  por_vencer: number
+  vencidos: number
+  /** Incluye los que faltan (`faltan`). */
+  pendientes: number
+  faltan: number
+  rechazados: number
+  porcentaje: number | null
+  semaforo: Semaforo | null
+  sin_requisitos: boolean
+  /** Nivel empresa y faena. */
+  activa?: boolean
+  /** Nivel faena. */
+  servicio_id?: number
+  mandante?: string | null
+  /** Nivel departamento y carpeta (null: tipo sin departamento). */
+  departamento?: Departamento | null
+  /** Nivel carpeta (null: aún sin documento cargado). */
+  carpeta_id?: number | null
+}
+
+export interface Cumplimiento {
+  nivel: NivelCumplimiento
+  grupos: GrupoCumplimiento[]
+}
+
 // RF_12: bitácora de auditoría
 export interface EntradaBitacora {
   id: number

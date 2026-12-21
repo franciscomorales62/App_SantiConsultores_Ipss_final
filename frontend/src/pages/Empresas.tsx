@@ -2,7 +2,7 @@ import { useCallback, useState, type FormEvent, type ReactNode } from 'react'
 import { useApi } from '../api/ApiContext'
 import { useUsuario } from '../auth/AuthContext'
 import { useCarga } from '../hooks/useCarga'
-import type { Empresa, EmpresaInput } from '../types'
+import type { Empresa, EmpresaInput, GrupoCumplimiento, Semaforo } from '../types'
 import { validarFormularioEmpresa } from '../utils/empresa'
 
 /** Campo con etiqueta y mensaje de error asociado por aria-describedby. */
@@ -66,12 +66,27 @@ function FormEmpresa({ inicial, onGuardar, onCancelar }: {
   )
 }
 
+const CLASE_SEMAFORO: Record<Semaforo, string> = { VERDE: 'badge-vigente', AMARILLO: 'badge-por_vencer', ROJO: 'badge-vencido' }
+
+/** RF_03 CA3 (HR-23): porcentaje que calcula el servidor; sin requisitos no hay porcentaje. */
+function CeldaCumplimiento({ g }: { g: GrupoCumplimiento | undefined }) {
+  if (!g) return <td>—</td>
+  if (g.porcentaje === null || !g.semaforo) return <td><span className="badge badge-faltante">Sin requisitos</span></td>
+  return <td><span className={`badge ${CLASE_SEMAFORO[g.semaforo]}`}>{g.porcentaje}%</span></td>
+}
+
 /** RF_03 (registro de empresas) y RF_04 (vista maestra del administrador). */
 export function Empresas() {
   const api = useApi()
   const usuario = useUsuario()
-  const cargar = useCallback(() => api.listarEmpresas(usuario), [api, usuario])
-  const { datos, error, cargando, recargar } = useCarga(cargar)
+  // Si el cumplimiento no se puede calcular, la lista de empresas se muestra igual.
+  const cargar = useCallback(
+    () => Promise.all([api.listarEmpresas(usuario), api.obtenerCumplimiento('empresa').catch(() => null)]),
+    [api, usuario],
+  )
+  const { datos: cargados, error, cargando, recargar } = useCarga(cargar)
+  const [datos, cumplimiento] = cargados ?? [null, null]
+  const grupoDe = (id: number) => cumplimiento?.grupos.find((g) => g.empresa_id === id)
   const [editando, setEditando] = useState<Empresa | 'nueva' | null>(null)
   const [filtro, setFiltro] = useState('')
 
@@ -108,7 +123,7 @@ export function Empresas() {
       {datos && (
         <div className="tabla-scroll">
           <table>
-            <thead><tr><th>Nombre</th><th>RUT</th><th>Correo</th><th>Teléfono</th><th>Estado</th><th /></tr></thead>
+            <thead><tr><th>Nombre</th><th>RUT</th><th>Correo</th><th>Teléfono</th><th>Estado</th><th>Cumplimiento</th><th /></tr></thead>
             <tbody>
               {lista.map((e) => (
                 <tr key={e.id}>
@@ -117,6 +132,7 @@ export function Empresas() {
                   <td>{e.correo}</td>
                   <td>{e.telefono}</td>
                   <td><span className={`badge ${e.activo ? 'badge-vigente' : 'badge-faltante'}`}>{e.activo ? 'Activa' : 'Inactiva'}</span></td>
+                  <CeldaCumplimiento g={grupoDe(e.id)} />
                   <td><button className="btn btn-sec btn-chico" onClick={() => setEditando(e)}>Editar</button></td>
                 </tr>
               ))}

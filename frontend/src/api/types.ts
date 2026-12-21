@@ -3,7 +3,7 @@ import type {
   Campo, Carpeta, Documento, DocumentoInput, Empresa, EmpresaInput, EstadoFormato, EstadoRegistro, Formato, Registro,
   ObservacionInput, OpcionEmpresa, RegistroDetalle, RegistroInput, Servicio, ServicioCambios, ServicioInput, Sesion, SupervisorFaena, Trabajador, TrabajadorCambios,
   TrabajadorInput, Usuario, ValidacionDocumento,
-  Alerta, EntradaBitacora, EventoCalendario, FirmantePosible, Notificacion, Requisito, SolicitudFirma, VerificacionDocumento, VerificacionRegistro, RequisitoInput, TareaProgramada, TareaProgramadaInput, TipoDocumento, TipoDocumentoInput,
+  Alerta, Cumplimiento, EntradaBitacora, EventoCalendario, NivelCumplimiento, FirmantePosible, Notificacion, Requisito, SolicitudFirma, VerificacionDocumento, VerificacionRegistro, RequisitoInput, TareaProgramada, TareaProgramadaInput, TipoDocumento, TipoDocumentoInput,
 } from '../types'
 
 /** Datos editables de un formato (la configuración de campos va aparte, como versión). */
@@ -112,6 +112,8 @@ export interface ApiService {
   crearRequisito(datos: RequisitoInput): Promise<Requisito>
   desactivarRequisito(id: number): Promise<void>
   listarAlertas(): Promise<Alerta[]>
+  /** RF_11 (HR-23): porcentaje de cumplimiento por nivel, calculado en el servidor. */
+  obtenerCumplimiento(nivel?: NivelCumplimiento, filtro?: { empresa?: number; servicio?: number }): Promise<Cumplimiento>
   /** HR-14: avisos de la propia cuenta y marcarlos como leídos. */
   listarNotificaciones(): Promise<Notificacion[]>
   marcarNotificacionLeida(id: number): Promise<Notificacion>

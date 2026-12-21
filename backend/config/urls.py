@@ -155,6 +155,7 @@ urlpatterns += [
     ruta_empresa('api/requisitos/', ea3.RequisitosView.as_view(), name='requisitos'),
     ruta_empresa('api/requisitos/<int:pk>/', ea3.RequisitoDetalleView.as_view(), name='requisito'),
     ruta_empresa('api/alertas/', ea3.AlertasView.as_view(), name='alertas'),
+    ruta_empresa('api/cumplimiento/', ea3.CumplimientoView.as_view(), name='cumplimiento'),
     ruta_empresa('api/tipos-documento/', ea3.TiposDocumentoView.as_view(), name='tipos-documento'),
     ruta_empresa('api/tipos-documento/<int:pk>/', ea3.TipoDocumentoDetalleView.as_view(), name='tipo-documento'),
     ruta_empresa('api/bitacora/', ea3.BitacoraView.as_view(), name='bitacora'),

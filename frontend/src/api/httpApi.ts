@@ -3,7 +3,7 @@ import { ApiError } from './types'
 import type {
   CambioEstadoDocumento, Carpeta, Documento, DocumentoRequerido, DocumentoInput, Empresa, EmpresaInput, Formato, Registro, RegistroDetalle, ResumenCarga, Rol, Servicio, Sesion, SupervisorFaena,
   Trabajador, Usuario, UsuarioInput,
-  Alerta, EntradaBitacora, EventoCalendario, FirmantePosible, Notificacion, Requisito, SolicitudFirma, VerificacionDocumento, VerificacionRegistro, TareaProgramada, TipoDocumento,
+  Alerta, Cumplimiento, EntradaBitacora, EventoCalendario, FirmantePosible, Notificacion, Requisito, SolicitudFirma, VerificacionDocumento, VerificacionRegistro, TareaProgramada, TipoDocumento,
 } from '../types'
 import { formatearRut } from '../utils/rut'
 
@@ -296,6 +296,12 @@ export function crearHttpApi(baseUrl: string, almacen: AlmacenTokens | (() => st
     crearRequisito: (datos) => post<Requisito>('/requisitos/', datos),
     desactivarRequisito: (id) => pedir<void>(`/requisitos/${id}/`, { method: 'DELETE' }),
     listarAlertas: () => pedir<Alerta[]>('/alertas/'),
+    obtenerCumplimiento: (nivel = 'empresa', filtro = {}) => {
+      const params = new URLSearchParams({ nivel })
+      if (filtro.empresa) params.set('empresa', String(filtro.empresa))
+      if (filtro.servicio) params.set('servicio', String(filtro.servicio))
+      return pedir<Cumplimiento>(`/cumplimiento/?${params}`)
+    },
     listarNotificaciones: () => pedir<Notificacion[]>('/notificaciones/'),
     marcarNotificacionLeida: (id) => post<Notificacion>(`/notificaciones/${id}/leida/`, {}),
     firmantesPosibles: (id) => pedir<FirmantePosible[]>(`/documentos/${id}/firmantes-posibles/`),
