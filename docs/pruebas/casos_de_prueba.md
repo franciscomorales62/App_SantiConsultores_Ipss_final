@@ -197,6 +197,29 @@ Pendiente: los criterios 3 y 4 del RF_05 incluyen buscar y asociar por **trabaja
 | CP-06-20 | — | Falla simulada del almacenamiento | Descargar | 500 controlado y registro en el log | ✅ Conforme | `test_documentos_descarga_rf06.test_15_error_almacenamiento` |
 | CP-06-21 | — | Trabajador; usuario sin sesión | Cargar o descargar | 403 / 401 | ✅ Conforme | `test_documentos_rf06.test_05`, `test_06`; `test_documentos_masivos_rf06.test_05`, `test_06`; `test_documentos_descarga_rf06.test_05`, `test_06` |
 
+### RF_10 — Firma en canvas
+
+> **Agregado el 20-12-2026 (HR-22).** Esta sección está fuera del alcance del Avance 2. Los casos usan un **mecanismo demostrativo de firma electrónica simple, sin proveedor externo**: una firma manuscrita dibujada en un `<canvas>` y guardada como PNG, sin certificado ni firma electrónica avanzada. En las pruebas, la firma es un PNG generado por el propio código de prueba. El mecanismo, su valor jurídico y sus limitaciones se explican en [`docs/FIRMA_CANVAS.md`](../FIRMA_CANVAS.md).
+>
+> Las pruebas del backend están en `backend/operacion/`. Resultado de la ejecución del 20-12-2026: suite completa del backend, 324 pruebas OK; frontend, 237 pruebas OK.
+
+| ID | Criterio RF_10 | Entrada | Acción | Resultado esperado | Obtenido | Prueba automatizada |
+|---|---|---|---|---|---|---|
+| CP-10-01 | Captura | PNG con trazo; lienzo transparente o blanco; JPEG; texto; PNG dañado | Validar la firma | Se acepta solo el PNG con trazo; los demás se rechazan con su motivo ("en blanco", "PNG", "dañada") | ✅ Conforme | `tests.ReglasTests.test_firma_dibujada_valida_y_rechazos`, `tests.RegistrosTests.test_firma_en_blanco_no_se_acepta` |
+| CP-10-02 | Captura | Canvas sin trazo; canvas angosto (celular) | Dibujar y aceptar | "Aceptar firma" deshabilitado sin trazo; el trazo cae bajo el dedo | ✅ Conforme | `frontend/src/components/campos/FirmaPad.test.tsx` |
+| CP-10-03 | 3 | Fila con firma y sin trabajador; trabajador de otra faena | Enviar registro | 400; no se guarda | ✅ Conforme | `tests_firmante.test_una_fila_con_firma_y_sin_trabajador_se_rechaza`, `test_un_trabajador_de_otra_faena_se_rechaza` |
+| CP-10-04 | 3 | Trabajador elegido de la nómina | Enviar registro | La firma queda "Elegido de la nómina" con quién verificó la identidad, y el PDF lo muestra | ✅ Conforme | `tests_firmante.test_la_firma_guarda_la_identificacion_y_quien_la_verifico` |
+| CP-10-05 | 4 | Charla con tres asistentes firmados | Enviar registro | Una `Firma` por firma con firmante, fecha y hora, modalidad, dispositivo, IP y SHA-256 de la imagen; el PDF dice quién, cuándo y cómo | ✅ Conforme | `tests_firmas.test_una_charla_con_tres_asistentes_crea_sus_firmas_con_metadatos`, `test_el_pdf_muestra_quien_firmo_cuando_y_la_modalidad` |
+| CP-10-06 | 4 | Constancia de firma guardada | Modificar o eliminar (ORM y SQL) | Error; la constancia no cambia | ✅ Conforme | `tests_firmas.test_las_firmas_no_se_modifican_ni_se_eliminan` |
+| CP-10-07 | 1, 2 | Documento con dos firmantes en orden | Solicitar, firmar en orden y fuera de turno | Cada uno firma en su turno (fuera de turno, 409); el documento queda pendiente hasta completar; se genera la constancia con el SHA-256 del original | ✅ Conforme | `tests_solicitudes_firma.test_flujo_en_orden_hasta_la_constancia`, `frontend/src/pages/porFirmar.test.tsx` |
+| CP-10-08 | 1, 2 | Firmantes de otra empresa o inactivos; firma vacía; rechazo; anulación | Solicitar y responder | 400 / 409 según el caso; el rechazo y la anulación cierran la solicitud con motivo | ✅ Conforme | `tests_solicitudes_firma.test_firmantes_de_otra_empresa_o_inactivos_se_rechazan`, `test_firma_vacia_rechazo_y_anulacion` |
+| CP-10-09 | 2 | Fila de un trabajador con cuenta marcada "firmará desde su sesión" | Enviar, intentar aprobar, firmar desde su sesión y aprobar | Aprobar da 409 mientras falte la firma; después de firmar se aprueba; la huella cubre la firma posterior | ✅ Conforme | `tests_firma_posterior.test_flujo_completo_firma_desde_su_sesion`, `frontend/src/components/firmaPosterior.test.tsx` |
+| CP-10-10 | 2 | Trabajador sin cuenta; firma pendiente fuera de una fila; registro rechazado | Enviar o rechazar | 400 sin cuenta; al rechazar, la solicitud se anula | ✅ Conforme | `tests_firma_posterior.test_sin_cuenta_o_fuera_de_una_fila_se_rechaza`, `test_rechazar_el_registro_anula_la_firma_pendiente` |
+| CP-10-11 | 5 | Registro con firmas presenciales y una pendiente | Abrir el detalle antes de validar | Se ven los valores, cada firma con su constancia y las pendientes; Aprobar deshabilitado mientras falten | ✅ Conforme | `tests_registro_detalle.test_el_validador_ve_valores_firmas_y_pendientes`, `frontend/src/pages/registroDetalle.test.tsx` |
+| CP-10-12 | 6 | Archivo cambiado o borrado en disco; valores del registro alterados; constancia alterada; imagen de una firma distinta | Verificar integridad | `ALTERADO` en cada caso; sin cambios, `INTEGRO` | ✅ Conforme | `tests_integridad`, `tests_firma_posterior.test_la_alteracion_se_sigue_detectando` |
+| CP-10-13 | — | Otra empresa; trabajador; usuario sin sesión | Detalle, verificación y solicitudes | 404 / 403 / 401 | ✅ Conforme | `tests_integridad.test_aislamiento`, `tests_registro_detalle.test_aislamiento`, `tests_solicitudes_firma.test_roles_y_aislamiento` |
+| CP-10-14 | 7 | — | Revisar la documentación | Mecanismo, valor jurídico, evidencia y limitaciones descritos | ✅ Conforme | Revisión de `docs/FIRMA_CANVAS.md` |
+
 ---
 
 ## 5. RNF_02 — Aislamiento de datos entre empresas

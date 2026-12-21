@@ -12,6 +12,8 @@ Proyecto del Taller de Integración (IPSS) · Grupo 5 · Joseph, Francisco y Gon
 
 Contrato entre frontend y backend: [`docs/CONTRATO_API.md`](docs/CONTRATO_API.md) (v2.0, implementado y verificado).
 
+Firma en canvas (mecanismo, valor jurídico, evidencia y limitaciones): [`docs/FIRMA_CANVAS.md`](docs/FIRMA_CANVAS.md).
+
 ## Cómo levantar el proyecto
 
 Requisitos: Docker Desktop. Copiar `.env.example` a `.env` y completar las claves.
@@ -69,5 +71,5 @@ Evidencias en `docs/pruebas/evidencias/`: ejecución y cobertura del backend, y 
 ```
 backend/   config/ (ajustes y rutas) · usuarios/ (cuentas, empresas, estructura documental) · operacion/ (terreno)
 frontend/  src/pages · src/components · src/api (mock y adaptador HTTP) · src/utils (reglas puras)
-docs/      CONTRATO_API.md · pruebas/
+docs/      CONTRATO_API.md · FIRMA_CANVAS.md · pruebas/
 ```
