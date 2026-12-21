@@ -301,6 +301,7 @@ class Notificacion(models.Model):
     class Tipo(models.TextChoices):
         NO_APTO = 'NO_APTO', 'AST NO APTO'
         FIRMA = 'FIRMA', 'Solicitud de firma'
+        CAPACITACION = 'CAPACITACION', 'Capacitación'
 
     usuario = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='notificaciones')
     empresa = models.ForeignKey(Empresa, on_delete=models.CASCADE, null=True, blank=True, related_name='notificaciones')
@@ -464,3 +465,47 @@ class Capacitacion(models.Model):
 
     class Meta:
         ordering = ('-creada', '-id')
+
+
+class RealizacionCapacitacion(models.Model):
+    """RF_09 CA2 (HR-38): capacitación realizada en una faena. Guarda una copia del contenido y de la prueba, porque la
+    capacitación se puede editar después y el resultado debe poder explicarse con lo que se preguntó ese día."""
+    capacitacion = models.ForeignKey(Capacitacion, on_delete=models.PROTECT, related_name='realizaciones')
+    servicio = models.ForeignKey(Servicio, on_delete=models.PROTECT, related_name='capacitaciones')
+    fecha = models.DateField()
+    hora = models.CharField(max_length=5)
+    lugar = models.CharField(max_length=180)
+    registrada_por = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT,
+                                       related_name='capacitaciones_registradas')
+    creada = models.DateTimeField(auto_now_add=True)
+    titulo = models.CharField(max_length=180)
+    tipo = models.CharField(max_length=12, choices=Capacitacion.Tipo.choices)
+    contenido = models.TextField()
+    material = models.ForeignKey(Documento, on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
+    preguntas = models.JSONField()
+    puntaje_minimo = models.PositiveSmallIntegerField()
+
+    class Meta:
+        ordering = ('-fecha', '-hora', '-id')
+
+
+class AsistenteCapacitacion(models.Model):
+    """RF_09 CA3 (HR-38): asistente y resultado de su prueba, que responde una vez desde su propia cuenta (D-15).
+
+    Un asistente sin cuenta queda PENDIENTE hasta que se le cree una (decisión del 21-12-2026).
+    """
+    class Resultado(models.TextChoices):
+        PENDIENTE = 'PENDIENTE', 'Prueba pendiente'
+        APROBADO = 'APROBADO', 'Aprobado'
+        REPROBADO = 'REPROBADO', 'Reprobado'
+
+    realizacion = models.ForeignKey(RealizacionCapacitacion, on_delete=models.PROTECT, related_name='asistentes')
+    trabajador = models.ForeignKey(TrabajadorNomina, on_delete=models.PROTECT, related_name='capacitaciones')
+    respuestas = models.JSONField(null=True, blank=True)
+    puntaje = models.PositiveSmallIntegerField(null=True, blank=True)
+    resultado = models.CharField(max_length=10, choices=Resultado.choices, default=Resultado.PENDIENTE, db_index=True)
+    respondida = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ('trabajador__nombre', 'id')
+        constraints = [models.UniqueConstraint(fields=('realizacion', 'trabajador'), name='asistente_capacitacion_unico')]

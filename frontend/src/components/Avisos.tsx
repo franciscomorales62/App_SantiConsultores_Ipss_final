@@ -1,6 +1,6 @@
 import type { Notificacion } from '../types'
 
-const TEXTO_TIPO: Record<Notificacion['tipo'], string> = { NO_APTO: 'AST NO APTO', FIRMA: 'Firma' }
+const TEXTO_TIPO: Record<Notificacion['tipo'], string> = { NO_APTO: 'AST NO APTO', FIRMA: 'Firma', CAPACITACION: 'Capacitación' }
 
 /** Botón de la cabecera con el contador de avisos sin leer. */
 export function BotonAvisos({ sinLeer, abierto, alternar }: { sinLeer: number; abierto: boolean; alternar: () => void }) {

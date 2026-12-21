@@ -25,7 +25,7 @@ import { Calendario } from './pages/Calendario'
 import { Bitacora } from './pages/Bitacora'
 import { PorFirmar } from './pages/PorFirmar'
 import { Faenas } from './pages/Faenas'
-import { Capacitaciones } from './pages/Capacitaciones'
+import { SeccionCapacitaciones } from './pages/Capacitaciones'
 
 export function AppRoutes() {
   return (
@@ -49,7 +49,7 @@ export function AppRoutes() {
         <Route path="/requisitos" element={<RutaProtegida seccion="requisitos"><Requisitos /></RutaProtegida>} />
         <Route path="/calendario" element={<RutaProtegida seccion="calendario"><Calendario /></RutaProtegida>} />
         <Route path="/faenas" element={<RutaProtegida seccion="faenas"><Faenas /></RutaProtegida>} />
-        <Route path="/capacitaciones" element={<RutaProtegida seccion="capacitaciones"><Capacitaciones /></RutaProtegida>} />
+        <Route path="/capacitaciones" element={<RutaProtegida seccion="capacitaciones"><SeccionCapacitaciones /></RutaProtegida>} />
         <Route path="/bitacora" element={<RutaProtegida seccion="bitacora"><Bitacora /></RutaProtegida>} />
         <Route path="/por-firmar" element={<RutaProtegida seccion="por-firmar"><PorFirmar /></RutaProtegida>} />
         <Route path="/sin-permiso" element={<section><h1>Sin permiso</h1><p>Tu rol no tiene acceso a esta sección.</p><Link to="/login">Volver</Link></section>} />

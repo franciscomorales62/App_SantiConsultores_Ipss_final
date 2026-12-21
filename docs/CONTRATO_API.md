@@ -1,6 +1,6 @@
 # Contrato de API entre frontend y backend · SantiApp
 
-Versión del contrato: **2.23** (21-12-2026) · **implementado y verificado** en el backend de este repositorio
+Versión del contrato: **2.24** (21-12-2026) · **implementado y verificado** en el backend de este repositorio
 
 Este documento es el acuerdo entre el frontend (React + TypeScript) y el backend (Django REST Framework).
 Si alguna de las dos partes necesita cambiar algo de lo que aquí se describe, se actualiza este archivo **antes** de programar, se sube la versión del contrato y se avisa al equipo.
@@ -88,6 +88,7 @@ El frontend ya aplica estas reglas para dar una buena experiencia, pero **se pue
 | Dejar observaciones en documentos | ✔ | ✔ | | ✔ | | ✔ |
 | Ver dashboard | ✔ | ✔ | ✔ | ✔ | | ✔ |
 | Crear y editar capacitaciones (RF_09) | ✔ | solo consulta | solo consulta (activas) | su empresa | | |
+| Registrar una capacitación realizada (RF_09) | solo consulta | solo consulta | sus faenas | su empresa | responde su prueba | |
 
 ---
 
@@ -491,6 +492,17 @@ Errores: `400` si el formato no está publicado, si la versión no existe o si f
 - Permisos: crean y editan SUPER_ADMIN y PREVENCIONISTA (el resto, `403`); ADMIN_CLIENTE consulta todas las de su empresa y SUPERVISOR solo las activas; TRABAJADOR y REVISOR, `403`. Una capacitación de otra empresa da `404`.
 - No se eliminan: se desactivan. Bitácora: `CREAR`, `EDITAR`, `ACTIVAR` y `DESACTIVAR` sobre `capacitacion`.
 
+**Realización en faena, prueba y reinducciones (RF_09 CA2 y CA3, HR-38):**
+- `POST /api/realizaciones-capacitacion/` → `{ capacitacion_id, servicio_id, fecha, hora: "HH:MM", lugar, trabajadores: [id] }` → `201`. La registran SUPERVISOR (en sus faenas; otra, `403`) y PREVENCIONISTA; el resto, `403`. La capacitación debe estar activa, la fecha no puede ser futura y los asistentes deben ser trabajadores activos de la nómina de esa faena (`400`). Guarda una copia del contenido, las preguntas y el puntaje mínimo: editar después la capacitación no cambia lo ya realizado.
+- `GET /api/realizaciones-capacitacion/` → `{ id, capacitacion_id, titulo, tipo, servicio_id, servicio, fecha, hora, lugar, registrada_por, puntaje_minimo, asistentes: [{ id, trabajador_id, trabajador, resultado, puntaje, respondida, con_cuenta }] }`. `resultado`: `PENDIENTE`, `APROBADO` o `REPROBADO`. Mismos roles que `GET /api/capacitaciones/`; el supervisor, solo las de sus faenas.
+- `GET /api/mis-capacitaciones/` → las de la propia cuenta, por el RUT de su ficha de nómina (cualquier rol; lista vacía si no tiene ficha): datos de la realización, `contenido`, `material`, `material_archivo`, `preguntas` **sin la respuesta correcta**, `resultado`, `puntaje`, `respondida` y `reinduccion_pendiente`.
+- `POST /api/mis-capacitaciones/{id}/responder/` → `{ respuestas: [índice de la opción, una por pregunta] }`. Solo la responde el propio trabajador (`404` para los demás) y una sola vez (`409`). El servidor calcula el puntaje, redondeado hacia abajo, y aprueba con `puntaje >= puntaje_minimo`.
+- `GET /api/reinducciones-pendientes/` → trabajadores cuya última prueba de una capacitación está reprobada; se cierra al aprobar una realización posterior de la misma. `prueba_por_responder` indica que ya se registró de nuevo y falta que responda.
+- **Asistente sin cuenta** (`con_cuenta: false`): queda registrado con la prueba `PENDIENTE` y la responde cuando se le crea una cuenta con el mismo RUT de la nómina.
+- Avisos (tipo `CAPACITACION`): al trabajador, que tiene una prueba por responder; a los administradores del cliente, qué asistentes no tienen cuenta; a quien registró y a los prevencionistas, cada prueba reprobada.
+- `GET /api/documentos/{id}/descargar/` también entrega a un asistente el material de apoyo de su capacitación.
+- Bitácora: `REGISTRAR` y `RESPONDER_PRUEBA` sobre `realizacion_capacitacion`.
+
 **`POST /api/registros/{id}/validacion/`** → `{ "estado": "APROBADO" | "RECHAZADO", "motivo": "texto" }` → `Registro`.
 `400 { "detail": "Indica el motivo del rechazo" }` si se rechaza sin motivo. Solo roles validadores (sección 4). HR-09: el documento del registro pasa de `PENDIENTE` a su estado por fecha al aprobarse, o a `RECHAZADO` (con el motivo) al rechazarse.
 
@@ -510,6 +522,7 @@ Errores: `400` si el formato no está publicado, si la versión no existe o si f
 | 1.1 | 29-11-2026 | Reunión con la clienta: subida de documentos escaneados, observaciones con fecha "actualizar hasta", campo `escaneo` y `codigo_ref` en formatos. |
 | 1.2 | 29-11-2026 | RF_01 login con RUT de empresa y bloqueo 5/15 min; RF_04 crear/editar/desactivar usuarios; RF_05 carpetas por empresa (crear, renombrar, eliminar vacía) y filtros; RF_06 carga masiva con validación por archivo. |
 | 2.1 | 29-11-2026 | Ingreso solo con correo y contraseña; si la persona está en varias empresas, `409` con la lista para elegir. `POST /api/auth/cambiar-empresa/` y `empresas_disponibles` en `/auth/yo/`. El RUT de empresa ya no se escribe al iniciar sesión. |
+| 2.24 | 21-12-2026 | RF_09 CA2 y CA3 (HR-38): `/api/realizaciones-capacitacion/`, `/api/mis-capacitaciones/` (con `responder/`) y `/api/reinducciones-pendientes/`; aviso `CAPACITACION`; el asistente descarga el material de apoyo. |
 | 2.23 | 21-12-2026 | RF_09 CA1 (HR-37): `/api/capacitaciones/` con contenido, prueba de selección múltiple y puntaje mínimo; la respuesta correcta solo la recibe quien puede editar. |
 | 2.22 | 20-12-2026 | HR-23 (H-14, H-25): `GET /api/cumplimiento/` con el porcentaje por empresa, faena, departamento o carpeta, calculado en el servidor; `sin_requisitos` en vez de 100 %. Requisitos y alertas sin una consulta por requisito. |
 | 2.21 | 20-12-2026 | HR-21 (H-10): `GET /api/registros/{id}/` con valores, campos de su versión, firmas con su constancia, firmas pendientes y validación. La lista de registros va de los más recientes a los más antiguos. |

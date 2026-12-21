@@ -2,10 +2,12 @@ import { useCallback, useState, type FormEvent } from 'react'
 import { useApi } from '../api/ApiContext'
 import { useUsuario } from '../auth/AuthContext'
 import { puedeEditarCapacitaciones } from '../auth/permissions'
+import { CapacitacionesTerreno } from '../components/CapacitacionesTerreno'
 import { useCarga } from '../hooks/useCarga'
 import type { Capacitacion, CapacitacionInput, Documento, PreguntaPrueba, TipoCapacitacion } from '../types'
+import { TEXTO_TIPO_CAPACITACION } from '../utils/capacitaciones'
+import { MisCapacitaciones } from './MisCapacitaciones'
 
-const TEXTO_TIPO: Record<TipoCapacitacion, string> = { CAPACITACION: 'Capacitación', REINDUCCION: 'Reinducción' }
 const MAX_PREGUNTAS = 50
 const MAX_OPCIONES = 6
 const preguntaVacia = (): PreguntaPrueba => ({ enunciado: '', opciones: ['', ''] })
@@ -58,7 +60,7 @@ function Detalle({ c, cerrar }: { c: Capacitacion; cerrar(): void }) {
         <h2>{c.titulo}</h2>
         <button className="btn btn-sec btn-chico" onClick={cerrar}>Cerrar</button>
       </div>
-      <p className="sub-claro">{TEXTO_TIPO[c.tipo]} · Aprueba con {c.puntaje_minimo} % · Creada por {c.creada_por}{c.material ? ` · Material: ${c.material}` : ''}</p>
+      <p className="sub-claro">{TEXTO_TIPO_CAPACITACION[c.tipo]} · Aprueba con {c.puntaje_minimo} % · Creada por {c.creada_por}{c.material ? ` · Material: ${c.material}` : ''}</p>
       <p style={{ whiteSpace: 'pre-line' }}>{c.contenido}</p>
       <h3>Prueba ({c.preguntas.length})</h3>
       <ol>
@@ -79,7 +81,7 @@ type Edicion = { id: number | null; datos: Omit<CapacitacionInput, 'puntaje_mini
  * RF_09 CA1 (HR-37): capacitaciones y reinducciones con su contenido, prueba de selección múltiple y puntaje mínimo.
  * Las define el prevencionista (y Santi Consultores); el supervisor y el administrador del cliente las consultan.
  */
-export function Capacitaciones() {
+function Capacitaciones() {
   const api = useApi()
   const usuario = useUsuario()
   const edita = puedeEditarCapacitaciones(usuario.rol)
@@ -163,7 +165,7 @@ export function Capacitaciones() {
           <label>Título<input value={d.titulo} maxLength={180} placeholder="Trabajo seguro en altura" onChange={(e) => cambiar({ titulo: e.target.value })} /></label>
           <label>Tipo
             <select value={d.tipo} onChange={(e) => cambiar({ tipo: e.target.value as TipoCapacitacion })}>
-              {(Object.keys(TEXTO_TIPO) as TipoCapacitacion[]).map((t) => <option key={t} value={t}>{TEXTO_TIPO[t]}</option>)}
+              {(Object.keys(TEXTO_TIPO_CAPACITACION) as TipoCapacitacion[]).map((t) => <option key={t} value={t}>{TEXTO_TIPO_CAPACITACION[t]}</option>)}
             </select>
           </label>
           <label>Puntaje mínimo de aprobación (%)
@@ -209,7 +211,7 @@ export function Capacitaciones() {
                 <tr key={c.id}>
                   <td>{c.titulo}</td>
                   {esSanti && <td>{nombreEmpresa(c.empresa_id)}</td>}
-                  <td>{TEXTO_TIPO[c.tipo]}</td>
+                  <td>{TEXTO_TIPO_CAPACITACION[c.tipo]}</td>
                   <td>{c.preguntas.length}</td>
                   <td>{c.puntaje_minimo} %</td>
                   <td><span className={`badge badge-${c.activa ? 'vigente' : 'faltante'}`}>{c.activa ? 'Activa' : 'Inactiva'}</span></td>
@@ -232,6 +234,13 @@ export function Capacitaciones() {
           </table>
         </div>
       )}
+      <CapacitacionesTerreno capacitaciones={capacitaciones} />
+      <MisCapacitaciones soloSiHay />
     </section>
   )
+}
+
+/** El trabajador solo ve las suyas; los demás roles, las de la empresa y también las propias si asistieron a alguna. */
+export function SeccionCapacitaciones() {
+  return useUsuario().rol === 'TRABAJADOR' ? <MisCapacitaciones /> : <Capacitaciones />
 }

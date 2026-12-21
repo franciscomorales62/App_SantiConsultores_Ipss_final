@@ -896,6 +896,10 @@ class DescargaView(APIView):
             from .api_firmas import documento_de_firmante
             documento = documento_de_firmante(request.user, pk)
         if documento is None:
+            # HR-38: el asistente descarga el material de apoyo de su capacitación.
+            from .api_capacitaciones import material_de_asistente
+            documento = material_de_asistente(request.user, pk)
+        if documento is None:
             raise NotFound('Documento no encontrado')
         _auditar(request, 'DESCARGAR', 'documento', documento.id, documento.nombre, documento.carpeta.departamento.empresa)
         registro = Registro.objects.filter(documento=documento).first()

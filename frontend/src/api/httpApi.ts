@@ -3,7 +3,7 @@ import { ApiError } from './types'
 import type {
   CambioEstadoDocumento, Carpeta, Documento, DocumentoRequerido, DocumentoInput, Empresa, EmpresaInput, Formato, Registro, RegistroDetalle, ResumenCarga, Rol, Servicio, Sesion, SupervisorFaena,
   Trabajador, Usuario, UsuarioInput,
-  Alerta, Capacitacion, Cumplimiento, EntradaBitacora, EventoCalendario, FirmantePosible, Notificacion, Requisito, SolicitudFirma, VerificacionDocumento, VerificacionRegistro, TareaProgramada, TipoDocumento,
+  Alerta, Capacitacion, Cumplimiento, EntradaBitacora, EventoCalendario, FirmantePosible, Notificacion, Requisito, SolicitudFirma, VerificacionDocumento, VerificacionRegistro, TareaProgramada, TipoDocumento, MiCapacitacion, RealizacionCapacitacion, ReinduccionPendiente,
 } from '../types'
 import { formatearRut } from '../utils/rut'
 
@@ -322,6 +322,11 @@ export function crearHttpApi(baseUrl: string, almacen: AlmacenTokens | (() => st
     listarCapacitaciones: () => pedir<Capacitacion[]>('/capacitaciones/'),
     crearCapacitacion: (datos) => post<Capacitacion>('/capacitaciones/', datos),
     editarCapacitacion: (id, cambios) => post<Capacitacion>(`/capacitaciones/${id}/`, cambios, 'PATCH'),
+    listarRealizaciones: () => pedir<RealizacionCapacitacion[]>('/realizaciones-capacitacion/'),
+    registrarRealizacion: (datos) => post<RealizacionCapacitacion>('/realizaciones-capacitacion/', datos),
+    reinduccionesPendientes: () => pedir<ReinduccionPendiente[]>('/reinducciones-pendientes/'),
+    misCapacitaciones: () => pedir<MiCapacitacion[]>('/mis-capacitaciones/'),
+    responderPrueba: (id, respuestas) => post<MiCapacitacion>(`/mis-capacitaciones/${id}/responder/`, { respuestas }),
     validarRegistro: (id, estado, motivo) => post<Registro>(`/registros/${id}/validacion/`, { estado, motivo }),
   }
 }

@@ -218,8 +218,9 @@ export interface DatosAutomaticos {
 /** Aviso dentro de la app para la propia cuenta (HR-14: AST NO APTO al prevencionista). */
 export interface Notificacion {
   id: number
-  /** NO_APTO: AST no apto (HR-14). FIRMA: solicitud de firma por firmar, completada o rechazada (HR-18). */
-  tipo: 'NO_APTO' | 'FIRMA'
+  /** NO_APTO: AST no apto (HR-14). FIRMA: solicitud de firma por firmar, completada o rechazada (HR-18).
+   * CAPACITACION: prueba por responder, asistentes sin cuenta o reinducción pendiente (HR-38). */
+  tipo: 'NO_APTO' | 'FIRMA' | 'CAPACITACION'
   mensaje: string
   registro_id: number | null
   documento_id: number | null
@@ -694,3 +695,66 @@ export interface Capacitacion {
 }
 export type CapacitacionInput = Pick<Capacitacion, 'empresa_id' | 'titulo' | 'tipo' | 'contenido' | 'material_id' | 'preguntas' | 'puntaje_minimo'>
 export type CapacitacionCambios = Partial<Omit<CapacitacionInput, 'empresa_id'> & { activa: boolean }>
+
+/** RF_09 CA3 (HR-38): resultado de la prueba, calculado por el servidor. */
+export type ResultadoPrueba = 'PENDIENTE' | 'APROBADO' | 'REPROBADO'
+export interface AsistenteCapacitacion {
+  id: number
+  trabajador_id: number
+  trabajador: string
+  resultado: ResultadoPrueba
+  /** Porcentaje de respuestas correctas, redondeado hacia abajo. */
+  puntaje: number | null
+  respondida: string | null
+  /** Sin cuenta no puede responder: su prueba queda pendiente. */
+  con_cuenta: boolean
+}
+/** RF_09 CA2 (HR-38): capacitación realizada en una faena, con sus asistentes. */
+export interface RealizacionCapacitacion {
+  id: number
+  capacitacion_id: number
+  titulo: string
+  tipo: TipoCapacitacion
+  servicio_id: number
+  servicio: string
+  fecha: string
+  hora: string
+  lugar: string
+  registrada_por: string
+  puntaje_minimo: number
+  asistentes: AsistenteCapacitacion[]
+}
+export type RealizacionInput = Pick<RealizacionCapacitacion, 'capacitacion_id' | 'servicio_id' | 'fecha' | 'hora' | 'lugar'> & { trabajadores: number[] }
+export interface ReinduccionPendiente {
+  trabajador_id: number
+  trabajador: string
+  servicio_id: number | null
+  servicio: string | null
+  capacitacion_id: number
+  titulo: string
+  capacitacion_activa: boolean
+  puntaje: number
+  puntaje_minimo: number
+  respondida: string
+  /** Ya se registró de nuevo y falta que responda. */
+  prueba_por_responder: boolean
+}
+/** Capacitación a la que asistió la propia cuenta. Las preguntas nunca traen la respuesta correcta. */
+export interface MiCapacitacion {
+  id: number
+  titulo: string
+  tipo: TipoCapacitacion
+  contenido: string
+  servicio: string
+  fecha: string
+  hora: string
+  lugar: string
+  puntaje_minimo: number
+  material: string | null
+  material_archivo: string | null
+  preguntas: Pick<PreguntaPrueba, 'enunciado' | 'opciones'>[]
+  resultado: ResultadoPrueba
+  puntaje: number | null
+  respondida: string | null
+  reinduccion_pendiente: boolean
+}

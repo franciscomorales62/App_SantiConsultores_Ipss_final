@@ -3,7 +3,7 @@ import type {
   Campo, Carpeta, Documento, DocumentoInput, Empresa, EmpresaInput, EstadoFormato, EstadoRegistro, Formato, Registro,
   ObservacionInput, OpcionEmpresa, RegistroDetalle, RegistroInput, Servicio, ServicioCambios, ServicioInput, Sesion, SupervisorFaena, Trabajador, TrabajadorCambios,
   TrabajadorInput, Usuario, ValidacionDocumento,
-  Alerta, Capacitacion, CapacitacionCambios, CapacitacionInput, Cumplimiento, EntradaBitacora, EventoCalendario, NivelCumplimiento, FirmantePosible, Notificacion, Requisito, SolicitudFirma, VerificacionDocumento, VerificacionRegistro, RequisitoInput, TareaProgramada, TareaProgramadaInput, TipoDocumento, TipoDocumentoInput,
+  Alerta, Capacitacion, CapacitacionCambios, CapacitacionInput, Cumplimiento, EntradaBitacora, EventoCalendario, NivelCumplimiento, FirmantePosible, Notificacion, Requisito, SolicitudFirma, VerificacionDocumento, VerificacionRegistro, RequisitoInput, TareaProgramada, TareaProgramadaInput, TipoDocumento, TipoDocumentoInput, MiCapacitacion, RealizacionCapacitacion, RealizacionInput, ReinduccionPendiente,
 } from '../types'
 
 /** Datos editables de un formato (la configuración de campos va aparte, como versión). */
@@ -140,6 +140,12 @@ export interface ApiService {
   listarCapacitaciones(): Promise<Capacitacion[]>
   crearCapacitacion(datos: CapacitacionInput): Promise<Capacitacion>
   editarCapacitacion(id: number, cambios: CapacitacionCambios): Promise<Capacitacion>
+  /** HR-38: realizadas en faena, reinducciones pendientes y la prueba de la propia cuenta. */
+  listarRealizaciones(): Promise<RealizacionCapacitacion[]>
+  registrarRealizacion(datos: RealizacionInput): Promise<RealizacionCapacitacion>
+  reinduccionesPendientes(): Promise<ReinduccionPendiente[]>
+  misCapacitaciones(): Promise<MiCapacitacion[]>
+  responderPrueba(id: number, respuestas: number[]): Promise<MiCapacitacion>
 }
 
 export class ApiError extends Error {

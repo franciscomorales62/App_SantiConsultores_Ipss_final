@@ -18,7 +18,7 @@ export const PERMISOS: Record<Rol, Seccion[]> = {
   ADMIN_CLIENTE: ['dashboard', 'formatos', 'registros', 'usuarios', 'documentos', 'requisitos', 'calendario', 'faenas', 'capacitaciones', 'bitacora', 'por-firmar'],
   SUPERVISOR: ['tareas', 'dashboard', 'registros', 'documentos', 'calendario', 'faenas', 'capacitaciones', 'por-firmar'],
   PREVENCIONISTA: ['tareas', 'dashboard', 'registros', 'documentos', 'requisitos', 'calendario', 'faenas', 'capacitaciones', 'por-firmar'],
-  TRABAJADOR: ['documentos', 'por-firmar'],
+  TRABAJADOR: ['documentos', 'capacitaciones', 'por-firmar'],
   REVISOR: ['dashboard', 'documentos', 'requisitos', 'bitacora', 'por-firmar'],
 }
 
@@ -96,4 +96,9 @@ export function puedeProgramarTareas(rol: Rol): boolean {
 /** RF_09 CA1 (HR-37): quién crea capacitaciones y ve la respuesta correcta de su prueba. */
 export function puedeEditarCapacitaciones(rol: Rol): boolean {
   return rol === 'SUPER_ADMIN' || rol === 'PREVENCIONISTA'
+}
+
+/** RF_09 CA2 (HR-38): quién registra una capacitación realizada en faena (los que llenan formatos en terreno). */
+export function puedeRegistrarCapacitaciones(rol: Rol): boolean {
+  return rol === 'SUPERVISOR' || rol === 'PREVENCIONISTA'
 }

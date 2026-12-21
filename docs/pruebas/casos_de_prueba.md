@@ -212,7 +212,7 @@ Pendiente: los criterios 3 y 4 del RF_05 incluyen buscar y asociar por **trabaja
 | CP-08-04 | Base existente | Formato sin configurar (como producción) | Aplicar y revertir la migración 0019 | Se publica una sola vez; si ya estaba configurado, no se toca | ✅ Conforme | `tests_inspeccion.test_migracion_solo_publica_si_sigue_sin_configurar` |
 | CP-08-05 | Tareas del supervisor | Supervisor de la faena | Abrir la inspección desde sus tareas | Muestra el formato con sus 13 condiciones | ✅ Conforme | `pages/inspeccion.test.tsx` |
 
-### RF_09 — Capacitaciones con evaluación (HR-37: contenido, prueba y puntaje mínimo)
+### RF_09 — Capacitaciones con evaluación (HR-37 y HR-38)
 
 | ID | Caso | Precondición | Pasos | Resultado esperado | Estado | Evidencia |
 |---|---|---|---|---|---|---|
@@ -222,6 +222,14 @@ Pendiente: los criterios 3 y 4 del RF_05 incluyen buscar y asociar por **trabaja
 | CP-09-04 | Prueba no válida | Prevencionista | Sin preguntas, opciones vacías o repetidas, sin respuesta correcta, puntaje fuera de 1 a 100 | 400 con el número de la pregunta; no se guarda | ✅ Conforme | `tests_capacitaciones.test_validacion_de_los_datos_y_de_la_prueba` |
 | CP-09-05 | Editar y desactivar | Capacitación creada | Cambiar el puntaje y desactivar | Queda en la bitácora; el supervisor deja de verla | ✅ Conforme | `tests_capacitaciones.test_editar_y_desactivar` |
 | CP-09-06 | Pantalla | Prevencionista y supervisor | Crear, editar y desactivar; consultar | Flujo completo desde la app | ✅ Conforme | `pages/capacitaciones.test.tsx` |
+| CP-09-07 | Registrar la realización | Supervisor con faena asignada | Fecha, hora, lugar y asistentes | 201; aviso al trabajador con cuenta y al administrador por quien no tiene | ✅ Conforme | `tests_realizacion_capacitacion.test_el_supervisor_registra_la_realizacion_y_se_avisa` |
+| CP-09-08 | Responder la prueba | Trabajador asistente | Responder desde su cuenta y volver a responder | El servidor calcula el puntaje; la segunda vez, 409; nunca recibe la respuesta correcta | ✅ Conforme | `tests_realizacion_capacitacion.test_la_prueba_se_responde_una_vez_y_el_servidor_calcula` |
+| CP-09-09 | Borde del puntaje mínimo | 2 de 3 correctas (66 %) | Mínimo 66 y mínimo 67 | Aprueba con 66 y reprueba con 67 | ✅ Conforme | `tests_realizacion_capacitacion.test_borde_exacto_del_minimo` |
+| CP-09-10 | Reinducción pendiente | Trabajador reprobado | Registrar de nuevo, reprobar y luego aprobar | Pendiente hasta que aprueba | ✅ Conforme | `tests_realizacion_capacitacion.test_reprobar_deja_reinduccion_pendiente_hasta_aprobar` |
+| CP-09-11 | Prueba de ese día | Capacitación realizada | Editarla y desactivarla antes de que responda | Responde la prueba original | ✅ Conforme | `tests_realizacion_capacitacion.test_la_realizacion_conserva_la_prueba_de_ese_dia` |
+| CP-09-12 | Asistente sin cuenta | Trabajador de la nómina sin cuenta | Registrarlo y crear después su cuenta | Queda pendiente y luego puede responder | ✅ Conforme | `tests_realizacion_capacitacion.test_un_asistente_sin_cuenta_responde_cuando_se_la_crean` |
+| CP-09-13 | Permisos y aislamiento | Otros roles, otra faena y otra empresa | Registrar, consultar y responder por otro | 403, 404 o lista vacía | ✅ Conforme | `tests_realizacion_capacitacion.test_permisos_faenas_y_aislamiento`, `test_nadie_responde_ni_ve_la_prueba_de_otro` |
+| CP-09-14 | Pantallas | Supervisor y trabajador | Registrar, responder y registrar la reinducción | Flujo completo desde la app | ✅ Conforme | `pages/realizacionCapacitacion.test.tsx` |
 
 ### RF_10 — Firma en canvas
 

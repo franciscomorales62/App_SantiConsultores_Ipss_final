@@ -1,11 +1,12 @@
 import type { ApiService } from '../types'
 import { ApiError, datosDeFormato } from '../types'
 import type {
+  AsistenteCapacitacion, MiCapacitacion, PreguntaPrueba, RealizacionCapacitacion, ReinduccionPendiente,
   Alerta, Campo, CambioEstadoDocumento, Capacitacion, Carpeta, Departamento, Documento, GrupoCumplimiento, DocumentoRequerido, Empresa, EstadoDocumento, EstadoRequisito, EmpresaInput, EntradaBitacora, EventoCalendario, FirmaRegistro, Formato, Registro, RegistroDetalle, Requisito, Servicio, ServicioInput,
   FirmantePosible, Notificacion, SolicitudFirma, SupervisorFaena, VerificacionDocumento, VerificacionRegistro, TareaProgramada, TipoDocumento, Trabajador, TrabajadorCambios, Usuario, UsuarioInput, ValorCampo,
 } from '../../types'
 import {
-  puedeAccederEmpresa, puedeCargarDocumentos, puedeEditarCapacitaciones, puedeGestionarCarpetas, puedeGestionarUsuarios, puedeObservar, puedeValidar, rolesAsignables,
+  puedeAccederEmpresa, puedeCargarDocumentos, puedeEditarCapacitaciones, puedeGestionarCarpetas, puedeGestionarUsuarios, puedeObservar, puedeRegistrarCapacitaciones, puedeValidar, rolesAsignables,
 } from '../../auth/permissions'
 import { MAX_ARCHIVOS_LOTE, validarArchivo } from '../../utils/archivos'
 import { semaforo } from '../../utils/cumplimiento'
@@ -333,6 +334,41 @@ export function crearMockApi(retardoMs = 250): MockApi {
     return {
       ...c, puede_editar: edita, material: documentos.find((d) => d.id === c.material_id)?.nombre ?? null,
       preguntas: c.preguntas.map(({ enunciado, opciones, correcta }) => ({ enunciado, opciones: [...opciones], ...(edita ? { correcta } : {}) })),
+    }
+  }
+  // RF_09 CA2 y CA3 (HR-38): cada realización guarda la prueba de ese día; el resultado se calcula al responder.
+  type AsistenteMock = Omit<AsistenteCapacitacion, 'con_cuenta'> & { orden?: number }
+  type RealizacionMock = Omit<RealizacionCapacitacion, 'asistentes'> & {
+    empresa_id: number; contenido: string; material_id: number | null; preguntas: PreguntaPrueba[]; registrada_por_id: number; asistentes: AsistenteMock[]
+  }
+  const realizaciones: RealizacionMock[] = []
+  let respondidas = 0
+  const asistencias = () => realizaciones.flatMap((r) => r.asistentes.map((a) => ({ a, r })))
+  const realizacionPara = (r: RealizacionMock): RealizacionCapacitacion => ({
+    id: r.id, capacitacion_id: r.capacitacion_id, titulo: r.titulo, tipo: r.tipo, servicio_id: r.servicio_id, servicio: r.servicio, fecha: r.fecha,
+    hora: r.hora, lugar: r.lugar, registrada_por: r.registrada_por, puntaje_minimo: r.puntaje_minimo,
+    asistentes: r.asistentes.map((a) => {
+      const t = trabajadores.find((x) => x.id === a.trabajador_id)
+      return { id: a.id, trabajador_id: a.trabajador_id, trabajador: a.trabajador, resultado: a.resultado, puntaje: a.puntaje, respondida: a.respondida, con_cuenta: !!t && !!cuentaDe(t) }
+    }),
+  })
+  /** La última prueba respondida de ese trabajador en esa capacitación, si la reprobó: tiene la reinducción pendiente. */
+  const reprobadaVigente = (a: AsistenteMock) => {
+    const cap = asistencias().find((x) => x.a.id === a.id)!.r.capacitacion_id
+    return a.resultado === 'REPROBADO'
+      && !asistencias().some((x) => x.a.trabajador_id === a.trabajador_id && x.r.capacitacion_id === cap && (x.a.orden ?? 0) > a.orden!)
+  }
+  const propias = (u: Usuario) => {
+    const ficha = nominaDe(u)
+    return ficha ? asistencias().filter(({ a }) => a.trabajador_id === ficha.id) : []
+  }
+  const miaPara = ({ a, r }: { a: AsistenteMock; r: RealizacionMock }): MiCapacitacion => {
+    const material = documentos.find((d) => d.id === r.material_id)
+    return {
+      id: a.id, titulo: r.titulo, tipo: r.tipo, contenido: r.contenido, servicio: r.servicio, fecha: r.fecha, hora: r.hora, lugar: r.lugar,
+      puntaje_minimo: r.puntaje_minimo, material: material?.nombre ?? null, material_archivo: material?.archivos?.[0] ?? null,
+      preguntas: r.preguntas.map(({ enunciado, opciones }) => ({ enunciado, opciones: [...opciones] })),
+      resultado: a.resultado, puntaje: a.puntaje, respondida: a.respondida, reinduccion_pendiente: reprobadaVigente(a),
     }
   }
   function validarCapacitacion(u: Usuario, c: CapacitacionMock): CapacitacionMock {
@@ -1516,6 +1552,92 @@ export function crearMockApi(retardoMs = 250): MockApi {
       capacitaciones = capacitaciones.map((x) => (x.id === id ? c : x))
       auditar(antes.activa === c.activa ? 'EDITAR' : c.activa ? 'ACTIVAR' : 'DESACTIVAR', 'capacitacion', c.titulo, c.empresa_id)
       return esperar(capacitacionPara(u, c))
+    },
+
+    // RF_09 CA2 y CA3 (HR-38)
+    async listarRealizaciones() {
+      const u = usuarioActual()
+      capacitacionesVisibles(u)  // 403 para trabajador y revisor
+      return esperar(realizaciones.filter((r) => puedeAccederEmpresa(u, r.empresa_id) && enSusFaenas(u, r.servicio_id))
+        .sort((a, b) => `${b.fecha}${b.hora}`.localeCompare(`${a.fecha}${a.hora}`) || b.id - a.id).map(realizacionPara))
+    },
+    async registrarRealizacion(datos) {
+      const u = usuarioActual()
+      const falla = (m: string) => new ApiError(m, 400)
+      if (!puedeRegistrarCapacitaciones(u.rol)) throw new ApiError('Tu rol no puede registrar capacitaciones en terreno', 403)
+      const c = capacitacionesVisibles(u).find((x) => x.id === datos.capacitacion_id && x.activa)
+      if (!c) throw falla('Elige una capacitación activa de tu empresa')
+      const faena = servicios.find((s) => s.id === datos.servicio_id && s.empresa_id === c.empresa_id && s.activa)
+      if (!faena) throw falla('Elige la faena donde se realizó')
+      if (!enSusFaenas(u, faena.id)) throw new ApiError('No tienes asignada esa faena', 403)
+      if (!datos.fecha) throw falla('Indica la fecha')
+      if (datos.fecha > hoyIso()) throw falla('La fecha no puede ser futura')
+      if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(datos.hora)) throw falla('Hora no válida (HH:MM)')
+      const lugar = textoLimpio(datos.lugar)
+      if (!lugar) throw falla('Indica el lugar')
+      const ids = [...new Set(datos.trabajadores)]
+      if (!ids.length) throw falla('Elige al menos un asistente')
+      const elegidos = trabajadores.filter((t) => ids.includes(t.id) && t.servicio_id === faena.id && t.activo)
+      if (elegidos.length !== ids.length) throw falla('Los asistentes deben ser trabajadores activos de la nómina de la faena')
+      const siguiente = realizaciones.reduce((n, r) => n + r.asistentes.length, 0) + 1
+      const r: RealizacionMock = {
+        id: realizaciones.length + 1, empresa_id: c.empresa_id, capacitacion_id: c.id, titulo: c.titulo, tipo: c.tipo, contenido: c.contenido,
+        material_id: c.material_id, preguntas: c.preguntas, puntaje_minimo: c.puntaje_minimo, servicio_id: faena.id, servicio: faena.nombre,
+        fecha: datos.fecha, hora: datos.hora, lugar, registrada_por: u.nombre, registrada_por_id: u.id,
+        asistentes: elegidos.map((t, i) => ({ id: siguiente + i, trabajador_id: t.id, trabajador: t.nombre, resultado: 'PENDIENTE', puntaje: null, respondida: null })),
+      }
+      realizaciones.push(r)
+      for (const t of elegidos) {
+        const cuenta = cuentaDe(t)
+        if (cuenta) avisar(cuenta.id, 'CAPACITACION', `Tienes una prueba por responder: "${r.titulo}". Está en Capacitaciones.`)
+      }
+      const sinCuenta = elegidos.filter((t) => !cuentaDe(t)).map((t) => t.nombre).sort()
+      if (sinCuenta.length) {
+        for (const a of usuarios.filter((x) => x.rol === 'ADMIN_CLIENTE' && x.empresa_id === c.empresa_id && x.activo !== false)) {
+          avisar(a.id, 'CAPACITACION', `Sin cuenta para responder la prueba de "${r.titulo}" (${faena.nombre}): ${sinCuenta.join(', ')}. Crea su cuenta en Usuarios con el mismo RUT de la nómina.`)
+        }
+      }
+      auditar('REGISTRAR', 'realizacion_capacitacion', `${r.titulo} en ${faena.nombre}: ${elegidos.length} asistentes, ${sinCuenta.length} sin cuenta`, c.empresa_id)
+      return esperar(realizacionPara(r))
+    },
+    async reinduccionesPendientes() {
+      const u = usuarioActual()
+      capacitacionesVisibles(u)
+      return esperar(asistencias().filter(({ a }) => reprobadaVigente(a)).flatMap(({ a, r }): ReinduccionPendiente[] => {
+        const t = trabajadores.find((x) => x.id === a.trabajador_id)
+        if (!t?.activo || !puedeAccederEmpresa(u, t.empresa_id) || !enSusFaenas(u, t.servicio_id)) return []
+        const c = capacitaciones.find((x) => x.id === r.capacitacion_id)!
+        return [{
+          trabajador_id: t.id, trabajador: t.nombre, servicio_id: t.servicio_id, servicio: servicios.find((s) => s.id === t.servicio_id)?.nombre ?? null,
+          capacitacion_id: c.id, titulo: c.titulo, capacitacion_activa: c.activa, puntaje: a.puntaje!, puntaje_minimo: r.puntaje_minimo, respondida: a.respondida!,
+          prueba_por_responder: asistencias().some((x) => x.a.trabajador_id === t.id && x.r.capacitacion_id === c.id && x.a.resultado === 'PENDIENTE'),
+        }]
+      }).sort((x, y) => x.trabajador.localeCompare(y.trabajador, 'es') || x.titulo.localeCompare(y.titulo, 'es')))
+    },
+    async misCapacitaciones() {
+      return esperar(propias(usuarioActual()).sort((x, y) => `${y.r.fecha}${y.r.hora}`.localeCompare(`${x.r.fecha}${x.r.hora}`) || y.a.id - x.a.id).map(miaPara))
+    },
+    async responderPrueba(id, respuestas) {
+      const mia = propias(usuarioActual()).find(({ a }) => a.id === id)
+      if (!mia) throw new ApiError('Prueba no encontrada', 404)
+      const { a, r } = mia
+      if (a.resultado !== 'PENDIENTE') throw new ApiError('Ya respondiste esta prueba', 409)
+      if (respuestas.length !== r.preguntas.length) throw new ApiError('Responde todas las preguntas', 400)
+      r.preguntas.forEach((p, i) => {
+        if (!Number.isInteger(respuestas[i]) || respuestas[i] < 0 || respuestas[i] >= p.opciones.length) throw new ApiError(`Responde la pregunta ${i + 1}`, 400)
+      })
+      a.puntaje = Math.floor((r.preguntas.filter((p, i) => p.correcta === respuestas[i]).length * 100) / r.preguntas.length)
+      a.resultado = a.puntaje >= r.puntaje_minimo ? 'APROBADO' : 'REPROBADO'
+      a.respondida = new Date().toISOString()
+      a.orden = ++respondidas
+      if (a.resultado === 'REPROBADO') {
+        const destinos = usuarios.filter((x) => x.rol === 'PREVENCIONISTA' && x.empresa_id === r.empresa_id && x.activo !== false).map((x) => x.id)
+        for (const d of new Set([r.registrada_por_id, ...destinos])) {
+          avisar(d, 'CAPACITACION', `${a.trabajador} obtuvo ${a.puntaje} % en "${r.titulo}" (mínimo ${r.puntaje_minimo} %). Queda pendiente una nueva reinducción.`)
+        }
+      }
+      auditar('RESPONDER_PRUEBA', 'realizacion_capacitacion', `${a.trabajador}: ${a.puntaje} % en ${r.titulo}, ${a.resultado}`, r.empresa_id)
+      return esperar(miaPara(mia))
     },
   }
   return Object.assign(api, { buzon })
