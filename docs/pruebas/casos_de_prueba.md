@@ -212,6 +212,17 @@ Pendiente: los criterios 3 y 4 del RF_05 incluyen buscar y asociar por **trabaja
 | CP-08-04 | Base existente | Formato sin configurar (como producción) | Aplicar y revertir la migración 0019 | Se publica una sola vez; si ya estaba configurado, no se toca | ✅ Conforme | `tests_inspeccion.test_migracion_solo_publica_si_sigue_sin_configurar` |
 | CP-08-05 | Tareas del supervisor | Supervisor de la faena | Abrir la inspección desde sus tareas | Muestra el formato con sus 13 condiciones | ✅ Conforme | `pages/inspeccion.test.tsx` |
 
+### RF_09 — Capacitaciones con evaluación (HR-37: contenido, prueba y puntaje mínimo)
+
+| ID | Caso | Precondición | Pasos | Resultado esperado | Estado | Evidencia |
+|---|---|---|---|---|---|---|
+| CP-09-01 | Crear una capacitación | Prevencionista | Título, contenido, preguntas con su respuesta correcta y puntaje mínimo | 201, queda en su empresa y en la bitácora | ✅ Conforme | `tests_capacitaciones.test_el_prevencionista_crea_la_capacitacion_con_su_prueba` |
+| CP-09-02 | Respuesta correcta oculta | Capacitación creada | Consultarla como supervisor y administrador del cliente | La ven sin la respuesta correcta y no la modifican (403); trabajador y revisor, 403 | ✅ Conforme | `tests_capacitaciones.test_permisos_por_rol_y_respuesta_correcta_oculta` |
+| CP-09-03 | Aislamiento entre empresas | Prevencionista de otra empresa | Listar, abrir, editar y crear en la empresa ajena | Lista vacía, 404, 404 y 403; el material ajeno se rechaza | ✅ Conforme | `tests_capacitaciones.test_aislamiento_entre_empresas` |
+| CP-09-04 | Prueba no válida | Prevencionista | Sin preguntas, opciones vacías o repetidas, sin respuesta correcta, puntaje fuera de 1 a 100 | 400 con el número de la pregunta; no se guarda | ✅ Conforme | `tests_capacitaciones.test_validacion_de_los_datos_y_de_la_prueba` |
+| CP-09-05 | Editar y desactivar | Capacitación creada | Cambiar el puntaje y desactivar | Queda en la bitácora; el supervisor deja de verla | ✅ Conforme | `tests_capacitaciones.test_editar_y_desactivar` |
+| CP-09-06 | Pantalla | Prevencionista y supervisor | Crear, editar y desactivar; consultar | Flujo completo desde la app | ✅ Conforme | `pages/capacitaciones.test.tsx` |
+
 ### RF_10 — Firma en canvas
 
 > **Agregado el 20-12-2026 (HR-22).** Esta sección está fuera del alcance del Avance 2. Los casos usan un **mecanismo demostrativo de firma electrónica simple, sin proveedor externo**: una firma manuscrita dibujada en un `<canvas>` y guardada como PNG, sin certificado ni firma electrónica avanzada. En las pruebas, la firma es un PNG generado por el propio código de prueba. El mecanismo, su valor jurídico y sus limitaciones se explican en [`docs/FIRMA_CANVAS.md`](../FIRMA_CANVAS.md).

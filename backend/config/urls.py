@@ -184,3 +184,11 @@ urlpatterns += [
     ruta_empresa('api/notificaciones/<int:pk>/leida/',
                  __import__('operacion.api', fromlist=['x']).NotificacionLeidaView.as_view(), name='notificacion-leida'),
 ]
+
+# RF_09: capacitaciones y reinducciones con evaluación.
+from operacion import api_capacitaciones as cap  # noqa: E402
+
+urlpatterns += [
+    ruta_empresa('api/capacitaciones/', cap.CapacitacionesView.as_view(), name='capacitaciones'),
+    ruta_empresa('api/capacitaciones/<int:pk>/', cap.CapacitacionDetalleView.as_view(), name='capacitacion'),
+]

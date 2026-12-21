@@ -1,6 +1,6 @@
 // Datos ficticios (pauta, etapa 0: 3 clientes y 20 trabajadores ficticios).
 // No contienen información real de personas ni empresas.
-import type { Documento, Empresa, Servicio, TipoDocumento, Trabajador, Usuario } from '../../types'
+import type { Capacitacion, Documento, Empresa, Servicio, TipoDocumento, Trabajador, Usuario } from '../../types'
 
 export const CLAVE_DEMO = 'demo1234'
 /** Clave con que parte una cuenta nueva; se cambia en el primer ingreso. */
@@ -96,4 +96,18 @@ export function documentosIniciales(): Omit<Documento, 'estado'>[] {
     { id: 8, empresa_id: 2, nombre: 'Contrato de trabajo', departamento: 'RRHH', tipo: 'Contrato', carpeta: 'Carpeta de ingreso', trabajador: 'Javier Araya', fecha_carga: enDias(-90), fecha_vencimiento: null, obligatorio: true },
     { id: 9, empresa_id: 2, nombre: 'Examen preocupacional', tipo: 'Examen', departamento: 'PRP', carpeta: 'Capacitación', trabajador: 'Javier Araya', fecha_carga: enDias(-100), fecha_vencimiento: enDias(200), obligatorio: true },
   ]
+}
+
+/** RF_09 (HR-37): capacitación de ejemplo de la demo, con su prueba. */
+export function capacitacionesIniciales(): Omit<Capacitacion, 'material' | 'puede_editar'>[] {
+  return [{
+    id: 1, empresa_id: 1, titulo: 'Trabajo seguro en altura', tipo: 'CAPACITACION', material_id: null, puntaje_minimo: 70, activa: true,
+    creada_por: 'Santi Consultores',
+    contenido: 'Se considera trabajo en altura el que se realiza a 1,8 m o más.\nAntes de subir se revisan el arnés, las líneas de vida y el punto de anclaje.\nSi el equipo está dañado, la tarea no se inicia y se avisa al supervisor.',
+    preguntas: [
+      { enunciado: '¿Desde qué altura se considera trabajo en altura?', opciones: ['1,0 m', '1,8 m', '3,0 m'], correcta: 1 },
+      { enunciado: '¿Cuándo se revisa el arnés?', opciones: ['Antes de cada uso', 'Una vez al año', 'Solo si se cae'], correcta: 0 },
+      { enunciado: 'Si la línea de vida está dañada, ¿qué se hace?', opciones: ['Se usa con cuidado', 'No se inicia la tarea y se avisa al supervisor'], correcta: 1 },
+    ],
+  }]
 }

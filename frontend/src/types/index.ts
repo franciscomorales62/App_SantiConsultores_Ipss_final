@@ -668,3 +668,29 @@ export interface EventoCalendario extends TareaProgramada {
   fecha: string
   estado: 'PENDIENTE' | 'CUMPLIDA' | 'ATRASADA'
 }
+
+/** RF_09 CA1 (HR-37): pregunta de selección múltiple. `correcta` (índice de la opción) solo la recibe quien puede editar. */
+export interface PreguntaPrueba {
+  enunciado: string
+  opciones: string[]
+  correcta?: number
+}
+export type TipoCapacitacion = 'CAPACITACION' | 'REINDUCCION'
+/** RF_09 (HR-37): capacitación con su contenido, prueba y puntaje mínimo de aprobación (%). */
+export interface Capacitacion {
+  id: number
+  empresa_id: number
+  titulo: string
+  tipo: TipoCapacitacion
+  contenido: string
+  /** Documento de apoyo de la empresa (por ejemplo, el PTS). */
+  material_id: number | null
+  material: string | null
+  preguntas: PreguntaPrueba[]
+  puntaje_minimo: number
+  activa: boolean
+  creada_por: string
+  puede_editar: boolean
+}
+export type CapacitacionInput = Pick<Capacitacion, 'empresa_id' | 'titulo' | 'tipo' | 'contenido' | 'material_id' | 'preguntas' | 'puntaje_minimo'>
+export type CapacitacionCambios = Partial<Omit<CapacitacionInput, 'empresa_id'> & { activa: boolean }>

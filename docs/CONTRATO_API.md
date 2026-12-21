@@ -1,6 +1,6 @@
 # Contrato de API entre frontend y backend · SantiApp
 
-Versión del contrato: **2.22** (20-12-2026) · **implementado y verificado** en el backend de este repositorio
+Versión del contrato: **2.23** (21-12-2026) · **implementado y verificado** en el backend de este repositorio
 
 Este documento es el acuerdo entre el frontend (React + TypeScript) y el backend (Django REST Framework).
 Si alguna de las dos partes necesita cambiar algo de lo que aquí se describe, se actualiza este archivo **antes** de programar, se sube la versión del contrato y se avisa al equipo.
@@ -87,6 +87,7 @@ El frontend ya aplica estas reglas para dar una buena experiencia, pero **se pue
 | Subir documentos escaneados | ✔ | ✔ | ✔ | ✔ | | |
 | Dejar observaciones en documentos | ✔ | ✔ | | ✔ | | ✔ |
 | Ver dashboard | ✔ | ✔ | ✔ | ✔ | | ✔ |
+| Crear y editar capacitaciones (RF_09) | ✔ | solo consulta | solo consulta (activas) | su empresa | | |
 
 ---
 
@@ -481,6 +482,15 @@ Errores: `400` si el formato no está publicado, si la versión no existe o si f
 - `TareaProgramada` (y cada evento de `GET /api/calendario/`) agrega: `nombre`, `cargos`, `procedimiento_id`, `procedimiento` (nombre o `null`), `documentos_requeridos` (`[{id, nombre}]`), `creada_por_id`, `creada_por` y `puede_eliminar`.
 - `DELETE /api/tareas-programadas/{id}/`: el SUPERVISOR solo elimina las que él creó (`403` `"Solo puedes eliminar las tareas que creaste"`); una tarea de una faena que no tiene asignada da `404`. Los demás roles que programan eliminan cualquiera de su empresa.
 
+**Capacitaciones con evaluación (RF_09 CA1, HR-37):**
+- `GET /api/capacitaciones/` → `Capacitacion[]`, de la más reciente a la más antigua. `GET /api/capacitaciones/{id}/` → una.
+- `Capacitacion`: `id`, `empresa_id`, `titulo`, `tipo` (`CAPACITACION` o `REINDUCCION`), `contenido`, `material_id` y `material` (documento de apoyo y su nombre, o `null`), `preguntas`, `puntaje_minimo` (%), `activa`, `creada_por` y `puede_editar`.
+- `preguntas`: `[{ "enunciado", "opciones": ["…"], "correcta": 1 }]`. `correcta` es el índice de la opción correcta y **solo se envía a quien puede editar** (SUPER_ADMIN y PREVENCIONISTA); los demás roles no la reciben.
+- `POST /api/capacitaciones/` → `{ empresa_id, titulo, tipo, contenido, puntaje_minimo, preguntas, material_id? }` → `201`. `PATCH /api/capacitaciones/{id}/` cambia los campos enviados, incluido `activa`; `empresa_id` no se modifica.
+- Límites (`400` con el detalle, que indica el número de la pregunta): título de 180 caracteres, contenido de 20.000, puntaje entero de 1 a 100, de 1 a 50 preguntas, de 2 a 6 opciones distintas por pregunta y una sola correcta. El material debe ser un documento de la misma empresa.
+- Permisos: crean y editan SUPER_ADMIN y PREVENCIONISTA (el resto, `403`); ADMIN_CLIENTE consulta todas las de su empresa y SUPERVISOR solo las activas; TRABAJADOR y REVISOR, `403`. Una capacitación de otra empresa da `404`.
+- No se eliminan: se desactivan. Bitácora: `CREAR`, `EDITAR`, `ACTIVAR` y `DESACTIVAR` sobre `capacitacion`.
+
 **`POST /api/registros/{id}/validacion/`** → `{ "estado": "APROBADO" | "RECHAZADO", "motivo": "texto" }` → `Registro`.
 `400 { "detail": "Indica el motivo del rechazo" }` si se rechaza sin motivo. Solo roles validadores (sección 4). HR-09: el documento del registro pasa de `PENDIENTE` a su estado por fecha al aprobarse, o a `RECHAZADO` (con el motivo) al rechazarse.
 
@@ -500,6 +510,7 @@ Errores: `400` si el formato no está publicado, si la versión no existe o si f
 | 1.1 | 29-11-2026 | Reunión con la clienta: subida de documentos escaneados, observaciones con fecha "actualizar hasta", campo `escaneo` y `codigo_ref` en formatos. |
 | 1.2 | 29-11-2026 | RF_01 login con RUT de empresa y bloqueo 5/15 min; RF_04 crear/editar/desactivar usuarios; RF_05 carpetas por empresa (crear, renombrar, eliminar vacía) y filtros; RF_06 carga masiva con validación por archivo. |
 | 2.1 | 29-11-2026 | Ingreso solo con correo y contraseña; si la persona está en varias empresas, `409` con la lista para elegir. `POST /api/auth/cambiar-empresa/` y `empresas_disponibles` en `/auth/yo/`. El RUT de empresa ya no se escribe al iniciar sesión. |
+| 2.23 | 21-12-2026 | RF_09 CA1 (HR-37): `/api/capacitaciones/` con contenido, prueba de selección múltiple y puntaje mínimo; la respuesta correcta solo la recibe quien puede editar. |
 | 2.22 | 20-12-2026 | HR-23 (H-14, H-25): `GET /api/cumplimiento/` con el porcentaje por empresa, faena, departamento o carpeta, calculado en el servidor; `sin_requisitos` en vez de 100 %. Requisitos y alertas sin una consulta por requisito. |
 | 2.21 | 20-12-2026 | HR-21 (H-10): `GET /api/registros/{id}/` con valores, campos de su versión, firmas con su constancia, firmas pendientes y validación. La lista de registros va de los más recientes a los más antiguos. |
 | 2.20 | 20-12-2026 | RF_10 CA5 y CA6, RNF_03 (HR-20): `GET /api/documentos/{id}/verificar/` con el archivo, los datos del registro, las constancias y las firmas a distancia. |

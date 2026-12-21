@@ -437,3 +437,30 @@ class FirmanteSolicitud(models.Model):
             models.UniqueConstraint(fields=('solicitud', 'orden'), name='orden_unico_por_solicitud'),
             models.UniqueConstraint(fields=('solicitud', 'usuario'), name='firmante_unico_por_solicitud'),
         ]
+
+
+class Capacitacion(models.Model):
+    """RF_09 CA1 (HR-37): capacitación o reinducción con su prueba de selección múltiple.
+
+    `preguntas`: [{enunciado, opciones: [texto], correcta: índice}]. No se elimina: se desactiva y deja de ofrecerse
+    en terreno.
+    """
+    class Tipo(models.TextChoices):
+        CAPACITACION = 'CAPACITACION', 'Capacitación'
+        REINDUCCION = 'REINDUCCION', 'Reinducción'
+
+    empresa = models.ForeignKey(Empresa, on_delete=models.PROTECT, related_name='capacitaciones')
+    titulo = models.CharField(max_length=180)
+    tipo = models.CharField(max_length=12, choices=Tipo.choices, default=Tipo.CAPACITACION)
+    contenido = models.TextField()
+    material = models.ForeignKey(Documento, on_delete=models.SET_NULL, null=True, blank=True,
+                                 related_name='capacitaciones_material')
+    preguntas = models.JSONField()
+    puntaje_minimo = models.PositiveSmallIntegerField()
+    activa = models.BooleanField(default=True)
+    creada_por = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT,
+                                   related_name='capacitaciones_creadas')
+    creada = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ('-creada', '-id')

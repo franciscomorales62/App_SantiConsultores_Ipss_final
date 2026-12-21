@@ -3,7 +3,7 @@ import { ApiError } from './types'
 import type {
   CambioEstadoDocumento, Carpeta, Documento, DocumentoRequerido, DocumentoInput, Empresa, EmpresaInput, Formato, Registro, RegistroDetalle, ResumenCarga, Rol, Servicio, Sesion, SupervisorFaena,
   Trabajador, Usuario, UsuarioInput,
-  Alerta, Cumplimiento, EntradaBitacora, EventoCalendario, FirmantePosible, Notificacion, Requisito, SolicitudFirma, VerificacionDocumento, VerificacionRegistro, TareaProgramada, TipoDocumento,
+  Alerta, Capacitacion, Cumplimiento, EntradaBitacora, EventoCalendario, FirmantePosible, Notificacion, Requisito, SolicitudFirma, VerificacionDocumento, VerificacionRegistro, TareaProgramada, TipoDocumento,
 } from '../types'
 import { formatearRut } from '../utils/rut'
 
@@ -319,6 +319,9 @@ export function crearHttpApi(baseUrl: string, almacen: AlmacenTokens | (() => st
     programarTarea: (datos) => post<TareaProgramada>('/tareas-programadas/', datos),
     eliminarTareaProgramada: (id) => pedir<void>(`/tareas-programadas/${id}/`, { method: 'DELETE' }),
     calendario: (desde, hasta) => pedir<EventoCalendario[]>(`/calendario/?desde=${desde}&hasta=${hasta}`),
+    listarCapacitaciones: () => pedir<Capacitacion[]>('/capacitaciones/'),
+    crearCapacitacion: (datos) => post<Capacitacion>('/capacitaciones/', datos),
+    editarCapacitacion: (id, cambios) => post<Capacitacion>(`/capacitaciones/${id}/`, cambios, 'PATCH'),
     validarRegistro: (id, estado, motivo) => post<Registro>(`/registros/${id}/validacion/`, { estado, motivo }),
   }
 }

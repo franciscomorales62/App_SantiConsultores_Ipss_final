@@ -1,11 +1,11 @@
 import type { ApiService } from '../types'
 import { ApiError, datosDeFormato } from '../types'
 import type {
-  Alerta, Campo, CambioEstadoDocumento, Carpeta, Departamento, Documento, GrupoCumplimiento, DocumentoRequerido, Empresa, EstadoDocumento, EstadoRequisito, EmpresaInput, EntradaBitacora, EventoCalendario, FirmaRegistro, Formato, Registro, RegistroDetalle, Requisito, Servicio, ServicioInput,
+  Alerta, Campo, CambioEstadoDocumento, Capacitacion, Carpeta, Departamento, Documento, GrupoCumplimiento, DocumentoRequerido, Empresa, EstadoDocumento, EstadoRequisito, EmpresaInput, EntradaBitacora, EventoCalendario, FirmaRegistro, Formato, Registro, RegistroDetalle, Requisito, Servicio, ServicioInput,
   FirmantePosible, Notificacion, SolicitudFirma, SupervisorFaena, VerificacionDocumento, VerificacionRegistro, TareaProgramada, TipoDocumento, Trabajador, TrabajadorCambios, Usuario, UsuarioInput, ValorCampo,
 } from '../../types'
 import {
-  puedeAccederEmpresa, puedeCargarDocumentos, puedeGestionarCarpetas, puedeGestionarUsuarios, puedeObservar, puedeValidar, rolesAsignables,
+  puedeAccederEmpresa, puedeCargarDocumentos, puedeEditarCapacitaciones, puedeGestionarCarpetas, puedeGestionarUsuarios, puedeObservar, puedeValidar, rolesAsignables,
 } from '../../auth/permissions'
 import { MAX_ARCHIVOS_LOTE, validarArchivo } from '../../utils/archivos'
 import { semaforo } from '../../utils/cumplimiento'
@@ -14,7 +14,7 @@ import { formatearRut, limpiarRut, validarRut } from '../../utils/rut'
 import { agregarVersion, PATRON_CODIGO, validarConfiguracion, versionActual } from '../../utils/constructor'
 import { evaluaAptitud, FIRMA_PENDIENTE, filasConFirmaPendiente, PREGUNTA_APTITUD, resultadoRegistro, validarRegistro as validarValores } from '../../utils/validacion'
 import {
-  CLAVE_DEMO, CLAVE_INICIAL, documentosIniciales, empresasIniciales, serviciosIniciales, tiposDocumentoIniciales, trabajadoresIniciales,
+  capacitacionesIniciales, CLAVE_DEMO, CLAVE_INICIAL, documentosIniciales, empresasIniciales, serviciosIniciales, tiposDocumentoIniciales, trabajadoresIniciales,
   usuariosIniciales,
 } from './data'
 import { carpetasIniciales, formatosIniciales } from './formatos'
@@ -319,6 +319,52 @@ export function crearMockApi(retardoMs = 250): MockApi {
     const u = usuarios.find((x) => x.id === sesionActual)
     bitacora.push({ id: bitacora.length + 1, fecha: new Date().toISOString(), empresa_id: empresaId, usuario: u?.nombre ?? 'anónimo',
       rol: u?.rol ?? '', accion, objeto, objeto_id: '', detalle })
+  }
+  // RF_09 CA1 (HR-37): capacitaciones con su prueba. La respuesta correcta solo la recibe quien puede editar.
+  type CapacitacionMock = Omit<Capacitacion, 'material' | 'puede_editar'>
+  let capacitaciones: CapacitacionMock[] = capacitacionesIniciales()
+  const textoLimpio = (x: unknown) => (typeof x === 'string' ? x.trim().replace(/\s+/g, ' ') : '')
+  const capacitacionesVisibles = (u: Usuario) => {
+    if (u.rol === 'TRABAJADOR' || u.rol === 'REVISOR') throw new ApiError('Tu rol no puede ver las capacitaciones de la empresa', 403)
+    return capacitaciones.filter((c) => puedeAccederEmpresa(u, c.empresa_id) && (c.activa || u.rol !== 'SUPERVISOR'))
+  }
+  const capacitacionPara = (u: Usuario, c: CapacitacionMock): Capacitacion => {
+    const edita = puedeEditarCapacitaciones(u.rol)
+    return {
+      ...c, puede_editar: edita, material: documentos.find((d) => d.id === c.material_id)?.nombre ?? null,
+      preguntas: c.preguntas.map(({ enunciado, opciones, correcta }) => ({ enunciado, opciones: [...opciones], ...(edita ? { correcta } : {}) })),
+    }
+  }
+  function validarCapacitacion(u: Usuario, c: CapacitacionMock): CapacitacionMock {
+    const falla = (m: string) => new ApiError(m, 400)
+    const titulo = textoLimpio(c.titulo)
+    if (!titulo) throw falla('Indica el título de la capacitación')
+    if (titulo.length > 180) throw falla('El título admite hasta 180 caracteres')
+    if (c.tipo !== 'CAPACITACION' && c.tipo !== 'REINDUCCION') throw falla('Elige si es una capacitación o una reinducción')
+    const contenido = c.contenido.trim()
+    if (!contenido) throw falla('Escribe el contenido de la capacitación')
+    if (contenido.length > 20000) throw falla('El contenido admite hasta 20000 caracteres')
+    if (!Number.isInteger(c.puntaje_minimo) || c.puntaje_minimo < 1 || c.puntaje_minimo > 100) throw falla('El puntaje mínimo debe ser un número entero entre 1 y 100')
+    if (c.preguntas.length === 0) throw falla('Agrega al menos una pregunta a la prueba')
+    if (c.preguntas.length > 50) throw falla('La prueba admite hasta 50 preguntas')
+    const preguntas = c.preguntas.map((p, i) => {
+      const n = i + 1
+      const enunciado = textoLimpio(p.enunciado)
+      if (!enunciado) throw falla(`Pregunta ${n}: escribe el enunciado`)
+      if (enunciado.length > 500) throw falla(`Pregunta ${n}: el enunciado admite hasta 500 caracteres`)
+      if (p.opciones.length < 2 || p.opciones.length > 6) throw falla(`Pregunta ${n}: indica de 2 a 6 opciones`)
+      const opciones = p.opciones.map(textoLimpio)
+      if (opciones.some((o) => !o)) throw falla(`Pregunta ${n}: hay una opción vacía`)
+      if (opciones.some((o) => o.length > 300)) throw falla(`Pregunta ${n}: cada opción admite hasta 300 caracteres`)
+      if (new Set(opciones.map((o) => o.toLowerCase())).size !== opciones.length) throw falla(`Pregunta ${n}: hay opciones repetidas`)
+      if (p.correcta === undefined || !Number.isInteger(p.correcta) || p.correcta < 0 || p.correcta >= opciones.length) throw falla(`Pregunta ${n}: marca la respuesta correcta`)
+      return { enunciado, opciones, correcta: p.correcta }
+    })
+    const material_id = c.material_id || null
+    if (material_id && !documentos.some((d) => d.id === material_id && d.empresa_id === c.empresa_id && documentoVisible(u, d))) {
+      throw falla('El material debe ser un documento de la empresa')
+    }
+    return { ...c, titulo, contenido, preguntas, material_id }
   }
   /** Tarea guardada; `puede_eliminar` depende de quién la consulta (HR-27). */
   type TareaMock = Omit<TareaProgramada, 'puede_eliminar'>
@@ -1445,6 +1491,31 @@ export function crearMockApi(retardoMs = 250): MockApi {
         }
       }
       return esperar(eventos)
+    },
+
+    // RF_09 (HR-37)
+    async listarCapacitaciones() {
+      const u = usuarioActual()
+      return esperar(capacitacionesVisibles(u).map((c) => capacitacionPara(u, c)).sort((a, b) => b.id - a.id))
+    },
+    async crearCapacitacion(datos) {
+      const u = usuarioActual()
+      if (!puedeEditarCapacitaciones(u.rol)) throw new ApiError('Tu rol no puede crear capacitaciones', 403)
+      if (!puedeAccederEmpresa(u, datos.empresa_id)) throw new ApiError('No tienes acceso a esa empresa', 403)
+      const c = validarCapacitacion(u, { ...datos, id: Math.max(0, ...capacitaciones.map((x) => x.id)) + 1, activa: true, creada_por: u.nombre })
+      capacitaciones = [...capacitaciones, c]
+      auditar('CREAR', 'capacitacion', `${c.titulo} (${c.preguntas.length} preguntas, mínimo ${c.puntaje_minimo} %)`, c.empresa_id)
+      return esperar(capacitacionPara(u, c))
+    },
+    async editarCapacitacion(id, cambios) {
+      const u = usuarioActual()
+      const antes = capacitacionesVisibles(u).find((x) => x.id === id)
+      if (!antes) throw new ApiError('Capacitación no encontrada', 404)
+      if (!puedeEditarCapacitaciones(u.rol)) throw new ApiError('Tu rol no puede modificar capacitaciones', 403)
+      const c = validarCapacitacion(u, { ...antes, ...cambios, id, empresa_id: antes.empresa_id })
+      capacitaciones = capacitaciones.map((x) => (x.id === id ? c : x))
+      auditar(antes.activa === c.activa ? 'EDITAR' : c.activa ? 'ACTIVAR' : 'DESACTIVAR', 'capacitacion', c.titulo, c.empresa_id)
+      return esperar(capacitacionPara(u, c))
     },
   }
   return Object.assign(api, { buzon })

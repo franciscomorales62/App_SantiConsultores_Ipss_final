@@ -3,7 +3,7 @@ import type {
   Campo, Carpeta, Documento, DocumentoInput, Empresa, EmpresaInput, EstadoFormato, EstadoRegistro, Formato, Registro,
   ObservacionInput, OpcionEmpresa, RegistroDetalle, RegistroInput, Servicio, ServicioCambios, ServicioInput, Sesion, SupervisorFaena, Trabajador, TrabajadorCambios,
   TrabajadorInput, Usuario, ValidacionDocumento,
-  Alerta, Cumplimiento, EntradaBitacora, EventoCalendario, NivelCumplimiento, FirmantePosible, Notificacion, Requisito, SolicitudFirma, VerificacionDocumento, VerificacionRegistro, RequisitoInput, TareaProgramada, TareaProgramadaInput, TipoDocumento, TipoDocumentoInput,
+  Alerta, Capacitacion, CapacitacionCambios, CapacitacionInput, Cumplimiento, EntradaBitacora, EventoCalendario, NivelCumplimiento, FirmantePosible, Notificacion, Requisito, SolicitudFirma, VerificacionDocumento, VerificacionRegistro, RequisitoInput, TareaProgramada, TareaProgramadaInput, TipoDocumento, TipoDocumentoInput,
 } from '../types'
 
 /** Datos editables de un formato (la configuración de campos va aparte, como versión). */
@@ -136,6 +136,10 @@ export interface ApiService {
   programarTarea(datos: TareaProgramadaInput): Promise<TareaProgramada>
   eliminarTareaProgramada(id: number): Promise<void>
   calendario(desde: string, hasta: string): Promise<EventoCalendario[]>
+  // RF_09: capacitaciones con evaluación
+  listarCapacitaciones(): Promise<Capacitacion[]>
+  crearCapacitacion(datos: CapacitacionInput): Promise<Capacitacion>
+  editarCapacitacion(id: number, cambios: CapacitacionCambios): Promise<Capacitacion>
 }
 
 export class ApiError extends Error {

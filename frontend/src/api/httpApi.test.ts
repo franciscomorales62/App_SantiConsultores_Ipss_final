@@ -223,6 +223,20 @@ describe('httpApi · elegir y cambiar empresa', () => {
     expect(refresh).toBe('R2')
   })
 
+  it('capacitaciones: rutas y métodos (RF_09, HR-37)', async () => {
+    const fetchMock = vi.fn(() => respuesta(200, []))
+    vi.stubGlobal('fetch', fetchMock)
+    const api = crearHttpApi('/api', () => 't')
+    const datos = { empresa_id: 1, titulo: 'T', tipo: 'CAPACITACION' as const, contenido: 'C', material_id: null, puntaje_minimo: 70, preguntas: [] }
+    await api.listarCapacitaciones()
+    await api.crearCapacitacion(datos)
+    await api.editarCapacitacion(5, { activa: false })
+    const [listar, crear, editar] = llamadasDe(fetchMock)
+    expect(listar[0]).toBe('/api/capacitaciones/')
+    expect([crear[0], crear[1].method, cuerpo(crear)]).toEqual(['/api/capacitaciones/', 'POST', datos])
+    expect([editar[0], editar[1].method, cuerpo(editar)]).toEqual(['/api/capacitaciones/5/', 'PATCH', { activa: false }])
+  })
+
   it('restablecer: verifica el enlace y envía la clave nueva sin token (HR-05)', async () => {
     const fetchMock = vi.fn(() => respuesta(204))
     vi.stubGlobal('fetch', fetchMock)

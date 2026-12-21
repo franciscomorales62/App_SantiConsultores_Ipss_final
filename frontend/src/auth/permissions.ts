@@ -1,7 +1,7 @@
 // Matriz de permisos por rol (RF_02), según la pauta SC-PAU-APP-01, sección 4.
 import type { Rol, Usuario } from '../types'
 
-export type Seccion = 'tareas' | 'dashboard' | 'formatos' | 'registros' | 'empresas' | 'usuarios' | 'documentos' | 'requisitos' | 'calendario' | 'faenas' | 'bitacora' | 'por-firmar'
+export type Seccion = 'tareas' | 'dashboard' | 'formatos' | 'registros' | 'empresas' | 'usuarios' | 'documentos' | 'requisitos' | 'calendario' | 'faenas' | 'capacitaciones' | 'bitacora' | 'por-firmar'
 
 export const NOMBRE_ROL: Record<Rol, string> = {
   SUPER_ADMIN: 'Super administrador',
@@ -14,10 +14,10 @@ export const NOMBRE_ROL: Record<Rol, string> = {
 
 // HR-18: la bandeja "Por firmar" es para todos los roles (cualquier cuenta de la empresa puede ser firmante).
 export const PERMISOS: Record<Rol, Seccion[]> = {
-  SUPER_ADMIN: ['dashboard', 'formatos', 'registros', 'empresas', 'usuarios', 'documentos', 'requisitos', 'calendario', 'faenas', 'bitacora', 'por-firmar'],
-  ADMIN_CLIENTE: ['dashboard', 'formatos', 'registros', 'usuarios', 'documentos', 'requisitos', 'calendario', 'faenas', 'bitacora', 'por-firmar'],
-  SUPERVISOR: ['tareas', 'dashboard', 'registros', 'documentos', 'calendario', 'faenas', 'por-firmar'],
-  PREVENCIONISTA: ['tareas', 'dashboard', 'registros', 'documentos', 'requisitos', 'calendario', 'faenas', 'por-firmar'],
+  SUPER_ADMIN: ['dashboard', 'formatos', 'registros', 'empresas', 'usuarios', 'documentos', 'requisitos', 'calendario', 'faenas', 'capacitaciones', 'bitacora', 'por-firmar'],
+  ADMIN_CLIENTE: ['dashboard', 'formatos', 'registros', 'usuarios', 'documentos', 'requisitos', 'calendario', 'faenas', 'capacitaciones', 'bitacora', 'por-firmar'],
+  SUPERVISOR: ['tareas', 'dashboard', 'registros', 'documentos', 'calendario', 'faenas', 'capacitaciones', 'por-firmar'],
+  PREVENCIONISTA: ['tareas', 'dashboard', 'registros', 'documentos', 'requisitos', 'calendario', 'faenas', 'capacitaciones', 'por-firmar'],
   TRABAJADOR: ['documentos', 'por-firmar'],
   REVISOR: ['dashboard', 'documentos', 'requisitos', 'bitacora', 'por-firmar'],
 }
@@ -91,4 +91,9 @@ export function puedeAsignarSupervisores(rol: Rol): boolean {
 /** RF_13 CA2 (HR-27): el supervisor también programa, en sus faenas asignadas. */
 export function puedeProgramarTareas(rol: Rol): boolean {
   return rol === 'SUPER_ADMIN' || rol === 'ADMIN_CLIENTE' || rol === 'PREVENCIONISTA' || rol === 'SUPERVISOR'
+}
+
+/** RF_09 CA1 (HR-37): quién crea capacitaciones y ve la respuesta correcta de su prueba. */
+export function puedeEditarCapacitaciones(rol: Rol): boolean {
+  return rol === 'SUPER_ADMIN' || rol === 'PREVENCIONISTA'
 }
