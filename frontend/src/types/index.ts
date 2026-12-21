@@ -706,6 +706,8 @@ export interface AsistenteCapacitacion {
   /** Porcentaje de respuestas correctas, redondeado hacia abajo. */
   puntaje: number | null
   respondida: string | null
+  /** PDF de respaldo firmado (HR-39); existe desde que responde. */
+  documento_archivo: string | null
   /** Sin cuenta no puede responder: su prueba queda pendiente. */
   con_cuenta: boolean
 }
@@ -724,7 +726,11 @@ export interface RealizacionCapacitacion {
   puntaje_minimo: number
   asistentes: AsistenteCapacitacion[]
 }
-export type RealizacionInput = Pick<RealizacionCapacitacion, 'capacitacion_id' | 'servicio_id' | 'fecha' | 'hora' | 'lugar'> & { trabajadores: number[] }
+export type RealizacionInput = Pick<RealizacionCapacitacion, 'capacitacion_id' | 'servicio_id' | 'fecha' | 'hora' | 'lugar'> & {
+  trabajadores: number[]
+  /** Firma en canvas de quien realizó la capacitación (HR-39). */
+  firma: string
+}
 export interface ReinduccionPendiente {
   trabajador_id: number
   trabajador: string
@@ -752,6 +758,8 @@ export interface MiCapacitacion {
   puntaje_minimo: number
   material: string | null
   material_archivo: string | null
+  /** Mi PDF de respaldo firmado (HR-39). */
+  documento_archivo: string | null
   preguntas: Pick<PreguntaPrueba, 'enunciado' | 'opciones'>[]
   resultado: ResultadoPrueba
   puntaje: number | null

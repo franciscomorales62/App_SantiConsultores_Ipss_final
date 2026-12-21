@@ -145,7 +145,7 @@ export interface ApiService {
   registrarRealizacion(datos: RealizacionInput): Promise<RealizacionCapacitacion>
   reinduccionesPendientes(): Promise<ReinduccionPendiente[]>
   misCapacitaciones(): Promise<MiCapacitacion[]>
-  responderPrueba(id: number, respuestas: number[]): Promise<MiCapacitacion>
+  responderPrueba(id: number, respuestas: number[], firma: string): Promise<MiCapacitacion>
 }
 
 export class ApiError extends Error {

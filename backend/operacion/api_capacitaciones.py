@@ -3,11 +3,14 @@
 HR-38 (CA2, CA3): el supervisor registra la realización en su faena con los asistentes; cada uno responde la prueba
 una vez desde su propia cuenta y el servidor calcula el puntaje. Bajo el mínimo queda una reinducción pendiente.
 
+HR-39 (CA4): quien la realizó firma al registrarla y el trabajador al enviar su prueba; ahí se guarda su PDF.
+
 HR-37 (CA1): el prevencionista define la capacitación con su contenido, una prueba de selección múltiple y el puntaje
 mínimo de aprobación. La respuesta correcta solo la recibe quien puede editarla: ningún otro rol la ve por la API.
 """
 from django.contrib.auth import get_user_model
 from django.db import transaction
+from django.db.models import Q
 from django.utils import timezone
 from rest_framework.exceptions import NotFound
 from rest_framework.permissions import IsAuthenticated
@@ -22,8 +25,11 @@ from .api import (
     fecha_o_nada, nombre_de, nomina_de, puede,
 )
 from .api_firmas import Conflicto
-from .models import AsistenteCapacitacion, Capacitacion, Notificacion, RealizacionCapacitacion, TrabajadorNomina
+from .firmas import hash_imagen, nombre_firmante
+from .models import AsistenteCapacitacion, Capacitacion, Firma, Notificacion, RealizacionCapacitacion, TrabajadorNomina
 from .notificaciones import prevencionistas_de
+from .pdf_capacitacion import crear_documento, guardar_pdf
+from .reglas import error_firma
 from .solicitudes import cuenta_de_trabajador, ruts_con_cuenta
 
 ROLES_EDITAN = (SUPER_ADMIN, PREVENCIONISTA)
@@ -194,8 +200,31 @@ def realizacion_json(r, con_cuenta):
             'lugar': r.lugar, 'registrada_por': nombre_de(r.registrada_por), 'puntaje_minimo': r.puntaje_minimo,
             'asistentes': [{'id': a.id, 'trabajador_id': a.trabajador_id, 'trabajador': a.trabajador.nombre,
                             'resultado': a.resultado, 'puntaje': a.puntaje, 'respondida': _momento(a.respondida),
-                            'con_cuenta': (a.trabajador.empresa_id, a.trabajador.rut) in con_cuenta}
+                            'documento_archivo': _descarga(a.documento_id), 'con_cuenta': (a.trabajador.empresa_id, a.trabajador.rut) in con_cuenta}
                            for a in r.asistentes.all()]}
+
+
+def _descarga(documento_id):
+    return f'/api/documentos/{documento_id}/descargar/' if documento_id else None
+
+
+def firma_valida(imagen):
+    motivo = error_firma(imagen) if imagen else 'Falta la firma'
+    if motivo:
+        error(motivo)
+    return imagen
+
+
+def firmar(request, realizacion, campo_id, etiqueta, imagen, modalidad, **quien):
+    """Constancia de una firma dibujada por la propia cuenta (HR-16): imagen, SHA-256, fecha, equipo e IP."""
+    f = Firma.objects.create(
+        realizacion=realizacion, campo_id=campo_id, etiqueta=etiqueta, firmante_usuario=request.user, modalidad=modalidad,
+        identificacion=Firma.Identificacion.SESION, imagen=imagen, imagen_sha256=hash_imagen(imagen),
+        capturada_en=timezone.now(), capturada_por=request.user,
+        dispositivo=request.META.get('HTTP_USER_AGENT', '')[:255], ip=request.META.get('REMOTE_ADDR'), **quien)
+    _auditar(request, 'FIRMAR', 'firma', f.id, f'{realizacion.titulo} · {etiqueta} · {nombre_firmante(f)}',
+             realizacion.capacitacion.empresa)
+    return f
 
 
 def _momento(fecha):
@@ -286,6 +315,7 @@ class RealizacionesView(APIView):
         if len(lugar) > 180:
             error('El lugar admite hasta 180 caracteres')
         trabajadores = asistentes_validos(d.get('trabajadores'), servicio)
+        firma = firma_valida(d.get('firma'))
         con_cuenta, sin_cuenta = [], []
         for t in trabajadores:
             cuenta = cuenta_de_trabajador(t)
@@ -300,6 +330,7 @@ class RealizacionesView(APIView):
                 puntaje_minimo=c.puntaje_minimo)
             AsistenteCapacitacion.objects.bulk_create(
                 [AsistenteCapacitacion(realizacion=r, trabajador=t) for t in trabajadores])
+            firmar(request, r, Firma.REALIZADOR, 'Quien realizó la capacitación', firma, Firma.Modalidad.PRESENCIAL)
             avisar(con_cuenta, c.empresa, f'Tienes una prueba por responder: "{r.titulo}". Está en Capacitaciones.')
             if sin_cuenta:
                 avisar(administradores_de(c.empresa), c.empresa,
@@ -342,10 +373,13 @@ def asistencias_propias(usuario):
     return AsistenteCapacitacion.objects.filter(trabajador=ficha) if ficha else AsistenteCapacitacion.objects.none()
 
 
-def material_de_asistente(usuario, pk):
-    a = asistencias_propias(usuario).filter(realizacion__material_id=pk).select_related(
-        'realizacion__material__carpeta__departamento__empresa').first()
-    return a.realizacion.material if a else None
+def documento_de_asistente(usuario, pk):
+    """El material de apoyo de una capacitación propia o el PDF de la propia prueba."""
+    a = asistencias_propias(usuario).filter(Q(realizacion__material_id=pk) | Q(documento_id=pk)).select_related(
+        'documento__carpeta__departamento__empresa', 'realizacion__material__carpeta__departamento__empresa').first()
+    if a is None:
+        return None
+    return a.documento if a.documento_id == pk else a.realizacion.material
 
 
 def propia_json(a, pendientes):
@@ -353,7 +387,8 @@ def propia_json(a, pendientes):
     return {'id': a.id, 'titulo': r.titulo, 'tipo': r.tipo, 'contenido': r.contenido, 'servicio': r.servicio.nombre,
             'fecha': r.fecha.isoformat(), 'hora': r.hora, 'lugar': r.lugar, 'puntaje_minimo': r.puntaje_minimo,
             'material': r.material.nombre if r.material_id else None,
-            'material_archivo': f'/api/documentos/{r.material_id}/descargar/' if r.material_id and r.material.archivo else None,
+            'material_archivo': _descarga(r.material_id) if r.material_id and r.material.archivo else None,
+            'documento_archivo': _descarga(a.documento_id),
             # Nunca lleva la respuesta correcta: la misma prueba se repite en la reinducción.
             'preguntas': [{'enunciado': p['enunciado'], 'opciones': p['opciones']} for p in r.preguntas],
             'resultado': a.resultado, 'puntaje': a.puntaje, 'respondida': _momento(a.respondida),
@@ -391,12 +426,18 @@ class ResponderPruebaView(APIView):
             for n, (p, x) in enumerate(zip(r.preguntas, respuestas), 1):
                 if isinstance(x, bool) or not isinstance(x, int) or not 0 <= x < len(p['opciones']):
                     error(f'Responde la pregunta {n}')
+            firma = firma_valida(request.data.get('firma'))
             correctas = sum(p['correcta'] == x for p, x in zip(r.preguntas, respuestas))
             # Hacia abajo: así 69,6 % no se muestra como 70 % ni aprueba con un mínimo de 70.
             a.puntaje = correctas * 100 // len(r.preguntas)
             a.resultado = Resultado.APROBADO if a.puntaje >= r.puntaje_minimo else Resultado.REPROBADO
             a.respuestas, a.respondida = respuestas, timezone.now()
-            a.save(update_fields=['respuestas', 'puntaje', 'resultado', 'respondida'])
+            # HR-39: el documento existe antes que la firma (que no se modifica después) y el PDF, al final, las muestra.
+            a.documento = crear_documento(a, request.user)
+            a.save(update_fields=['respuestas', 'puntaje', 'resultado', 'respondida', 'documento'])
+            firmar(request, r, Firma.ASISTENTE, 'Trabajador: asistencia y resultado', firma, Firma.Modalidad.DISTANCIA,
+                   firmante_nomina=a.trabajador, documento=a.documento)
+            guardar_pdf(a)
             empresa = r.capacitacion.empresa
             if a.resultado == Resultado.REPROBADO:
                 avisar([r.registrada_por, *prevencionistas_de(empresa)], empresa,

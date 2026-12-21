@@ -1,5 +1,6 @@
 import { useCallback, useState, type FormEvent } from 'react'
 import { useApi } from '../api/ApiContext'
+import { FirmaPad } from '../components/campos/FirmaPad'
 import { useCarga } from '../hooks/useCarga'
 import type { MiCapacitacion } from '../types'
 import { TEXTO_TIPO_CAPACITACION, fechaCorta } from '../utils/capacitaciones'
@@ -9,6 +10,7 @@ import { InsigniaResultado } from '../components/InsigniaResultado'
 function Prueba({ c, onLista }: { c: MiCapacitacion; onLista(r: MiCapacitacion): void }) {
   const api = useApi()
   const [respuestas, setRespuestas] = useState<(number | null)[]>(c.preguntas.map(() => null))
+  const [firma, setFirma] = useState<string | null>(null)
   const [enviando, setEnviando] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const faltan = respuestas.filter((r) => r === null).length
@@ -19,10 +21,14 @@ function Prueba({ c, onLista }: { c: MiCapacitacion; onLista(r: MiCapacitacion):
       setError(faltan === 1 ? 'Falta 1 pregunta por responder.' : `Faltan ${faltan} preguntas por responder.`)
       return
     }
+    if (!firma) {
+      setError('Falta tu firma.')
+      return
+    }
     setEnviando(true)
     setError(null)
     try {
-      onLista(await api.responderPrueba(c.id, respuestas as number[]))
+      onLista(await api.responderPrueba(c.id, respuestas as number[], firma))
     } catch (err) {
       setError((err as Error).message)
       setEnviando(false)
@@ -53,8 +59,12 @@ function Prueba({ c, onLista }: { c: MiCapacitacion; onLista(r: MiCapacitacion):
           </div>
         </fieldset>
       ))}
+      <div className="campo ancho" role="group" aria-label="Tu firma" style={{ marginTop: '1rem' }}>
+        <span className="etq-campo">Tu firma: confirma tu asistencia y tus respuestas</span>
+        <FirmaPad valor={firma} onCambio={setFirma} etiqueta={c.titulo} />
+      </div>
       {error && <p className="error" role="alert">{error}</p>}
-      <div className="acciones"><button className="btn" type="submit" disabled={enviando}>Enviar respuestas</button></div>
+      <div className="acciones"><button className="btn" type="submit" disabled={enviando}>Firmar y enviar</button></div>
     </form>
   )
 }
@@ -91,6 +101,12 @@ export function MisCapacitaciones({ soloSiHay = false }: { soloSiHay?: boolean }
                 <InsigniaResultado resultado={c.resultado} puntaje={c.puntaje} />
               </div>
               {c.reinduccion_pendiente && <p className="sub-claro">No alcanzaste el mínimo de {c.puntaje_minimo} %: tienes pendiente una nueva reinducción.</p>}
+              {c.documento_archivo && (
+                <button type="button" className="btn-texto" aria-label={`Descargar el PDF de ${c.titulo}`}
+                  onClick={() => api.descargarArchivo(c.documento_archivo!, `${c.titulo}.pdf`).catch((e) => setAviso({ texto: (e as Error).message, ok: false }))}>
+                  ⇩ Descargar mi PDF firmado
+                </button>
+              )}
               {c.resultado === 'PENDIENTE' && (abierta === c.id ? (
                 <Prueba c={c} onLista={(r) => {
                   setAbierta(null)

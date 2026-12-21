@@ -212,7 +212,7 @@ Pendiente: los criterios 3 y 4 del RF_05 incluyen buscar y asociar por **trabaja
 | CP-08-04 | Base existente | Formato sin configurar (como producción) | Aplicar y revertir la migración 0019 | Se publica una sola vez; si ya estaba configurado, no se toca | ✅ Conforme | `tests_inspeccion.test_migracion_solo_publica_si_sigue_sin_configurar` |
 | CP-08-05 | Tareas del supervisor | Supervisor de la faena | Abrir la inspección desde sus tareas | Muestra el formato con sus 13 condiciones | ✅ Conforme | `pages/inspeccion.test.tsx` |
 
-### RF_09 — Capacitaciones con evaluación (HR-37 y HR-38)
+### RF_09 — Capacitaciones con evaluación (HR-37 a HR-39)
 
 | ID | Caso | Precondición | Pasos | Resultado esperado | Estado | Evidencia |
 |---|---|---|---|---|---|---|
@@ -230,6 +230,11 @@ Pendiente: los criterios 3 y 4 del RF_05 incluyen buscar y asociar por **trabaja
 | CP-09-12 | Asistente sin cuenta | Trabajador de la nómina sin cuenta | Registrarlo y crear después su cuenta | Queda pendiente y luego puede responder | ✅ Conforme | `tests_realizacion_capacitacion.test_un_asistente_sin_cuenta_responde_cuando_se_la_crean` |
 | CP-09-13 | Permisos y aislamiento | Otros roles, otra faena y otra empresa | Registrar, consultar y responder por otro | 403, 404 o lista vacía | ✅ Conforme | `tests_realizacion_capacitacion.test_permisos_faenas_y_aislamiento`, `test_nadie_responde_ni_ve_la_prueba_de_otro` |
 | CP-09-14 | Pantallas | Supervisor y trabajador | Registrar, responder y registrar la reinducción | Flujo completo desde la app | ✅ Conforme | `pages/realizacionCapacitacion.test.tsx` |
+| CP-09-15 | Firma obligatoria | Supervisor y trabajador | Registrar o responder sin firma o con el lienzo en blanco | 400; no se guarda nada | ✅ Conforme | `tests_respaldo_capacitacion.test_la_firma_es_obligatoria_y_con_trazo` |
+| CP-09-16 | PDF por trabajador | Prueba respondida y firmada | Revisar la carpeta Capacitación | PDF asociado al trabajador y a la faena, con SHA-256; quien no respondió no tiene | ✅ Conforme | `tests_respaldo_capacitacion.test_guarda_un_pdf_por_trabajador_en_su_carpeta` |
+| CP-09-17 | Constancia de las firmas | Prueba respondida | Revisar las firmas guardadas | Quién firmó, modalidad, hash de la imagen y bitácora | ✅ Conforme | `tests_respaldo_capacitacion.test_constancia_de_las_dos_firmas` |
+| CP-09-18 | Integridad del respaldo | PDF guardado | Verificar, alterar el archivo y verificar | Íntegro y luego alterado | ✅ Conforme | `tests_respaldo_capacitacion.test_integridad_verificable` |
+| CP-09-19 | Acceso al PDF | Otro trabajador y otra empresa | Descargar el PDF ajeno | 404; el propio trabajador y el prevencionista lo descargan | ✅ Conforme | `tests_respaldo_capacitacion.test_visible_solo_para_quien_corresponde` |
 
 ### RF_10 — Firma en canvas
 

@@ -338,6 +338,10 @@ class Firma(models.Model):
     documento = models.ForeignKey(Documento, on_delete=models.PROTECT, null=True, blank=True, related_name='firmas')
     solicitud = models.ForeignKey('SolicitudFirma', on_delete=models.PROTECT, null=True, blank=True,
                                   related_name='firmas')
+    # HR-39: firmas de una capacitación realizada. `campo_id` dice cuál: la de quien la realizó o la de un asistente.
+    REALIZADOR, ASISTENTE = 'realizador', 'asistente'
+    realizacion = models.ForeignKey('RealizacionCapacitacion', on_delete=models.PROTECT, null=True, blank=True,
+                                    related_name='firmas')
     imagen = models.TextField(blank=True, default='')
     campo_id = models.CharField(max_length=80)
     fila = models.PositiveIntegerField(null=True, blank=True)
@@ -505,6 +509,9 @@ class AsistenteCapacitacion(models.Model):
     puntaje = models.PositiveSmallIntegerField(null=True, blank=True)
     resultado = models.CharField(max_length=10, choices=Resultado.choices, default=Resultado.PENDIENTE, db_index=True)
     respondida = models.DateTimeField(null=True, blank=True)
+    # CA4 (HR-39): PDF de respaldo firmado, en la carpeta Capacitación. Se crea al responder.
+    documento = models.OneToOneField(Documento, on_delete=models.PROTECT, null=True, blank=True,
+                                     related_name='asistencia_capacitacion')
 
     class Meta:
         ordering = ('trabajador__nombre', 'id')

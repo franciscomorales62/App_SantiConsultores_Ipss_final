@@ -250,12 +250,14 @@ def guardar_pdf(registro):
     archivo; la huella del registro (`Registro.hash_sha256`) no cambia porque cubre los datos, no el PDF.
     El archivo anterior se borra solo si la transacción se confirma; si falla al guardar, se borra el nuevo.
     """
-    documento = registro.documento
-    if documento is None:
+    if registro.documento is None:
         return None, None
-    contenido = generar_pdf(registro)
+    return guardar_contenido(registro.documento, nombre_archivo(registro), generar_pdf(registro))
+
+
+def guardar_contenido(documento, nombre, contenido):
+    """Guarda un PDF generado por el sistema como archivo del documento, con su SHA-256. Ver `guardar_pdf`."""
     anterior_hash, anterior_archivo = documento.hash_sha256, documento.archivo.name if documento.archivo else ''
-    nombre = nombre_archivo(registro)
     documento.archivo.save(nombre, ContentFile(contenido), save=False)
     nuevo_archivo = documento.archivo.name
     try:
@@ -272,4 +274,4 @@ def guardar_pdf(registro):
     return anterior_hash, documento.hash_sha256
 
 
-__all__ = ['generar_pdf', 'guardar_pdf', 'nombre_archivo', 'huella', 'verificar', 'datetime']
+__all__ = ['generar_pdf', 'guardar_contenido', 'guardar_pdf', 'nombre_archivo', 'huella', 'verificar', 'datetime']

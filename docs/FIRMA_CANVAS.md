@@ -1,6 +1,6 @@
 # Firma en SantiApp: mecanismo, evidencia y limitaciones (RF_10 CA7)
 
-**Versión:** 1.0 · 20-12-2026
+**Versión:** 1.1 · 21-12-2026
 **Alcance:** cómo firma una persona en SantiApp, qué valor tiene esa firma, qué evidencia queda guardada y qué **no** garantiza el sistema.
 
 > Este documento describe el comportamiento del software. **No es una opinión legal.** Si un documento debe cumplir exigencias formales específicas (por ejemplo, un acto que la ley obliga a firmar con firma electrónica avanzada o ante un ministro de fe), hay que confirmarlo con el asesor legal de la empresa.
@@ -48,7 +48,7 @@ Antes de que el trabajador firme, el recuadro muestra su nombre y RUT con el avi
 
 ### 2.4 Firma a distancia
 
-La identidad la da la **sesión autenticada** del firmante: correo y contraseña de su propia cuenta. Hay dos casos.
+La identidad la da la **sesión autenticada** del firmante: correo y contraseña de su propia cuenta. Hay tres casos.
 
 **a) Solicitud de firma sobre un documento** (`backend/operacion/solicitudes.py`, HR-18)
 - Quien puede cargar documentos elige un documento que tenga archivo y uno o más firmantes en orden. Los firmantes son cuentas activas de la misma empresa.
@@ -60,6 +60,10 @@ La identidad la da la **sesión autenticada** del firmante: correo y contraseña
 - Si un trabajador con cuenta no está presente, quien llena el registro marca su fila con "No está aquí: firmará desde su sesión". La cuenta se vincula a la ficha de nómina por el RUT.
 - El trabajador recibe la solicitud en "Por firmar". El registro **no se puede aprobar** mientras falten firmas, y si se rechaza, la solicitud se anula.
 - Los valores originales del registro no cambian. La firma posterior se guarda aparte y la huella del registro pasa a cubrirla.
+
+**c) Capacitación con evaluación** (`backend/operacion/api_capacitaciones.py`, HR-39)
+- Cada trabajador firma al enviar su prueba desde su cuenta: confirma su asistencia y sus respuestas. Se genera un PDF por trabajador, con las dos firmas y su SHA-256.
+- Quien realizó la capacitación firma al registrarla. También se identifica por su sesión, con modalidad **presencial**, porque registra en el mismo acto.
 
 ### 2.5 Revisión antes de aprobar
 
@@ -118,6 +122,7 @@ Los casos están en [`docs/pruebas/casos_de_prueba.md`](pruebas/casos_de_prueba.
 | Firmante presencial elegido de la nómina y quién verificó | `operacion.tests_firmante` |
 | Solicitudes a distancia en orden, constancia, rechazo, anulación y aislamiento | `operacion.tests_solicitudes_firma` |
 | Firma posterior desde la sesión del trabajador | `operacion.tests_firma_posterior` |
+| Firmas y PDF de una capacitación | `operacion.tests_respaldo_capacitacion` |
 | Detección de alteraciones | `operacion.tests_integridad` |
 | El validador ve las firmas antes de aprobar | `operacion.tests_registro_detalle` |
 | Canvas en el navegador | `frontend/src/components/campos/FirmaPad.test.tsx`, `components/firmante.test.tsx`, `components/firmaPosterior.test.tsx`, `pages/porFirmar.test.tsx`, `pages/registroDetalle.test.tsx` |

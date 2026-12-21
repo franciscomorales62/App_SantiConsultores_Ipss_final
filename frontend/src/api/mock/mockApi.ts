@@ -338,6 +338,10 @@ export function crearMockApi(retardoMs = 250): MockApi {
   }
   // RF_09 CA2 y CA3 (HR-38): cada realización guarda la prueba de ese día; el resultado se calcula al responder.
   type AsistenteMock = Omit<AsistenteCapacitacion, 'con_cuenta'> & { orden?: number }
+  const exigirFirma = (firma: string) => {
+    if (!firma) throw new ApiError('Falta la firma', 400)
+    if (!firma.startsWith('data:image/png;base64,')) throw new ApiError('La firma debe ser una imagen PNG dibujada en pantalla', 400)
+  }
   type RealizacionMock = Omit<RealizacionCapacitacion, 'asistentes'> & {
     empresa_id: number; contenido: string; material_id: number | null; preguntas: PreguntaPrueba[]; registrada_por_id: number; asistentes: AsistenteMock[]
   }
@@ -349,7 +353,7 @@ export function crearMockApi(retardoMs = 250): MockApi {
     hora: r.hora, lugar: r.lugar, registrada_por: r.registrada_por, puntaje_minimo: r.puntaje_minimo,
     asistentes: r.asistentes.map((a) => {
       const t = trabajadores.find((x) => x.id === a.trabajador_id)
-      return { id: a.id, trabajador_id: a.trabajador_id, trabajador: a.trabajador, resultado: a.resultado, puntaje: a.puntaje, respondida: a.respondida, con_cuenta: !!t && !!cuentaDe(t) }
+      return { id: a.id, trabajador_id: a.trabajador_id, trabajador: a.trabajador, resultado: a.resultado, puntaje: a.puntaje, respondida: a.respondida, documento_archivo: a.documento_archivo, con_cuenta: !!t && !!cuentaDe(t) }
     }),
   })
   /** La última prueba respondida de ese trabajador en esa capacitación, si la reprobó: tiene la reinducción pendiente. */
@@ -366,7 +370,7 @@ export function crearMockApi(retardoMs = 250): MockApi {
     const material = documentos.find((d) => d.id === r.material_id)
     return {
       id: a.id, titulo: r.titulo, tipo: r.tipo, contenido: r.contenido, servicio: r.servicio, fecha: r.fecha, hora: r.hora, lugar: r.lugar,
-      puntaje_minimo: r.puntaje_minimo, material: material?.nombre ?? null, material_archivo: material?.archivos?.[0] ?? null,
+      puntaje_minimo: r.puntaje_minimo, material: material?.nombre ?? null, material_archivo: material?.archivos?.[0] ?? null, documento_archivo: a.documento_archivo,
       preguntas: r.preguntas.map(({ enunciado, opciones }) => ({ enunciado, opciones: [...opciones] })),
       resultado: a.resultado, puntaje: a.puntaje, respondida: a.respondida, reinduccion_pendiente: reprobadaVigente(a),
     }
@@ -1579,12 +1583,13 @@ export function crearMockApi(retardoMs = 250): MockApi {
       if (!ids.length) throw falla('Elige al menos un asistente')
       const elegidos = trabajadores.filter((t) => ids.includes(t.id) && t.servicio_id === faena.id && t.activo)
       if (elegidos.length !== ids.length) throw falla('Los asistentes deben ser trabajadores activos de la nómina de la faena')
+      exigirFirma(datos.firma)
       const siguiente = realizaciones.reduce((n, r) => n + r.asistentes.length, 0) + 1
       const r: RealizacionMock = {
         id: realizaciones.length + 1, empresa_id: c.empresa_id, capacitacion_id: c.id, titulo: c.titulo, tipo: c.tipo, contenido: c.contenido,
         material_id: c.material_id, preguntas: c.preguntas, puntaje_minimo: c.puntaje_minimo, servicio_id: faena.id, servicio: faena.nombre,
         fecha: datos.fecha, hora: datos.hora, lugar, registrada_por: u.nombre, registrada_por_id: u.id,
-        asistentes: elegidos.map((t, i) => ({ id: siguiente + i, trabajador_id: t.id, trabajador: t.nombre, resultado: 'PENDIENTE', puntaje: null, respondida: null })),
+        asistentes: elegidos.map((t, i) => ({ id: siguiente + i, trabajador_id: t.id, trabajador: t.nombre, resultado: 'PENDIENTE', puntaje: null, respondida: null, documento_archivo: null })),
       }
       realizaciones.push(r)
       for (const t of elegidos) {
@@ -1617,8 +1622,9 @@ export function crearMockApi(retardoMs = 250): MockApi {
     async misCapacitaciones() {
       return esperar(propias(usuarioActual()).sort((x, y) => `${y.r.fecha}${y.r.hora}`.localeCompare(`${x.r.fecha}${x.r.hora}`) || y.a.id - x.a.id).map(miaPara))
     },
-    async responderPrueba(id, respuestas) {
-      const mia = propias(usuarioActual()).find(({ a }) => a.id === id)
+    async responderPrueba(id, respuestas, firma) {
+      const u = usuarioActual()
+      const mia = propias(u).find(({ a }) => a.id === id)
       if (!mia) throw new ApiError('Prueba no encontrada', 404)
       const { a, r } = mia
       if (a.resultado !== 'PENDIENTE') throw new ApiError('Ya respondiste esta prueba', 409)
@@ -1626,10 +1632,23 @@ export function crearMockApi(retardoMs = 250): MockApi {
       r.preguntas.forEach((p, i) => {
         if (!Number.isInteger(respuestas[i]) || respuestas[i] < 0 || respuestas[i] >= p.opciones.length) throw new ApiError(`Responde la pregunta ${i + 1}`, 400)
       })
+      exigirFirma(firma)
       a.puntaje = Math.floor((r.preguntas.filter((p, i) => p.correcta === respuestas[i]).length * 100) / r.preguntas.length)
       a.resultado = a.puntaje >= r.puntaje_minimo ? 'APROBADO' : 'REPROBADO'
       a.respondida = new Date().toISOString()
       a.orden = ++respondidas
+      // HR-39: su PDF firmado queda en la carpeta Capacitación (en el mock no hay PDF real: es la ruta del backend).
+      const idDocumento = documentos.length + 100
+      a.documento_archivo = `/api/documentos/${idDocumento}/descargar/`
+      const doc: DocMock = {
+        id: idDocumento, empresa_id: r.empresa_id, nombre: `${r.tipo === 'REINDUCCION' ? 'Reinducción' : 'Capacitación'} · ${r.titulo}`,
+        departamento: 'PRP', carpeta: 'Capacitación', trabajador: a.trabajador, archivos: [a.documento_archivo],
+        nombre_original: `capacitacion_${r.fecha.replaceAll('-', '')}_${String(a.id).padStart(6, '0')}.pdf`, fecha_carga: hoyIso(),
+        fecha_vencimiento: null, obligatorio: false, origen: 'FORMATO', tipo: 'Capacitación', tipo_documento_id: null,
+        servicio_id: r.servicio_id, servicio: r.servicio, trabajadores: [{ id: a.trabajador_id, nombre: a.trabajador }],
+      }
+      documentos.push(doc)
+      anotarEstado(doc, 'capacitación respondida', u.nombre, true)
       if (a.resultado === 'REPROBADO') {
         const destinos = usuarios.filter((x) => x.rol === 'PREVENCIONISTA' && x.empresa_id === r.empresa_id && x.activo !== false).map((x) => x.id)
         for (const d of new Set([r.registrada_por_id, ...destinos])) {

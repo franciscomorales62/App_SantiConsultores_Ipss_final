@@ -9,8 +9,10 @@ es uno de:
 """
 import hashlib
 
+from django.db.models import Q
+
 from .firmas import hash_imagen
-from .models import Firma, Registro, SolicitudFirma
+from .models import AsistenteCapacitacion, Firma, Registro, SolicitudFirma
 
 INTEGRO, ALTERADO, SIN_HUELLA, SIN_ARCHIVO = 'INTEGRO', 'ALTERADO', 'SIN_HUELLA', 'SIN_ARCHIVO'
 
@@ -63,7 +65,10 @@ def verificar_documento(documento):
                                  'hash_registrado': registrada or None, 'hash_actual': recalculada}
     for s in SolicitudFirma.objects.filter(documento=documento, registro__isnull=True).exclude(constancia='').order_by('id'):
         resultado['constancias'].append(verificar_constancia(s))
-    firmas = list(Firma.objects.filter(documento=documento))
+    # HR-39: el PDF de una capacitación muestra también la firma de quien la realizó, común a todos sus asistentes.
+    realizacion = AsistenteCapacitacion.objects.filter(documento=documento).values('realizacion_id')
+    firmas = list(Firma.objects.filter(
+        Q(documento=documento) | Q(campo_id=Firma.REALIZADOR, realizacion_id__in=realizacion)))
     if firmas:
         resultado['firmas'] = verificar_firmas(firmas)
 

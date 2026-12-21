@@ -6,6 +6,7 @@ import { useCarga } from '../hooks/useCarga'
 import type { Capacitacion, RealizacionInput, Servicio, Trabajador } from '../types'
 import { fechaCorta } from '../utils/capacitaciones'
 import { faenasParaRegistrar, horaActual, hoyIso } from '../utils/formatos'
+import { FirmaPad } from './campos/FirmaPad'
 import { InsigniaResultado } from './InsigniaResultado'
 
 /** Registro de una capacitación realizada: qué, dónde, cuándo y quiénes asistieron. */
@@ -14,7 +15,7 @@ function FormularioRealizacion({ activas, faenas, nomina, inicial, onListo, cerr
 }) {
   const api = useApi()
   const [d, setD] = useState<RealizacionInput>({
-    capacitacion_id: activas[0]?.id ?? 0, servicio_id: faenas[0]?.id ?? 0, fecha: hoyIso(), hora: horaActual(), lugar: '', trabajadores: [], ...inicial,
+    capacitacion_id: activas[0]?.id ?? 0, servicio_id: faenas[0]?.id ?? 0, fecha: hoyIso(), hora: horaActual(), lugar: '', trabajadores: [], firma: '', ...inicial,
   })
   const [error, setError] = useState<string | null>(null)
   const [enviando, setEnviando] = useState(false)
@@ -81,6 +82,10 @@ function FormularioRealizacion({ activas, faenas, nomina, inicial, onListo, cerr
           </p>
         )}
       </div>
+      <div className="campo ancho" role="group" aria-label="Tu firma">
+        <span className="etq-campo">Tu firma, como quien realizó la capacitación</span>
+        <FirmaPad valor={d.firma || null} onCambio={(firma) => cambiar({ firma: firma ?? '' })} etiqueta="quien realizó la capacitación" />
+      </div>
       {error && <p className="error" role="alert">{error}</p>}
       <div className="acciones">
         <button className="btn" type="submit" disabled={enviando}>Registrar</button>
@@ -102,7 +107,7 @@ export function CapacitacionesTerreno({ capacitaciones }: { capacitaciones: Capa
   ]), [api, usuario, registra])
   const { datos, error, cargando, recargar } = useCarga(cargar)
   const [form, setForm] = useState<Partial<RealizacionInput> | null>(null)
-  const [aviso, setAviso] = useState<string | null>(null)
+  const [aviso, setAviso] = useState<{ texto: string; ok: boolean } | null>(null)
 
   if (cargando) return <p className="cargando">Cargando…</p>
   if (error) return <p className="error">{error}</p>
@@ -139,10 +144,10 @@ export function CapacitacionesTerreno({ capacitaciones }: { capacitaciones: Capa
           <h2>Realizadas en faena</h2>
           {puedeRegistrar && !form && <button type="button" className="btn" onClick={() => abrir({})}>Registrar realización</button>}
         </div>
-        {aviso && <p className="aviso aviso-ok" role="status">{aviso}</p>}
+        {aviso && <p className={`aviso ${aviso.ok ? 'aviso-ok' : 'aviso-error'}`} role="status">{aviso.texto}</p>}
         {form && (
           <FormularioRealizacion activas={activas} faenas={faenas} nomina={nomina} inicial={form} cerrar={() => setForm(null)}
-            onListo={() => { setForm(null); setAviso('Capacitación registrada. Cada asistente responde la prueba desde su cuenta.'); recargar() }} />
+            onListo={() => { setForm(null); setAviso({ texto: 'Capacitación registrada. Cada asistente responde y firma su prueba desde su cuenta.', ok: true }); recargar() }} />
         )}
         {realizaciones.length === 0 ? <p className="sub-claro">Todavía no hay capacitaciones realizadas.</p> : (
           <ul className="lista-alertas">
@@ -152,7 +157,7 @@ export function CapacitacionesTerreno({ capacitaciones }: { capacitaciones: Capa
                 <p className="sub-claro">{r.servicio} · {fechaCorta(r.fecha)} {r.hora} · {r.lugar} · Registró {r.registrada_por}</p>
                 <div className="tabla-scroll">
                   <table aria-label={`Asistentes de ${r.titulo}, ${fechaCorta(r.fecha)}`}>
-                    <thead><tr><th>Asistente</th><th>Resultado</th></tr></thead>
+                    <thead><tr><th>Asistente</th><th>Resultado</th><th>Respaldo</th></tr></thead>
                     <tbody>
                       {r.asistentes.map((a) => (
                         <tr key={a.id}>
@@ -160,6 +165,15 @@ export function CapacitacionesTerreno({ capacitaciones }: { capacitaciones: Capa
                           <td>
                             <InsigniaResultado resultado={a.resultado} puntaje={a.puntaje} />
                             {a.resultado === 'PENDIENTE' && !a.con_cuenta && <small> Necesita una cuenta para responder</small>}
+                          </td>
+                          <td>
+                            {a.documento_archivo ? (
+                              <button type="button" className="btn-texto" aria-label={`Descargar el PDF de ${a.trabajador}`}
+                                onClick={() => api.descargarArchivo(a.documento_archivo!, `capacitacion_${a.trabajador}.pdf`)
+                                  .catch((e) => setAviso({ texto: (e as Error).message, ok: false }))}>
+                                ⇩ PDF
+                              </button>
+                            ) : '—'}
                           </td>
                         </tr>
                       ))}

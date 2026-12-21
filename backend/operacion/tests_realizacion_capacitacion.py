@@ -12,6 +12,7 @@ from .models import (
     AsignacionServicio, AsistenteCapacitacion, Bitacora, Capacitacion, Notificacion, RealizacionCapacitacion, Servicio,
     TrabajadorNomina,
 )
+from .tests import FIRMA
 from .tests_ea3 import Base, doc
 
 # Tres preguntas: 2 correctas son 66 %, 3 son 100 %.
@@ -19,7 +20,8 @@ PREGUNTAS = [{'enunciado': f'Pregunta {i}', 'opciones': ['a', 'b', 'c'], 'correc
 BIEN, UNA_MAL = [0, 1, 2], [0, 1, 0]
 
 
-class RealizacionTests(Base):
+class Preparacion(Base):
+    """Capacitación, faenas y nómina de prueba; la comparten las pruebas de HR-39."""
     url = '/api/realizaciones-capacitacion/'
 
     def setUp(self):
@@ -46,13 +48,15 @@ class RealizacionTests(Base):
     def registrar(self, rol='Supervisor', **extra):
         self.como(rol)
         datos = {'capacitacion_id': self.cap.pk, 'servicio_id': self.suya.pk, 'fecha': timezone.localdate().isoformat(),
-                 'hora': '08:30', 'lugar': ' Patio  norte ', 'trabajadores': [self.con_cuenta.pk, self.sin_cuenta.pk], **extra}
+                 'hora': '08:30', 'lugar': ' Patio  norte ', 'trabajadores': [self.con_cuenta.pk, self.sin_cuenta.pk],
+                 'firma': FIRMA, **extra}
         return self.client.post(self.url, datos, format='json')
 
-    def responder(self, respuestas, pk=None, usuario=None):
+    def responder(self, respuestas, pk=None, usuario=None, firma=FIRMA):
         self.client.force_authenticate(usuario or self.trabajador)
         pk = pk or AsistenteCapacitacion.objects.filter(trabajador=self.con_cuenta).latest('id').pk
-        return self.client.post(f'/api/mis-capacitaciones/{pk}/responder/', {'respuestas': respuestas}, format='json')
+        return self.client.post(f'/api/mis-capacitaciones/{pk}/responder/', {'respuestas': respuestas, 'firma': firma},
+                                format='json')
 
     def cuenta_en(self, empresa, rol, rut):
         u = get_user_model().objects.create_user(f'c{rut}', email=f'c{rut}@op.test', first_name='Cuenta')
@@ -64,6 +68,8 @@ class RealizacionTests(Base):
         self.como(rol)
         return self.client.get('/api/reinducciones-pendientes/').data
 
+
+class RealizacionTests(Preparacion):
     def test_el_supervisor_registra_la_realizacion_y_se_avisa(self):
         r = self.registrar()
         self.assertEqual(r.status_code, 201, r.data)
@@ -200,12 +206,12 @@ class RealizacionTests(Base):
         material = doc(self.empresa, 'Procedimiento', None, 'PTS altura')
         Capacitacion.objects.filter(pk=self.cap.pk).update(material=material)
         ruta = f'/api/documentos/{material.pk}/descargar/'
-        from .api_capacitaciones import material_de_asistente
-        self.assertIsNone(material_de_asistente(self.trabajador, material.pk))
+        from .api_capacitaciones import documento_de_asistente
+        self.assertIsNone(documento_de_asistente(self.trabajador, material.pk))
         self.client.force_authenticate(self.trabajador)
         self.assertEqual(self.client.get(ruta).status_code, 404)
         self.registrar()
         self.client.force_authenticate(self.trabajador)
         self.assertEqual(self.client.get('/api/mis-capacitaciones/').data[0]['material_archivo'], ruta)
-        self.assertEqual(material_de_asistente(self.trabajador, material.pk), material)
-        self.assertIsNone(material_de_asistente(self.cuentas['Revisor'], material.pk))
+        self.assertEqual(documento_de_asistente(self.trabajador, material.pk), material)
+        self.assertIsNone(documento_de_asistente(self.cuentas['Revisor'], material.pk))

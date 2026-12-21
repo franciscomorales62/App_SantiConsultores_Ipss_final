@@ -326,7 +326,7 @@ export function crearHttpApi(baseUrl: string, almacen: AlmacenTokens | (() => st
     registrarRealizacion: (datos) => post<RealizacionCapacitacion>('/realizaciones-capacitacion/', datos),
     reinduccionesPendientes: () => pedir<ReinduccionPendiente[]>('/reinducciones-pendientes/'),
     misCapacitaciones: () => pedir<MiCapacitacion[]>('/mis-capacitaciones/'),
-    responderPrueba: (id, respuestas) => post<MiCapacitacion>(`/mis-capacitaciones/${id}/responder/`, { respuestas }),
+    responderPrueba: (id, respuestas, firma) => post<MiCapacitacion>(`/mis-capacitaciones/${id}/responder/`, { respuestas, firma }),
     validarRegistro: (id, estado, motivo) => post<Registro>(`/registros/${id}/validacion/`, { estado, motivo }),
   }
 }

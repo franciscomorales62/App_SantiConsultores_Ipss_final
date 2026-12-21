@@ -241,16 +241,16 @@ describe('httpApi · elegir y cambiar empresa', () => {
     const fetchMock = vi.fn(() => respuesta(200, []))
     vi.stubGlobal('fetch', fetchMock)
     const api = crearHttpApi('/api', () => 't')
-    const datos = { capacitacion_id: 1, servicio_id: 2, fecha: '2026-12-21', hora: '08:30', lugar: 'Sala', trabajadores: [3] }
+    const datos = { capacitacion_id: 1, servicio_id: 2, fecha: '2026-12-21', hora: '08:30', lugar: 'Sala', trabajadores: [3], firma: 'data:image/png;base64,AA' }
     await api.listarRealizaciones()
     await api.registrarRealizacion(datos)
     await api.reinduccionesPendientes()
     await api.misCapacitaciones()
-    await api.responderPrueba(7, [0, 2])
+    await api.responderPrueba(7, [0, 2], 'data:image/png;base64,BB')
     const [listar, crear, pendientes, mias, responder] = llamadasDe(fetchMock)
     expect([listar[0], pendientes[0], mias[0]]).toEqual(['/api/realizaciones-capacitacion/', '/api/reinducciones-pendientes/', '/api/mis-capacitaciones/'])
     expect([crear[0], crear[1].method, cuerpo(crear)]).toEqual(['/api/realizaciones-capacitacion/', 'POST', datos])
-    expect([responder[0], responder[1].method, cuerpo(responder)]).toEqual(['/api/mis-capacitaciones/7/responder/', 'POST', { respuestas: [0, 2] }])
+    expect([responder[0], responder[1].method, cuerpo(responder)]).toEqual(['/api/mis-capacitaciones/7/responder/', 'POST', { respuestas: [0, 2], firma: 'data:image/png;base64,BB' }])
   })
 
   it('restablecer: verifica el enlace y envía la clave nueva sin token (HR-05)', async () => {
