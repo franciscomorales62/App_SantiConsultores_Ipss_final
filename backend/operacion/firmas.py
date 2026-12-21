@@ -97,3 +97,29 @@ def nombre_firmante(f):
         nombre = u.get_full_name().strip() or u.username
         return f'{nombre} (RUT {vinculo.rut})' if vinculo and vinculo.rut else nombre
     return 'firmante no identificado en el sistema'
+
+
+def descripcion_firma(f):
+    """HR-16 (RF_10 CA4): quién firmó, cuándo (hora del servidor) y la modalidad. Es el texto bajo cada firma en el
+    PDF y en el detalle del registro (HR-21)."""
+    from django.utils import timezone
+    cuando = timezone.localtime(f.capturada_en).strftime('%d-%m-%Y %H:%M:%S')
+    extra = ' · registro anterior a la constancia de firma' if f.identificacion == Firma.Identificacion.SIN_DATO else ''
+    texto = f'Firmó: {nombre_firmante(f)} · {cuando} · {f.get_modalidad_display().lower()}{extra}'
+    # RF_10 CA3 (HR-17): quien eligió al trabajador de la nómina declara haber verificado su cédula en persona.
+    if f.identificacion == Firma.Identificacion.SELECCION_NOMINA and f.firmante_nomina_id and f.capturada_por_id:
+        u = f.capturada_por
+        texto += f'. Identidad verificada presencialmente por: {u.get_full_name().strip() or u.username}'
+    elif f.identificacion == Firma.Identificacion.SESION:
+        texto += ' · identificado por su sesión en SantiApp'
+    return texto
+
+
+def firma_json(f):
+    """HR-21: constancia de una firma para el detalle del registro. La imagen solo va en las firmas posteriores
+    (HR-19): las presenciales ya están en los valores del registro."""
+    from django.utils import timezone
+    return {'id': f.id, 'campo_id': f.campo_id, 'fila': f.fila, 'etiqueta': f.etiqueta, 'firmante': nombre_firmante(f),
+            'modalidad': f.modalidad, 'identificacion': f.identificacion,
+            'capturada_en': timezone.localtime(f.capturada_en).isoformat(), 'imagen_sha256': f.imagen_sha256,
+            'descripcion': descripcion_firma(f), 'imagen': f.imagen or None if f.solicitud_id else None}

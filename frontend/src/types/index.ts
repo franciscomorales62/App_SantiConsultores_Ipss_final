@@ -336,6 +336,43 @@ export interface Registro {
   hash_sha256?: string | null
   /** HR-19: filas cuyo trabajador aún no firma desde su sesión. Con alguna, el registro no se aprueba. */
   firmas_pendientes?: number
+  /** Motivo del rechazo. */
+  motivo?: string | null
+}
+
+/** RF_10 CA4 (HR-16): constancia de una firma del registro, con el mismo texto que muestra el PDF. */
+export interface FirmaRegistro {
+  id: number
+  /** Campo de firma, o la tabla si la firma es de una fila. */
+  campo_id: string
+  fila: number | null
+  etiqueta: string
+  firmante: string
+  modalidad: 'PRESENCIAL' | 'DISTANCIA'
+  identificacion: 'SELECCION_NOMINA' | 'SESION' | 'SIN_DATO'
+  capturada_en: string
+  imagen_sha256: string
+  descripcion: string
+  /** Solo las firmas posteriores (HR-19); las presenciales están en los valores del registro. */
+  imagen: string | null
+}
+
+/** HR-21 (H-10): lo que el validador revisa antes de aprobar o rechazar. */
+export interface RegistroDetalle extends Registro {
+  /** Nombre del formato. */
+  formato: string
+  /** Campos de la versión del formato con que se llenó el registro. */
+  campos: Campo[]
+  servicio: string | null
+  enviado_por: string
+  creado: string
+  validado_por: string | null
+  fecha_validacion: string | null
+  /** Trabajadores del registro (para mostrar sus nombres en los campos de trabajador). */
+  trabajadores: { id: number; nombre: string; rut: string }[]
+  firmas: FirmaRegistro[]
+  /** HR-19: filas cuyo trabajador aún no firma desde su sesión. */
+  pendientes: { campo_id: string; fila: number; trabajador: string | null }[]
 }
 
 export type RegistroInput = Omit<Registro, 'id' | 'estado' | 'hash_sha256'>

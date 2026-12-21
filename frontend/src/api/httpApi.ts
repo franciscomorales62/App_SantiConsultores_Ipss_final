@@ -1,7 +1,7 @@
 import type { ApiService } from './types'
 import { ApiError } from './types'
 import type {
-  CambioEstadoDocumento, Carpeta, Documento, DocumentoRequerido, DocumentoInput, Empresa, EmpresaInput, Formato, Registro, ResumenCarga, Rol, Servicio, Sesion, SupervisorFaena,
+  CambioEstadoDocumento, Carpeta, Documento, DocumentoRequerido, DocumentoInput, Empresa, EmpresaInput, Formato, Registro, RegistroDetalle, ResumenCarga, Rol, Servicio, Sesion, SupervisorFaena,
   Trabajador, Usuario, UsuarioInput,
   Alerta, EntradaBitacora, EventoCalendario, FirmantePosible, Notificacion, Requisito, SolicitudFirma, VerificacionDocumento, VerificacionRegistro, TareaProgramada, TipoDocumento,
 } from '../types'
@@ -288,6 +288,7 @@ export function crearHttpApi(baseUrl: string, almacen: AlmacenTokens | (() => st
 
     crearRegistro: (datos) => post<Registro>('/registros/', datos),
     listarRegistros: () => pedir<Registro[]>('/registros/'),
+    obtenerRegistro: (id) => pedir<RegistroDetalle>(`/registros/${id}/`),
     listarTiposDocumento: (todos) => pedir<TipoDocumento[]>(`/tipos-documento/${todos ? '?todos=1' : ''}`),
     crearTipoDocumento: (datos) => post<TipoDocumento>('/tipos-documento/', datos),
     editarTipoDocumento: (id, cambios) => post<TipoDocumento>(`/tipos-documento/${id}/`, cambios, 'PATCH'),

@@ -16,6 +16,7 @@ import { RestablecerClave } from './pages/RestablecerClave'
 import { CambiarClave } from './pages/CambiarClave'
 import { ElegirEmpresa } from './pages/ElegirEmpresa'
 import { Registros } from './pages/Registros'
+import { RegistroDetalle } from './pages/RegistroDetalle'
 import { Tareas } from './pages/Tareas'
 import { Usuarios } from './pages/Usuarios'
 
@@ -39,6 +40,7 @@ export function AppRoutes() {
         <Route path="/formatos" element={<RutaProtegida seccion="formatos"><Formatos /></RutaProtegida>} />
         <Route path="/formatos/:id" element={<RutaProtegida seccion="formatos"><ConstructorFormato /></RutaProtegida>} />
         <Route path="/registros" element={<RutaProtegida seccion="registros"><Registros /></RutaProtegida>} />
+        <Route path="/registros/:id" element={<RutaProtegida seccion="registros"><RegistroDetalle /></RutaProtegida>} />
         <Route path="/dashboard" element={<RutaProtegida seccion="dashboard"><Dashboard /></RutaProtegida>} />
         <Route path="/empresas" element={<RutaProtegida seccion="empresas"><Empresas /></RutaProtegida>} />
         <Route path="/usuarios" element={<RutaProtegida seccion="usuarios"><Usuarios /></RutaProtegida>} />

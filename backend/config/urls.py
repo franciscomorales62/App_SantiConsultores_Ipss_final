@@ -136,6 +136,7 @@ urlpatterns += [
     ruta_empresa('api/formatos/<int:pk>/versiones/', op.VersionesView.as_view(), name='formato-versiones'),
     ruta_empresa('api/formatos/<int:pk>/estado/', op.EstadoFormatoView.as_view(), name='formato-estado'),
     ruta_empresa('api/registros/', op.RegistrosView.as_view(), name='registros'),
+    ruta_empresa('api/registros/<int:pk>/', op.RegistroDetalleView.as_view(), name='registro-detalle'),
     ruta_empresa('api/registros/<int:pk>/validacion/', op.ValidacionRegistroView.as_view(), name='registro-validacion'),
 ]
 

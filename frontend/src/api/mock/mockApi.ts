@@ -1,7 +1,7 @@
 import type { ApiService } from '../types'
 import { ApiError, datosDeFormato } from '../types'
 import type {
-  Alerta, Campo, CambioEstadoDocumento, Carpeta, Documento, DocumentoRequerido, Empresa, EstadoDocumento, EstadoRequisito, EmpresaInput, EntradaBitacora, EventoCalendario, Formato, Registro, Requisito, Servicio, ServicioInput,
+  Alerta, Campo, CambioEstadoDocumento, Carpeta, Documento, DocumentoRequerido, Empresa, EstadoDocumento, EstadoRequisito, EmpresaInput, EntradaBitacora, EventoCalendario, FirmaRegistro, Formato, Registro, RegistroDetalle, Requisito, Servicio, ServicioInput,
   FirmantePosible, Notificacion, SolicitudFirma, SupervisorFaena, VerificacionDocumento, VerificacionRegistro, TareaProgramada, TipoDocumento, Trabajador, TrabajadorCambios, Usuario, UsuarioInput, ValorCampo,
 } from '../../types'
 import {
@@ -10,7 +10,7 @@ import {
 import { MAX_ARCHIVOS_LOTE, validarArchivo } from '../../utils/archivos'
 import { formatearRut, limpiarRut, validarRut } from '../../utils/rut'
 import { agregarVersion, PATRON_CODIGO, validarConfiguracion, versionActual } from '../../utils/constructor'
-import { evaluaAptitud, filasConFirmaPendiente, PREGUNTA_APTITUD, resultadoRegistro, validarRegistro as validarValores } from '../../utils/validacion'
+import { evaluaAptitud, FIRMA_PENDIENTE, filasConFirmaPendiente, PREGUNTA_APTITUD, resultadoRegistro, validarRegistro as validarValores } from '../../utils/validacion'
 import {
   CLAVE_DEMO, CLAVE_INICIAL, documentosIniciales, empresasIniciales, serviciosIniciales, tiposDocumentoIniciales, trabajadoresIniciales,
   usuariosIniciales,
@@ -157,7 +157,9 @@ export function crearMockApi(retardoMs = 250): MockApi {
   const vencimiento = (tipo: TipoDocumento | undefined, fecha: string, vence: string | null) =>
     vence ?? (tipo?.vigencia_dias ? sumarDias(fecha, tipo.vigencia_dias) : null)
   let formatos: Formato[] = formatosIniciales()
-  let registros: Registro[] = []
+  /** HR-21: el mock guarda también quién validó y cuándo (el backend los tiene en el modelo). */
+  type RegistroMock = Registro & { validado_por?: string; fecha_validacion?: string }
+  let registros: RegistroMock[] = []
   /** RF_02 CA3 (HR-04): ficha de nómina de la cuenta, por el RUT de la cuenta dentro de su empresa. */
   const nominaDe = (u: Usuario) => trabajadores.find((t) => t.empresa_id === u.empresa_id && !!u.rut && limpiarRut(t.rut) === limpiarRut(u.rut))
 
@@ -208,6 +210,8 @@ export function crearMockApi(retardoMs = 250): MockApi {
   /** HR-18: solicitudes de firma a distancia, como `operacion/solicitudes.py`. La imagen de cada firma va aparte. */
   type SolicitudMock = Omit<SolicitudFirma, 'puede_anular'>
   const solicitudesFirma: SolicitudMock[] = []
+  /** HR-19 y HR-21: imagen y fecha de cada firma posterior de una fila de registro, por solicitud. */
+  const firmasPosteriores = new Map<number, { imagen: string; cuando: string; nombre: string; rut: string | null }>()
   const ABIERTAS: SolicitudFirma['estado'][] = ['PENDIENTE', 'EN_CURSO']
   const solicitudAbierta = (docId: number) => solicitudesFirma.some((s) => s.documento_id === docId && ABIERTAS.includes(s.estado))
   const estadoDoc = (d: DocMock): EstadoDocumento => {
@@ -967,8 +971,76 @@ export function crearMockApi(retardoMs = 250): MockApi {
     async listarRegistros(usuario) {
       negarTrabajador(usuario, 'Tu rol no puede ver los registros de la empresa')
       // El supervisor ve los registros de sus faenas y los que él mismo envió.
+      // Como el backend: los más recientes primero.
       return esperar(registros.filter((r) => puedeAccederEmpresa(usuario, r.empresa_id) && (enSusFaenas(usuario, r.servicio_id) || r.usuario_id === usuario.id))
-        .map(conPendientes))
+        .map(conPendientes).reverse())
+    },
+
+    async obtenerRegistro(id) {
+      // HR-21: mismas reglas que la lista; el trabajador ve el registro como documento PDF.
+      const u = usuarioActual()
+      negarTrabajador(u, 'Tu rol no puede descargar registros')
+      const r = registros.find((x) => x.id === id && puedeAccederEmpresa(u, x.empresa_id) && (enSusFaenas(u, x.servicio_id) || x.usuario_id === u.id))
+      if (!r) throw new ApiError('Registro no encontrado', 404)
+      const f = buscarFormato(r.formato_id)
+      const campos = f.versiones.find((v) => v.version === r.version)?.campos ?? []
+      const ids = new Set(trabajadoresDelRegistro(campos, r.valores).map(Number))
+      const delRegistro = trabajadores.filter((t) => ids.has(t.id))
+      const enviado = `${r.automaticos.fecha}T${r.automaticos.hora}`
+      // Hora local, como el backend (las fechas del mock con 'Z' están en UTC).
+      const texto = (iso: string) => {
+        const dos = (n: number) => String(n).padStart(2, '0')
+        const f = iso.endsWith('Z') ? new Date(iso) : null
+        if (f) return `${dos(f.getDate())}-${dos(f.getMonth() + 1)}-${f.getFullYear()} ${dos(f.getHours())}:${dos(f.getMinutes())}:${dos(f.getSeconds())}`
+        const [d, h] = iso.split('T')
+        return `${d.split('-').reverse().join('-')} ${`${h}:00`.slice(0, 8)}`
+      }
+      const firmas: FirmaRegistro[] = []
+      const presencial = (campo_id: string, fila: number | null, etiqueta: string, t?: Trabajador) => {
+        const firmante = t ? `${t.nombre} (RUT ${t.rut})`
+          : /supervisor|prevencionista/i.test(campo_id) ? r.automaticos.usuario : 'firmante no identificado en el sistema'
+        firmas.push({
+          id: r.id * 100 + firmas.length + 1, campo_id, fila, etiqueta, firmante, modalidad: 'PRESENCIAL', identificacion: 'SELECCION_NOMINA',
+          capturada_en: enviado, imagen_sha256: 'demo', imagen: null,
+          descripcion: `Firmó: ${firmante} · ${texto(enviado)} · presencial${t ? `. Identidad verificada presencialmente por: ${r.automaticos.usuario}` : ''}`,
+        })
+      }
+      for (const c of campos) {
+        if (c.tipo === 'firma' && r.valores[c.id]) presencial(c.id, null, c.etiqueta)
+        if (c.tipo !== 'tabla') continue
+        const colTrab = c.columnas?.find((x) => x.tipo === 'trabajador')?.id
+        const filas = (Array.isArray(r.valores[c.id]) ? r.valores[c.id] : []) as Record<string, ValorCampo>[]
+        filas.forEach((fila, i) => {
+          for (const col of c.columnas ?? []) {
+            if (col.tipo !== 'firma' || !fila[col.id] || fila[col.id] === FIRMA_PENDIENTE) continue
+            presencial(c.id, i, `${c.etiqueta} · fila ${i + 1}`, colTrab ? delRegistro.find((t) => String(t.id) === String(fila[colTrab])) : undefined)
+          }
+        })
+      }
+      // HR-19: las filas firmadas después desde la sesión del trabajador.
+      const marcadas = filasConFirmaPendiente(campos, r.valores)
+      const firmadas = solicitudesFirma.filter((s) => s.registro_id === id && s.estado === 'COMPLETADA')
+      for (const s of firmadas) {
+        const p = firmasPosteriores.get(s.id)
+        const fila = marcadas.find((x) => x.fila === s.fila)
+        if (!p || !fila) continue
+        const firmante = p.rut ? `${p.nombre} (RUT ${p.rut})` : p.nombre
+        firmas.push({
+          id: r.id * 100 + firmas.length + 1, campo_id: fila.campo, fila: fila.fila, etiqueta: `${fila.etiqueta} · fila ${fila.fila + 1}`, firmante,
+          modalidad: 'DISTANCIA', identificacion: 'SESION', capturada_en: p.cuando, imagen_sha256: 'demo', imagen: p.imagen,
+          descripcion: `Firmó: ${firmante} · ${texto(p.cuando)} · a distancia · identificado por su sesión en SantiApp`,
+        })
+      }
+      const detalle: RegistroDetalle = {
+        ...conPendientes(r), formato: f.nombre, campos, servicio: servicios.find((s) => s.id === r.servicio_id)?.nombre ?? null,
+        enviado_por: r.automaticos.usuario, creado: enviado, validado_por: r.validado_por ?? null, fecha_validacion: r.fecha_validacion ?? null,
+        trabajadores: delRegistro.map((t) => ({ id: t.id, nombre: t.nombre, rut: t.rut })),
+        firmas,
+        // Como el backend: filas marcadas que aún no tienen su firma posterior.
+        pendientes: marcadas.filter((m) => !firmadas.some((s) => s.fila === m.fila && firmasPosteriores.has(s.id)))
+          .map((m) => ({ campo_id: m.campo, fila: m.fila, trabajador: delRegistro.find((t) => String(t.id) === m.trabajador)?.nombre ?? null })),
+      }
+      return esperar(detalle)
     },
 
     async validarRegistro(id, estado, motivo) {
@@ -985,7 +1057,8 @@ export function crearMockApi(retardoMs = 250): MockApi {
       }
       const doc = documentos.find((d) => registroDeDocumento.get(d.id) === id)
       if (doc) anotarEstado(doc)
-      const actualizado: Registro = { ...r, estado }
+      const actualizado: RegistroMock = { ...r, estado, motivo: estado === 'RECHAZADO' ? motivo!.trim() : null,
+        validado_por: usuarioActual().nombre, fecha_validacion: new Date().toISOString() }
       registros = registros.map((x) => (x.id === id ? actualizado : x))
       // HR-09: el documento del registro sigue su validación; si se rechaza, guarda el motivo.
       if (doc) {
@@ -1151,6 +1224,7 @@ export function crearMockApi(retardoMs = 250): MockApi {
       if (s.registro_id) {
         // HR-19: firma posterior de una fila: sin constancia aparte (la muestra el PDF del registro).
         Object.assign(s, { estado: 'COMPLETADA', cerrada: ahora })
+        firmasPosteriores.set(s.id, { imagen: firma, cuando: ahora, nombre: u.nombre, rut: u.rut ?? null })
         auditar('FIRMA_POSTERIOR', 'registro', `Folio ${String(s.registro_id).padStart(6, '0')} · fila ${(s.fila ?? 0) + 1}`, s.empresa_id)
         avisar(s.creada_por_id, 'FIRMA', `${u.nombre} firmó desde su sesión el registro folio ${String(s.registro_id).padStart(6, '0')}.`, s.documento_id)
       } else if (siguiente) {

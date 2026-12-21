@@ -102,16 +102,27 @@ describe('Etapa 4 · bandeja de revisión', () => {
     await user.click(await screen.findByRole('link', { name: 'Registros' }))
     expect(await screen.findByRole('heading', { name: 'Bandeja de revisión' })).toBeInTheDocument()
 
-    const [primero, segundo] = screen.getAllByRole('listitem').filter((li) => li.classList.contains('registro'))
-    await user.click(within(primero).getByRole('button', { name: 'Aprobar' }))
-    expect(await within(primero).findByText('Aprobado')).toBeInTheDocument()
+    // HR-21: se aprueba y se rechaza en el detalle, después de ver el contenido.
+    await user.click(screen.getByRole('button', { name: 'Revisar el registro 1' }))
+    expect(await screen.findByText('Montaje')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Aprobar' }))
+    expect(await screen.findByText('Registro aprobado.')).toBeInTheDocument()
+    expect(screen.getByText('Aprobado', { selector: '.badge' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Aprobar' })).not.toBeInTheDocument()
 
-    await user.click(within(segundo).getByRole('button', { name: 'Rechazar' }))
-    await user.click(within(segundo).getByRole('button', { name: 'Confirmar rechazo' }))
+    await user.click(screen.getByRole('link', { name: '← Registros' }))
+    await user.click(await screen.findByRole('button', { name: 'Revisar el registro 2' }))
+    await user.click(await screen.findByRole('button', { name: 'Rechazar' }))
+    await user.click(screen.getByRole('button', { name: 'Confirmar rechazo' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('motivo')
-    await user.type(within(segundo).getByLabelText('Motivo del rechazo'), 'Faltan fotos del avance')
-    await user.click(within(segundo).getByRole('button', { name: 'Confirmar rechazo' }))
-    expect(await within(segundo).findByText('Rechazado')).toBeInTheDocument()
+    await user.type(screen.getByLabelText('Motivo del rechazo'), 'Faltan fotos del avance')
+    await user.click(screen.getByRole('button', { name: 'Confirmar rechazo' }))
+    expect(await screen.findByText('Rechazado: Faltan fotos del avance')).toBeInTheDocument()
+
+    await user.click(screen.getByRole('link', { name: '← Registros' }))
+    const items = (await screen.findAllByRole('listitem')).filter((li) => li.classList.contains('registro'))
+    expect(within(items[0]).getByText('Rechazado')).toBeInTheDocument()
+    expect(within(items[1]).getByText('Aprobado')).toBeInTheDocument()
   })
 
   it('el supervisor ve sus registros sin poder validarlos', async () => {

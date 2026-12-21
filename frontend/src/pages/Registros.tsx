@@ -1,39 +1,28 @@
 import { useCallback, useState, type CSSProperties } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { useApi } from '../api/ApiContext'
 import { useUsuario } from '../auth/AuthContext'
 import { puedeValidar } from '../auth/permissions'
 import { useCarga } from '../hooks/useCarga'
-import { VerificarIntegridad } from '../components/VerificarIntegridad'
-import type { EstadoRegistro, Registro } from '../types'
 import { NOMBRE_ESTADO_REGISTRO } from '../utils/formatos'
 
-/** Bandeja de revisión (pauta, etapa 4): aprobar o rechazar registros con motivo. */
+/**
+ * Bandeja de revisión (pauta, etapa 4). HR-21 (H-10): aprobar y rechazar se hace en el detalle de cada registro,
+ * después de ver su contenido.
+ */
 export function Registros() {
   const api = useApi()
   const usuario = useUsuario()
   const cargar = useCallback(() => Promise.all([api.listarRegistros(usuario), api.listarFormatos()]), [api, usuario])
-  const { datos, error, cargando, recargar } = useCarga(cargar)
-  const [rechazando, setRechazando] = useState<number | null>(null)
-  const [motivo, setMotivo] = useState('')
+  const { datos, error, cargando } = useCarga(cargar)
   const [errorAccion, setErrorAccion] = useState<string | null>(null)
   const validador = puedeValidar(usuario.rol)
-
-  async function validar(r: Registro, estado: Exclude<EstadoRegistro, 'ENVIADO'>) {
-    setErrorAccion(null)
-    try {
-      await api.validarRegistro(r.id, estado, motivo)
-      setRechazando(null)
-      setMotivo('')
-      recargar()
-    } catch (e) {
-      setErrorAccion((e as Error).message)
-    }
-  }
+  const navegar = useNavigate()
 
   if (cargando) return <p className="cargando">Cargando…</p>
   if (error) return <p className="error">{error}</p>
-  const [registros, formatos] = datos!
-  const lista = [...registros].reverse()
+  // H-24: el backend ya entrega los más recientes primero.
+  const [lista, formatos] = datos!
 
   return (
     <section>
@@ -60,31 +49,19 @@ export function Registros() {
                   {validador && ' Podrás aprobarlo cuando firmen.'}
                 </p>
               )}
-              {validador && r.estado === 'ENVIADO' && (
-                rechazando === r.id ? (
-                  <div className="rechazo">
-                    <label htmlFor={`motivo-${r.id}`}>Motivo del rechazo</label>
-                    <textarea id={`motivo-${r.id}`} rows={2} value={motivo} onChange={(e) => setMotivo(e.target.value)} />
-                    <div className="acciones">
-                      <button className="btn btn-chico btn-peligro" onClick={() => validar(r, 'RECHAZADO')}>Confirmar rechazo</button>
-                      <button className="btn btn-sec btn-chico" onClick={() => setRechazando(null)}>Cancelar</button>
-                    </div>
-                  </div>
-                ) : (
-                  <div className="acciones">
-                    <button className="btn btn-chico" onClick={() => validar(r, 'APROBADO')} disabled={!!r.firmas_pendientes}>Aprobar</button>
-                    <button className="btn btn-sec btn-chico" onClick={() => { setRechazando(r.id); setMotivo('') }}>Rechazar</button>
-                  </div>
-                )
-              )}
               {usuario.rol !== 'TRABAJADOR' && (
-                <VerificarIntegridad registro={r}>
+                <div className="acciones">
+                  {validador && r.estado === 'ENVIADO' ? (
+                    <button className="btn btn-chico" onClick={() => navegar(`/registros/${r.id}`)} aria-label={`Revisar el registro ${r.id}`}>Revisar y validar</button>
+                  ) : (
+                    <button className="btn btn-sec btn-chico" onClick={() => navegar(`/registros/${r.id}`)} aria-label={`Ver el registro ${r.id}`}>Ver registro</button>
+                  )}
                   <button className="btn btn-sec btn-chico" aria-label={`Descargar PDF del registro ${r.id}`}
                     onClick={() => api.descargarArchivo(`/api/registros/${r.id}/pdf/`, `${r.codigo}_folio${String(r.id).padStart(6, '0')}.pdf`)
                       .catch((e) => setErrorAccion((e as Error).message))}>
                     ⬇ Descargar PDF
                   </button>
-                </VerificarIntegridad>
+                </div>
               )}
             </li>
           )

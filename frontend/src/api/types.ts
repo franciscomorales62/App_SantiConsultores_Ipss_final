@@ -1,7 +1,7 @@
 import type {
   ArchivoCarga, CambioEstadoDocumento, CargaMasivaInput, DocumentoRequerido, CarpetaInput, ResumenCarga, UsuarioInput,
   Campo, Carpeta, Documento, DocumentoInput, Empresa, EmpresaInput, EstadoFormato, EstadoRegistro, Formato, Registro,
-  ObservacionInput, OpcionEmpresa, RegistroInput, Servicio, ServicioCambios, ServicioInput, Sesion, SupervisorFaena, Trabajador, TrabajadorCambios,
+  ObservacionInput, OpcionEmpresa, RegistroDetalle, RegistroInput, Servicio, ServicioCambios, ServicioInput, Sesion, SupervisorFaena, Trabajador, TrabajadorCambios,
   TrabajadorInput, Usuario, ValidacionDocumento,
   Alerta, EntradaBitacora, EventoCalendario, FirmantePosible, Notificacion, Requisito, SolicitudFirma, VerificacionDocumento, VerificacionRegistro, RequisitoInput, TareaProgramada, TareaProgramadaInput, TipoDocumento, TipoDocumentoInput,
 } from '../types'
@@ -98,6 +98,8 @@ export interface ApiService {
   // Registros (formatos llenados)
   crearRegistro(datos: RegistroInput): Promise<Registro>
   listarRegistros(usuario: Usuario): Promise<Registro[]>
+  /** HR-21: valores, firmas con su constancia, firmas pendientes y huella. El trabajador recibe 403. */
+  obtenerRegistro(id: number): Promise<RegistroDetalle>
   validarRegistro(id: number, estado: Exclude<EstadoRegistro, 'ENVIADO'>, motivo?: string): Promise<Registro>
 
   // RF_07 CA1 (HR-07): catálogo global de tipos de documento. Todos lo leen; solo SUPER_ADMIN lo modifica.

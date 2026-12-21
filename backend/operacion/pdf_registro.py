@@ -96,17 +96,8 @@ def _celda(campo, valor, nomina):
 
 def _texto_firma(f):
     """HR-16 (RF_10 CA4): quién firmó, cuándo (hora del servidor) y la modalidad, bajo cada firma."""
-    from .firmas import nombre_firmante
-    cuando = timezone.localtime(f.capturada_en).strftime('%d-%m-%Y %H:%M:%S')
-    extra = ' · registro anterior a la constancia de firma' if f.identificacion == Firma.Identificacion.SIN_DATO else ''
-    texto = f'Firmó: {nombre_firmante(f)} · {cuando} · {f.get_modalidad_display().lower()}{extra}'
-    # RF_10 CA3 (HR-17): quien eligió al trabajador de la nómina declara haber verificado su cédula en persona.
-    if f.identificacion == Firma.Identificacion.SELECCION_NOMINA and f.firmante_nomina_id and f.capturada_por_id:
-        u = f.capturada_por
-        texto += f'. Identidad verificada presencialmente por: {u.get_full_name().strip() or u.username}'
-    elif f.identificacion == Firma.Identificacion.SESION:
-        texto += ' · identificado por su sesión en SantiApp'
-    return Paragraph(_txt(texto), CHICO)
+    from .firmas import descripcion_firma
+    return Paragraph(_txt(descripcion_firma(f)), CHICO)
 
 
 def _con_firma(flowable, firma):

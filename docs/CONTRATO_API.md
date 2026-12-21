@@ -1,6 +1,6 @@
 # Contrato de API entre frontend y backend · SantiApp
 
-Versión del contrato: **2.20** (20-12-2026) · **implementado y verificado** en el backend de este repositorio
+Versión del contrato: **2.21** (20-12-2026) · **implementado y verificado** en el backend de este repositorio
 
 Este documento es el acuerdo entre el frontend (React + TypeScript) y el backend (Django REST Framework).
 Si alguna de las dos partes necesita cambiar algo de lo que aquí se describe, se actualiza este archivo **antes** de programar, se sube la versión del contrato y se avisa al equipo.
@@ -446,7 +446,13 @@ Errores: `400` si el formato no está publicado, si la versión no existe o si f
 
 > En una versión siguiente del contrato, las fotos y firmas deberían subirse como archivos (`multipart/form-data` o almacenamiento S3) y el registro guardar solo la URL. Mientras tanto se aceptan en base64.
 
-**`GET /api/registros/`** → `Registro[]` de la empresa del usuario. Al SUPERVISOR, solo los de sus faenas asignadas y los que él mismo envió; con el mismo alcance, `GET /api/registros/{id}/pdf/` y `/verificar/` dan `404` para los demás. El PDF muestra la faena del registro.
+**`GET /api/registros/`** → `Registro[]` de la empresa del usuario, **los más recientes primero**. Al SUPERVISOR, solo los de sus faenas asignadas y los que él mismo envió; con el mismo alcance, `GET /api/registros/{id}/`, `/pdf/` y `/verificar/` dan `404` para los demás. El PDF muestra la faena del registro.
+
+**`GET /api/registros/{id}/`** (HR-21) → detalle para revisar antes de aprobar o rechazar. Mismas reglas de visibilidad que la lista; el TRABAJADOR recibe `403` (`"Tu rol no puede descargar registros"`): él ve el registro como documento PDF. Trae todo lo de `Registro` (incluido `motivo`) más:
+- `formato` (nombre), `campos` (los de la **versión** con que se llenó), `servicio` (nombre de la faena o `null`), `enviado_por`, `creado`, `validado_por` y `fecha_validacion` (o `null`).
+- `trabajadores`: `[{id, nombre, rut}]` del registro, para mostrar los campos de trabajador.
+- `firmas`: constancia de cada firma (HR-16) `{id, campo_id, fila, etiqueta, firmante, modalidad, identificacion, capturada_en, imagen_sha256, descripcion, imagen}`. `campo_id` es el campo de firma o la tabla; `fila`, la fila de la tabla o `null`. `descripcion` es el mismo texto que el PDF muestra bajo la firma. `imagen` solo viene en las firmas posteriores (HR-19); las presenciales están en `valores`.
+- `pendientes`: `[{campo_id, fila, trabajador}]`, filas marcadas `PENDIENTE_SESION` que aún no tienen su firma posterior.
 
 **Alcance del SUPERVISOR en el calendario y las alertas (RF_02 CA4):** `GET /api/tareas-programadas/` y `GET /api/calendario/` solo incluyen las tareas de sus faenas asignadas. Un día queda `CUMPLIDA` cuando hay un registro de ese formato **en esa faena** ese día. En `GET /api/alertas/`, los requisitos sin documento (`FALTA`) son solo los de los mandantes de sus faenas, y las alertas de documentos, las de sus faenas y las de la empresa sin faena (HR-08). Las alertas de documentos son los `VENCIDO` y `POR_VENCER` según el estado guardado (15 días, HR-09); lo que espera validación no genera alerta de vencimiento. El ADMIN_CLIENTE y el PREVENCIONISTA siguen viendo toda su empresa.
 
@@ -480,6 +486,7 @@ Errores: `400` si el formato no está publicado, si la versión no existe o si f
 | 1.1 | 29-11-2026 | Reunión con la clienta: subida de documentos escaneados, observaciones con fecha "actualizar hasta", campo `escaneo` y `codigo_ref` en formatos. |
 | 1.2 | 29-11-2026 | RF_01 login con RUT de empresa y bloqueo 5/15 min; RF_04 crear/editar/desactivar usuarios; RF_05 carpetas por empresa (crear, renombrar, eliminar vacía) y filtros; RF_06 carga masiva con validación por archivo. |
 | 2.1 | 29-11-2026 | Ingreso solo con correo y contraseña; si la persona está en varias empresas, `409` con la lista para elegir. `POST /api/auth/cambiar-empresa/` y `empresas_disponibles` en `/auth/yo/`. El RUT de empresa ya no se escribe al iniciar sesión. |
+| 2.21 | 20-12-2026 | HR-21 (H-10): `GET /api/registros/{id}/` con valores, campos de su versión, firmas con su constancia, firmas pendientes y validación. La lista de registros va de los más recientes a los más antiguos. |
 | 2.20 | 20-12-2026 | RF_10 CA5 y CA6, RNF_03 (HR-20): `GET /api/documentos/{id}/verificar/` con el archivo, los datos del registro, las constancias y las firmas a distancia. |
 | 2.19 | 20-12-2026 | RF_10 CA2 (HR-19): firma posterior de una fila desde la sesión del trabajador (`PENDIENTE_SESION`), `con_cuenta` en la nómina, `firmas_pendientes` en el registro, aprobación bloqueada con firmas pendientes y huella que cubre las firmas posteriores. |
 | 2.18 | 20-12-2026 | RF_10 CA1, CA2 y CA5 (HR-18): solicitudes de firma a distancia con firmantes en orden, bandeja `/api/por-firmar/`, constancia en PDF y documento `PENDIENTE` mientras la solicitud está abierta. |

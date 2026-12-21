@@ -983,6 +983,39 @@ class NotificacionLeidaView(APIView):
         return Response(notificacion_json(n))
 
 
+class RegistroDetalleView(APIView):
+    """HR-21 (H-10): todo lo que el validador revisa antes de aprobar o rechazar: valores con los campos de la versión
+    del formato, firmas con su constancia (HR-16), firmas pendientes (HR-19) y huella (HR-20). Mismas reglas de
+    visibilidad que la lista; el trabajador ve el registro como documento PDF (HR-04)."""
+    permission_classes = (IsAuthenticated,)
+
+    def get(self, request, pk):
+        from .firmas import firma_json
+        registro = registro_consultable(request.user, pk)
+        version = VersionFormato.objects.filter(formato_id=registro.formato_id, version=registro.version).first()
+        nomina = {t.pk: t for t in registro.trabajadores.all()}
+        pendientes = pendientes_de(registro)
+        faltan = set(t for _, _, t in pendientes if t) - set(nomina)
+        nomina.update({t.pk: t for t in TrabajadorNomina.objects.filter(pk__in=faltan, empresa=registro.empresa_id)})
+        firmas = registro.firmas.select_related('firmante_nomina', 'firmante_usuario', 'capturada_por')
+        validado = registro.validado_por
+        datos = registro_json(registro)
+        datos.update({
+            'formato': registro.formato.nombre, 'campos': version.campos if version else [],
+            'servicio': registro.servicio.nombre if registro.servicio_id else None,
+            'enviado_por': nombre_de(registro.usuario), 'creado': timezone.localtime(registro.creado).isoformat(),
+            'validado_por': nombre_de(validado) if validado else None,
+            'fecha_validacion': timezone.localtime(registro.fecha_validacion).isoformat()
+            if registro.fecha_validacion else None,
+            'trabajadores': [{'id': t.id, 'nombre': t.nombre, 'rut': t.rut}
+                             for t in sorted(nomina.values(), key=lambda t: t.nombre)],
+            'firmas': [firma_json(f) for f in firmas],
+            'pendientes': [{'campo_id': c, 'fila': i, 'trabajador': nomina[t].nombre if t in nomina else None}
+                           for c, i, t in pendientes],
+        })
+        return Response(datos)
+
+
 class RegistroVerificacionView(APIView):
     """RNF_03: compara la huella SHA-256 registrada al enviar con la del contenido actual."""
     permission_classes = (IsAuthenticated,)
