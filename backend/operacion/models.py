@@ -343,6 +343,9 @@ class Firma(models.Model):
     REALIZADOR, ASISTENTE = 'realizador', 'asistente'
     realizacion = models.ForeignKey('RealizacionCapacitacion', on_delete=models.PROTECT, null=True, blank=True,
                                     related_name='firmas')
+    # HR-41: firmas de una negativa resuelta (`campo_id` dice cuál).
+    PREVENCIONISTA, TRABAJADOR = 'prevencionista', 'trabajador'
+    negativa = models.ForeignKey('NegativaTarea', on_delete=models.PROTECT, null=True, blank=True, related_name='firmas')
     imagen = models.TextField(blank=True, default='')
     campo_id = models.CharField(max_length=80)
     fila = models.PositiveIntegerField(null=True, blank=True)
@@ -523,11 +526,17 @@ class NegativaTarea(models.Model):
     """RF_15 (HR-40): un trabajador se niega a realizar una tarea porque ve un riesgo para su vida o su salud.
 
     `tarea` guarda el nombre aunque la tarea del calendario cambie o se elimine. Queda ABIERTA hasta que el
-    prevencionista registra la resolución (HR-41).
+    prevencionista registra la resolución (HR-41); desde ahí no cambia. `documento` es su PDF, que se genera al estar las
+    dos firmas: mientras falta la del trabajador, es nulo.
     """
     class Estado(models.TextChoices):
         ABIERTA = 'ABIERTA', 'Abierta'
         RESUELTA = 'RESUELTA', 'Resuelta'
+
+    class Resolucion(models.TextChoices):
+        DETENIDA = 'DETENIDA', 'Tarea detenida'
+        MODIFICADA = 'MODIFICADA', 'Tarea modificada'
+        REANUDADA = 'REANUDADA', 'Tarea reanudada con medidas adicionales'
 
     empresa = models.ForeignKey(Empresa, on_delete=models.PROTECT, related_name='negativas')
     servicio = models.ForeignKey(Servicio, on_delete=models.PROTECT, related_name='negativas')
@@ -542,6 +551,13 @@ class NegativaTarea(models.Model):
     estado = models.CharField(max_length=8, choices=Estado.choices, default=Estado.ABIERTA, db_index=True)
     registrada_por = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name='negativas_registradas')
     creada = models.DateTimeField(auto_now_add=True)
+    evaluacion = models.TextField(blank=True, default='')
+    resolucion = models.CharField(max_length=10, choices=Resolucion.choices, blank=True, default='')
+    medidas = models.TextField(blank=True, default='')
+    resuelta_por = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, blank=True,
+                                     related_name='negativas_resueltas')
+    resuelta_en = models.DateTimeField(null=True, blank=True)
+    documento = models.OneToOneField(Documento, on_delete=models.PROTECT, null=True, blank=True, related_name='negativa_resuelta')
 
     class Meta:
         ordering = ('-fecha', '-hora', '-id')

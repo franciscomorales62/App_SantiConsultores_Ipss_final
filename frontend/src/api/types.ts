@@ -3,7 +3,7 @@ import type {
   Campo, Carpeta, Documento, DocumentoInput, Empresa, EmpresaInput, EstadoFormato, EstadoRegistro, Formato, Registro,
   ObservacionInput, OpcionEmpresa, RegistroDetalle, RegistroInput, Servicio, ServicioCambios, ServicioInput, Sesion, SupervisorFaena, Trabajador, TrabajadorCambios,
   TrabajadorInput, Usuario, ValidacionDocumento,
-  Alerta, Capacitacion, CapacitacionCambios, CapacitacionInput, Cumplimiento, EntradaBitacora, EventoCalendario, NivelCumplimiento, FirmantePosible, Notificacion, Requisito, SolicitudFirma, VerificacionDocumento, VerificacionRegistro, RequisitoInput, TareaProgramada, TareaProgramadaInput, TipoDocumento, TipoDocumentoInput, MiCapacitacion, RealizacionCapacitacion, RealizacionInput, ReinduccionPendiente, NegativaInput, NegativaRegistrada, NegativaTarea, OpcionesNegativa,
+  Alerta, Capacitacion, CapacitacionCambios, CapacitacionInput, Cumplimiento, EntradaBitacora, EventoCalendario, NivelCumplimiento, FirmantePosible, Notificacion, Requisito, SolicitudFirma, VerificacionDocumento, VerificacionRegistro, RequisitoInput, TareaProgramada, TareaProgramadaInput, TipoDocumento, TipoDocumentoInput, MiCapacitacion, RealizacionCapacitacion, RealizacionInput, ReinduccionPendiente, NegativaInput, NegativaRegistrada, NegativaTarea, OpcionesNegativa, ResolucionNegativaInput,
 } from '../types'
 
 /** Datos editables de un formato (la configuración de campos va aparte, como versión). */
@@ -150,6 +150,10 @@ export interface ApiService {
   listarNegativas(): Promise<NegativaTarea[]>
   opcionesNegativa(): Promise<OpcionesNegativa>
   registrarNegativa(datos: NegativaInput): Promise<NegativaRegistrada>
+  /** HR-41: solo el prevencionista. */
+  resolverNegativa(id: number, datos: ResolucionNegativaInput): Promise<NegativaTarea>
+  /** HR-41: el trabajador desde su cuenta, o en persona ante el prevencionista. */
+  firmarNegativa(id: number, firma: string): Promise<NegativaTarea>
 }
 
 export class ApiError extends Error {

@@ -6,8 +6,9 @@ import type {
   FirmantePosible, Notificacion, SolicitudFirma, SupervisorFaena, VerificacionDocumento, VerificacionRegistro, TareaProgramada, TipoDocumento, Trabajador, TrabajadorCambios, Usuario, UsuarioInput, ValorCampo,
 } from '../../types'
 import {
-  puedeAccederEmpresa, puedeCargarDocumentos, puedeEditarCapacitaciones, puedeGestionarCarpetas, puedeGestionarUsuarios, puedeObservar, puedeRegistrarCapacitaciones, puedeRegistrarNegativas, puedeValidar, rolesAsignables,
+  puedeAccederEmpresa, puedeCargarDocumentos, puedeEditarCapacitaciones, puedeGestionarCarpetas, puedeGestionarUsuarios, puedeObservar, puedeRegistrarCapacitaciones, puedeRegistrarNegativas, puedeResolverNegativas, puedeValidar, rolesAsignables,
 } from '../../auth/permissions'
+import { TEXTO_RESOLUCION } from '../../utils/negativas'
 import { MAX_ARCHIVOS_LOTE, validarArchivo } from '../../utils/archivos'
 import { semaforo } from '../../utils/cumplimiento'
 import { NOMBRE_DEPTO } from '../../utils/documentos'
@@ -338,6 +339,28 @@ export function crearMockApi(retardoMs = 250): MockApi {
   }
   // RF_15 (HR-40): negativas a realizar una tarea.
   const negativas: NegativaTarea[] = []
+  const negativaVisible = (u: Usuario, n: NegativaTarea) => puedeAccederEmpresa(u, n.empresa_id) && u.rol !== 'REVISOR'
+    && (n.trabajador_id === nominaDe(u)?.id || (u.rol !== 'TRABAJADOR' && enSusFaenas(u, n.servicio_id)))
+  const negativaPara = (u: Usuario, n: NegativaTarea): NegativaTarea => ({ ...n, es_propia: n.trabajador_id === nominaDe(u)?.id })
+  const negativaDe = (u: Usuario, id: number) => {
+    const n = negativas.find((x) => x.id === id && negativaVisible(u, x))
+    if (!n) throw new ApiError('Negativa no encontrada', 404)
+    return n
+  }
+  /** HR-41: con las dos firmas queda el PDF en "Incidentes y hallazgos" (en el mock no hay PDF real). */
+  const completarNegativa = (u: Usuario, n: NegativaTarea) => {
+    const id = documentos.length + 100
+    n.firma_trabajador_pendiente = false
+    n.documento_archivo = `/api/documentos/${id}/descargar/`
+    const doc: DocMock = {
+      id, empresa_id: n.empresa_id, nombre: `Negativa a realizar una tarea · ${n.tarea}`, departamento: 'PRP', carpeta: 'Incidentes y hallazgos',
+      trabajador: n.trabajador, archivos: [n.documento_archivo], nombre_original: `negativa_${n.fecha.replaceAll('-', '')}_${String(n.id).padStart(6, '0')}.pdf`,
+      fecha_carga: hoyIso(), fecha_vencimiento: null, obligatorio: false, origen: 'FORMATO', tipo: 'Negativa', tipo_documento_id: null,
+      servicio_id: n.servicio_id, servicio: n.servicio, trabajadores: [{ id: n.trabajador_id, nombre: n.trabajador }],
+    }
+    documentos.push(doc)
+    anotarEstado(doc, 'negativa firmada', u.nombre, true)
+  }
   const fichaParaNegativa = (u: Usuario) => {
     const ficha = nominaDe(u)
     if (!ficha?.activo) throw new ApiError('Tu cuenta no está vinculada a un trabajador activo de la nómina: avisa a tu supervisor', 400)
@@ -1675,9 +1698,7 @@ export function crearMockApi(retardoMs = 250): MockApi {
     async listarNegativas() {
       const u = usuarioActual()
       if (u.rol === 'REVISOR') throw new ApiError('Tu rol no puede ver las negativas', 403)
-      const ficha = nominaDe(u)
-      return esperar(negativas.filter((n) => puedeAccederEmpresa(u, n.empresa_id)
-        && (u.rol === 'TRABAJADOR' ? n.trabajador_id === ficha?.id : enSusFaenas(u, n.servicio_id)))
+      return esperar(negativas.filter((n) => negativaVisible(u, n)).map((n) => negativaPara(u, n))
         .sort((a, b) => `${b.fecha}${b.hora}`.localeCompare(`${a.fecha}${a.hora}`) || b.id - a.id))
     },
     async opcionesNegativa(): Promise<OpcionesNegativa> {
@@ -1716,7 +1737,8 @@ export function crearMockApi(retardoMs = 250): MockApi {
       const n: NegativaTarea = {
         id: negativas.length + 1, empresa_id: faena.empresa_id, servicio_id: faena.id, servicio: faena.nombre, tarea_id: programada?.id ?? null, tarea,
         trabajador_id: t.id, trabajador: t.nombre, riesgo, fecha: datos.fecha, hora: datos.hora, estado: 'ABIERTA', registrada_por: u.nombre,
-        creada: new Date().toISOString(), evidencias: [],
+        creada: new Date().toISOString(), evidencias: [], evaluacion: '', resolucion: null, medidas: '', resuelta_por: null, resuelta_en: null,
+        firma_trabajador_pendiente: false, documento_archivo: null, es_propia: false,
       }
       for (const e of datos.evidencias) {
         const id = documentos.length + 100
@@ -1735,7 +1757,46 @@ export function crearMockApi(retardoMs = 250): MockApi {
         avisar(p.id, 'NEGATIVA', `${n.trabajador} se negó a realizar "${tarea}" en ${n.servicio} el ${n.fecha.split('-').reverse().join('-')} a las ${n.hora}. Riesgo identificado: ${riesgo}`)
       }
       auditar('REGISTRAR', 'negativa_tarea', `${n.trabajador} · ${tarea} · ${n.servicio}. Respaldos: ${n.evidencias.length}. Avisados: ${destinos.length} prevencionista(s).`, n.empresa_id)
-      return esperar({ ...n, avisados: destinos.length })
+      return esperar({ ...negativaPara(u, n), avisados: destinos.length })
+    },
+    async resolverNegativa(id, datos) {
+      const u = usuarioActual()
+      if (!puedeResolverNegativas(u.rol)) throw new ApiError('Solo el prevencionista resuelve una negativa', 403)
+      const n = negativaDe(u, id)
+      if (n.trabajador_id === nominaDe(u)?.id) throw new ApiError('No puedes resolver tu propia negativa', 403)
+      if (n.estado !== 'ABIERTA') throw new ApiError('Esta negativa ya está resuelta', 409)
+      const evaluacion = datos.evaluacion.trim()
+      const medidas = datos.medidas.trim()
+      if (!evaluacion) throw new ApiError('Escribe la evaluación', 400)
+      if (!(datos.resolucion in TEXTO_RESOLUCION)) throw new ApiError('Elige la resolución: detenida, modificada o reanudada con medidas adicionales', 400)
+      if (datos.resolucion === 'REANUDADA' && !medidas) throw new ApiError('Indica las medidas adicionales para reanudar la tarea', 400)
+      exigirFirma(datos.firma)
+      if (datos.firma_trabajador) exigirFirma(datos.firma_trabajador)
+      Object.assign(n, { evaluacion, medidas, resolucion: datos.resolucion, estado: 'RESUELTA', resuelta_por: u.nombre, resuelta_en: new Date().toISOString(), firma_trabajador_pendiente: true })
+      if (datos.firma_trabajador) completarNegativa(u, n)
+      const mensaje = `${u.nombre} resolvió la negativa de ${n.trabajador} a realizar "${n.tarea}" en ${n.servicio}: ${TEXTO_RESOLUCION[datos.resolucion].toLowerCase()}.${medidas ? ` Medidas: ${medidas}` : ''}`
+      const ficha = trabajadores.find((t) => t.id === n.trabajador_id)
+      const cuenta = ficha && cuentaDe(ficha)
+      const supervisores = usuarios.filter((x) => x.rol === 'SUPERVISOR' && x.activo !== false && x.empresa_id === n.empresa_id && enSusFaenas(x, n.servicio_id))
+      for (const s of supervisores) if (s.id !== cuenta?.id) avisar(s.id, 'NEGATIVA', mensaje)
+      if (cuenta) avisar(cuenta.id, 'NEGATIVA', mensaje + (n.firma_trabajador_pendiente ? ' Falta tu firma: está en Negativas.' : ''))
+      auditar('RESOLVER', 'negativa_tarea', `${n.trabajador} · ${n.tarea}: ${TEXTO_RESOLUCION[datos.resolucion]}`, n.empresa_id)
+      return esperar(negativaPara(u, n))
+    },
+    async firmarNegativa(id, firma) {
+      const u = usuarioActual()
+      const n = negativaDe(u, id)
+      const propia = n.trabajador_id === nominaDe(u)?.id
+      if (!propia && !puedeResolverNegativas(u.rol)) throw new ApiError('Firma el trabajador desde su cuenta, o en persona ante el prevencionista', 403)
+      if (!n.firma_trabajador_pendiente) throw new ApiError(n.estado === 'ABIERTA' ? 'Esta negativa aún no está resuelta' : 'Esta negativa ya está firmada', 409)
+      exigirFirma(firma)
+      completarNegativa(u, n)
+      if (propia) {
+        const prev = usuarios.find((x) => x.empresa_id === n.empresa_id && x.nombre === n.resuelta_por)
+        if (prev) avisar(prev.id, 'NEGATIVA', `${n.trabajador} firmó la resolución de su negativa a realizar "${n.tarea}". El PDF está en Incidentes y hallazgos.`)
+      }
+      auditar('FIRMAR', 'firma', `Negativa N.º ${String(n.id).padStart(6, '0')} · Trabajador · ${n.trabajador}`, n.empresa_id)
+      return esperar(negativaPara(u, n))
     },
   }
   return Object.assign(api, { buzon })

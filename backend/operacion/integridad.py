@@ -66,9 +66,10 @@ def verificar_documento(documento):
     for s in SolicitudFirma.objects.filter(documento=documento, registro__isnull=True).exclude(constancia='').order_by('id'):
         resultado['constancias'].append(verificar_constancia(s))
     # HR-39: el PDF de una capacitación muestra también la firma de quien la realizó, común a todos sus asistentes.
+    # HR-41: el de una negativa, las del trabajador y del prevencionista.
     realizacion = AsistenteCapacitacion.objects.filter(documento=documento).values('realizacion_id')
     firmas = list(Firma.objects.filter(
-        Q(documento=documento) | Q(campo_id=Firma.REALIZADOR, realizacion_id__in=realizacion)))
+        Q(documento=documento) | Q(negativa__documento=documento) | Q(campo_id=Firma.REALIZADOR, realizacion_id__in=realizacion)))
     if firmas:
         resultado['firmas'] = verificar_firmas(firmas)
 

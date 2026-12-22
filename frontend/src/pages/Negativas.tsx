@@ -1,12 +1,14 @@
 import { useCallback, useState, type ChangeEvent, type FormEvent } from 'react'
 import { useApi } from '../api/ApiContext'
 import { useUsuario } from '../auth/AuthContext'
-import { puedeRegistrarNegativas } from '../auth/permissions'
+import { puedeRegistrarNegativas, puedeResolverNegativas } from '../auth/permissions'
+import { FirmarNegativa, ResolverNegativa } from '../components/ResolverNegativa'
 import { useCarga } from '../hooks/useCarga'
-import type { NegativaInput, OpcionesNegativa } from '../types'
+import type { NegativaInput, NegativaTarea, OpcionesNegativa } from '../types'
 import { leerArchivo, validarArchivo } from '../utils/archivos'
 import { fechaCorta } from '../utils/capacitaciones'
 import { horaActual, hoyIso } from '../utils/formatos'
+import { TEXTO_RESOLUCION } from '../utils/negativas'
 
 const MAX_EVIDENCIAS = 10
 
@@ -119,16 +121,33 @@ function FormularioNegativa({ opciones, esTrabajador, onListo, cerrar }: { opcio
 /**
  * RF_15 CA1 y CA2 (HR-40): negativas a realizar una tarea por un riesgo para la vida o la salud. Las registran el
  * trabajador (la propia) y el supervisor (en sus faenas); el prevencionista recibe el aviso de inmediato.
+ * CA3 (HR-41): el prevencionista evalúa, resuelve y firma; el trabajador firma ahí mismo o después.
  */
 export function Negativas() {
   const api = useApi()
   const usuario = useUsuario()
   const registra = puedeRegistrarNegativas(usuario.rol)
+  const resuelve = puedeResolverNegativas(usuario.rol)
   const esTrabajador = usuario.rol === 'TRABAJADOR'
   const cargar = useCallback(() => api.listarNegativas(), [api])
   const { datos, error, cargando, recargar } = useCarga(cargar)
   const [opciones, setOpciones] = useState<OpcionesNegativa | null>(null)
   const [aviso, setAviso] = useState<{ texto: string; ok: boolean } | null>(null)
+
+  const [abierta, setAbierta] = useState<number | null>(null)
+  const descargar = (ruta: string, nombre: string) =>
+    api.descargarArchivo(ruta, nombre).catch((e) => setAviso({ texto: (e as Error).message, ok: false }))
+
+  function alFirmar(n: NegativaTarea) {
+    setAbierta(null)
+    setAviso({
+      texto: n.firma_trabajador_pendiente
+        ? `Negativa resuelta. Falta la firma de ${n.trabajador}; el PDF se crea cuando firme.`
+        : 'Registro completo y firmado. El PDF está en Incidentes y hallazgos.',
+      ok: true,
+    })
+    recargar()
+  }
 
   async function abrir() {
     setAviso(null)
@@ -174,15 +193,35 @@ export function Negativas() {
                   <strong>{n.tarea}</strong>
                   <small>{n.trabajador} · {n.servicio} · {fechaCorta(n.fecha)} {n.hora} · Registró {n.registrada_por}</small>
                 </span>
-                <span className={`badge badge-${n.estado === 'ABIERTA' ? 'vencido' : 'vigente'}`}>{n.estado === 'ABIERTA' ? 'Abierta' : 'Resuelta'}</span>
+                <span className={`badge badge-${n.estado === 'ABIERTA' ? 'vencido' : n.firma_trabajador_pendiente ? 'por_vencer' : 'vigente'}`}>
+                  {n.estado === 'ABIERTA' ? 'Abierta' : n.firma_trabajador_pendiente ? 'Falta firma' : 'Resuelta'}
+                </span>
               </div>
               <p style={{ whiteSpace: 'pre-line', overflowWrap: 'anywhere' }}><b>Riesgo:</b> {n.riesgo}</p>
               {n.evidencias.map((e) => (
                 <button key={e.id} type="button" className="btn-texto" aria-label={`Descargar ${e.nombre}`}
-                  onClick={() => api.descargarArchivo(e.archivo, e.nombre).catch((err) => setAviso({ texto: (err as Error).message, ok: false }))}>
+                  onClick={() => descargar(e.archivo, e.nombre)}>
                   ⇩ {e.nombre}
                 </button>
               ))}
+              {n.resolucion && (
+                <>
+                  <p style={{ whiteSpace: 'pre-line', overflowWrap: 'anywhere' }}><b>Evaluación:</b> {n.evaluacion}</p>
+                  <p><b>Resolución:</b> {TEXTO_RESOLUCION[n.resolucion]} · {n.resuelta_por}</p>
+                  {n.medidas && <p style={{ whiteSpace: 'pre-line', overflowWrap: 'anywhere' }}><b>Medidas:</b> {n.medidas}</p>}
+                </>
+              )}
+              {n.documento_archivo && (
+                <button type="button" className="btn-texto" aria-label={`Descargar el PDF de ${n.tarea}`} onClick={() => descargar(n.documento_archivo!, `Negativa ${n.tarea}.pdf`)}>
+                  ⇩ Descargar el PDF firmado
+                </button>
+              )}
+              {n.estado === 'ABIERTA' && resuelve && !n.es_propia && (abierta === n.id
+                ? <ResolverNegativa n={n} onListo={alFirmar} cerrar={() => setAbierta(null)} />
+                : <div className="acciones"><button type="button" className="btn btn-chico" onClick={() => { setAviso(null); setAbierta(n.id) }}>Evaluar y resolver</button></div>)}
+              {n.firma_trabajador_pendiente && (n.es_propia || resuelve) && (abierta === n.id
+                ? <FirmarNegativa n={n} onListo={alFirmar} cerrar={() => setAbierta(null)} />
+                : <div className="acciones"><button type="button" className="btn btn-chico" onClick={() => { setAviso(null); setAbierta(n.id) }}>{n.es_propia ? 'Firmar la resolución' : 'Firma del trabajador'}</button></div>)}
             </li>
           ))}
         </ul>

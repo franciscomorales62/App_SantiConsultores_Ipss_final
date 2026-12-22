@@ -253,7 +253,7 @@ describe('httpApi · elegir y cambiar empresa', () => {
     expect([responder[0], responder[1].method, cuerpo(responder)]).toEqual(['/api/mis-capacitaciones/7/responder/', 'POST', { respuestas: [0, 2], firma: 'data:image/png;base64,BB' }])
   })
 
-  it('negativas: rutas y métodos (RF_15, HR-40)', async () => {
+  it('negativas: rutas y métodos (RF_15, HR-40 y HR-41)', async () => {
     const fetchMock = vi.fn(() => respuesta(200, []))
     vi.stubGlobal('fetch', fetchMock)
     const api = crearHttpApi('/api', () => 't')
@@ -261,9 +261,14 @@ describe('httpApi · elegir y cambiar empresa', () => {
     await api.listarNegativas()
     await api.opcionesNegativa()
     await api.registrarNegativa(datos)
-    const [listar, opciones, crear] = llamadasDe(fetchMock)
+    const resolucion = { evaluacion: 'E', resolucion: 'DETENIDA' as const, medidas: '', firma: 'AA', firma_trabajador: null }
+    await api.resolverNegativa(7, resolucion)
+    await api.firmarNegativa(7, 'BB')
+    const [listar, opciones, crear, resolver, firmar] = llamadasDe(fetchMock)
     expect([listar[0], opciones[0]]).toEqual(['/api/negativas/', '/api/negativas/opciones/'])
     expect([crear[0], crear[1].method, cuerpo(crear)]).toEqual(['/api/negativas/', 'POST', datos])
+    expect([resolver[0], resolver[1].method, cuerpo(resolver)]).toEqual(['/api/negativas/7/resolucion/', 'POST', resolucion])
+    expect([firmar[0], firmar[1].method, cuerpo(firmar)]).toEqual(['/api/negativas/7/firmar/', 'POST', { firma: 'BB' }])
   })
 
   it('restablecer: verifica el enlace y envía la clave nueva sin token (HR-05)', async () => {

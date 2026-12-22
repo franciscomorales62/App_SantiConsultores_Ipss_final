@@ -1,7 +1,8 @@
 import { screen, within } from '@testing-library/react'
 import { crearMockApi } from '../api/mock/mockApi'
 import { CLAVE_DEMO } from '../api/mock/data'
-import type { NegativaInput } from '../types'
+import type { NegativaInput, ResolucionNegativaInput } from '../types'
+import { firmar } from '../test/firma'
 import { ingresar } from '../test/login'
 import { renderApp } from '../test/renderApp'
 
@@ -98,5 +99,75 @@ describe('HR-40 negativa a realizar una tarea', () => {
     await expect(api.listarNegativas()).rejects.toMatchObject({ status: 403 })
     await api.login('admin@smnorte.cl', CLAVE_DEMO)
     expect(await api.listarNegativas()).toEqual([])
+  })
+})
+
+/** RF_15 CA3 (HR-41): evaluación, resolución y firmas. */
+describe('HR-41 resolución de una negativa', () => {
+  const FIRMA = 'data:image/png;base64,AAAA'
+  const RESOLUCION: ResolucionNegativaInput = { evaluacion: 'Sin barandas', resolucion: 'DETENIDA', medidas: '', firma: FIRMA, firma_trabajador: null }
+
+  it('el prevencionista resuelve y el trabajador firma después desde su cuenta', async () => {
+    const api = crearMockApi(0)
+    await api.login('trabajador@andinos.cl', CLAVE_DEMO)
+    await api.registrarNegativa(DATOS)
+    renderApp('/login', api)
+    let user = await ingresar('prevencion@andinos.cl')
+    await user.click(await screen.findByRole('link', { name: 'Negativas' }))
+    await user.click(await screen.findByRole('button', { name: 'Evaluar y resolver' }))
+    const form = await screen.findByRole('form', { name: 'Resolver la negativa de Pedro Rojas' })
+    const enviar = within(form).getByRole('button', { name: 'Firmar y resolver' })
+    await user.type(within(form).getByLabelText('Evaluación'), 'El andamio no cumple')
+    await user.click(within(form).getByRole('radio', { name: 'Tarea reanudada con medidas adicionales' }))
+    await user.click(enviar)
+    expect(within(form).getByRole('alert')).toHaveTextContent('Indica las medidas adicionales')
+    await user.type(within(form).getByLabelText('Medidas adicionales'), 'Instalar barandas')
+    await user.click(enviar)
+    expect(within(form).getByRole('alert')).toHaveTextContent('Falta tu firma')
+    await firmar(user, within(form).getByRole('group', { name: 'Tu firma' }))
+    await user.click(enviar)
+    expect(await screen.findByText(/Falta la firma de Pedro Rojas/)).toBeInTheDocument()
+    expect(await screen.findByText('Falta firma')).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Cerrar sesión' }))
+    user = await ingresar('trabajador@andinos.cl')
+    await user.click(await screen.findByRole('link', { name: 'Negativas' }))
+    expect(await screen.findByText('Instalar barandas')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Firmar la resolución' }))
+    const propia = await screen.findByRole('form', { name: 'Firma de Pedro Rojas' })
+    await firmar(user, propia)
+    await user.click(within(propia).getByRole('button', { name: 'Guardar firma' }))
+    expect(await screen.findByText(/Registro completo y firmado/)).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: 'Descargar el PDF de Soldar en altura' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Firmar la resolución' })).not.toBeInTheDocument()
+  })
+
+  it('con las dos firmas en persona queda completa y no cambia', async () => {
+    const api = crearMockApi(0)
+    await api.login('supervisor@andinos.cl', CLAVE_DEMO)
+    const { id } = await api.registrarNegativa(DATOS)
+    await expect(api.resolverNegativa(id, RESOLUCION)).rejects.toMatchObject({ status: 403 })
+    await api.login('prevencion@andinos.cl', CLAVE_DEMO, '76.543.210-3')
+    await expect(api.firmarNegativa(id, FIRMA)).rejects.toMatchObject({ status: 409 })
+    await expect(api.resolverNegativa(id, { ...RESOLUCION, resolucion: 'REANUDADA' })).rejects.toMatchObject({ status: 400 })
+    await expect(api.resolverNegativa(id, { ...RESOLUCION, firma: '' })).rejects.toMatchObject({ status: 400 })
+    const n = await api.resolverNegativa(id, { ...RESOLUCION, firma_trabajador: FIRMA })
+    expect([n.estado, n.firma_trabajador_pendiente, !!n.documento_archivo]).toEqual(['RESUELTA', false, true])
+    await expect(api.resolverNegativa(id, RESOLUCION)).rejects.toMatchObject({ status: 409 })
+    await expect(api.firmarNegativa(id, FIRMA)).rejects.toMatchObject({ status: 409 })
+  })
+
+  it('nadie más firma por el trabajador ni resuelve en otra empresa', async () => {
+    const api = crearMockApi(0)
+    await api.login('trabajador@andinos.cl', CLAVE_DEMO)
+    const { id } = await api.registrarNegativa(DATOS)
+    await api.login('prevencion@andinos.cl', CLAVE_DEMO, '76.543.210-3')
+    await api.resolverNegativa(id, RESOLUCION)
+    for (const correo of ['supervisor@andinos.cl', 'admin@andinos.cl']) {
+      await api.login(correo, CLAVE_DEMO)
+      await expect(api.firmarNegativa(id, FIRMA)).rejects.toMatchObject({ status: 403 })
+    }
+    await api.login('admin@smnorte.cl', CLAVE_DEMO)
+    await expect(api.firmarNegativa(id, FIRMA)).rejects.toMatchObject({ status: 404 })
   })
 })

@@ -155,7 +155,8 @@ describe('Documentos · RF_06 carga masiva', () => {
     const resumen = await screen.findByRole('status', { name: 'Resumen de la carga' })
     expect(resumen).toHaveTextContent('2 de 3 archivo(s) guardado(s)')
     expect(resumen).toHaveTextContent('trucho.pdf: El contenido no corresponde a un archivo .pdf')
-    const descarga = screen.getByRole('link', { name: 'Descargar cert-afp' })
+    // El resumen aparece antes de que termine de recargarse la lista: hay que esperar el enlace.
+    const descarga = await screen.findByRole('link', { name: 'Descargar cert-afp' })
     expect(descarga).toHaveAttribute('download', 'cert-afp.pdf')
     expect(descarga.getAttribute('href')).toMatch(/^data:application\/pdf;base64,/)
   })

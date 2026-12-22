@@ -65,6 +65,10 @@ La identidad la da la **sesión autenticada** del firmante: correo y contraseña
 - Cada trabajador firma al enviar su prueba desde su cuenta: confirma su asistencia y sus respuestas. Se genera un PDF por trabajador, con las dos firmas y su SHA-256.
 - Quien realizó la capacitación firma al registrarla. También se identifica por su sesión, con modalidad **presencial**, porque registra en el mismo acto.
 
+**d) Negativa a realizar una tarea** (`backend/operacion/api_negativas.py`, HR-41)
+- El prevencionista firma al registrar la resolución, identificado por su sesión.
+- El trabajador firma en persona ante el prevencionista, que verifica su identidad, o después desde su propia cuenta. El PDF se genera al estar las dos firmas y no se vuelve a generar.
+
 ### 2.5 Revisión antes de aprobar
 
 El validador (prevencionista o administrador del cliente) abre el detalle del registro (HR-21). Ahí ve cada firma con su constancia, las firmas pendientes y la huella, y desde ahí aprueba o rechaza con motivo.
@@ -123,6 +127,7 @@ Los casos están en [`docs/pruebas/casos_de_prueba.md`](pruebas/casos_de_prueba.
 | Solicitudes a distancia en orden, constancia, rechazo, anulación y aislamiento | `operacion.tests_solicitudes_firma` |
 | Firma posterior desde la sesión del trabajador | `operacion.tests_firma_posterior` |
 | Firmas y PDF de una capacitación | `operacion.tests_respaldo_capacitacion` |
+| Firmas y PDF de una negativa a realizar una tarea | `operacion.tests_resolucion_negativa` |
 | Detección de alteraciones | `operacion.tests_integridad` |
 | El validador ve las firmas antes de aprobar | `operacion.tests_registro_detalle` |
 | Canvas en el navegador | `frontend/src/components/campos/FirmaPad.test.tsx`, `components/firmante.test.tsx`, `components/firmaPosterior.test.tsx`, `pages/porFirmar.test.tsx`, `pages/registroDetalle.test.tsx` |

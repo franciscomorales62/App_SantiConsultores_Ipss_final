@@ -51,8 +51,8 @@ Se ingresa solo con correo y contraseña.
 ## Pruebas
 
 ```bash
-cd backend && python manage.py test usuarios operacion     # 368 pruebas
-cd frontend && npm test                                    # 254 pruebas · casos CP por requerimiento
+cd backend && python manage.py test usuarios operacion     # 378 pruebas
+cd frontend && npm test                                    # 257 pruebas · casos CP por requerimiento
 ```
 
 Evidencias en `docs/pruebas/evidencias/`: ejecución y cobertura del backend, y la prueba de integración de punta a punta (`integracion_frontend_backend.txt`, 18 de 18 flujos correctos con el frontend conectado a Django).
@@ -66,7 +66,7 @@ Evidencias en `docs/pruebas/evidencias/`: ejecución y cobertura del backend, y 
 - **App `operacion`:** servicios y nómina, carpetas base de la pauta, documentos con vencimiento y observaciones del revisor (RF_07), formatos configurables con versiones (RF_08), registros revalidados en el servidor con firma y fotos (RF_10, RF_12).
 - **Inspección de área (`SC-PRP-INS-01`, HR-15):** publicada con **preguntas provisorias, de prueba** (área, tipo de inspección, 13 condiciones Sí/No/N.A., medidas correctivas, fotos y firma), mientras la clienta entrega las definitivas. Para reemplazarlas no hay que programar: en Formatos se edita y se guarda una versión nueva (los registros hechos conservan la suya). La migración 0019 la publica en bases existentes solo si seguía sin configurar.
 - **Capacitaciones (RF_09):** el prevencionista define el contenido, la prueba de selección múltiple y el puntaje mínimo (HR-37). El supervisor registra la realización en faena con los asistentes, cada trabajador responde la prueba desde su cuenta y, bajo el mínimo, queda una reinducción pendiente (HR-38). Firman quien la realizó y cada trabajador, y queda un PDF por trabajador en la carpeta "Capacitación" (HR-39).
-- **Negativa a realizar una tarea (RF_15, en curso):** el trabajador registra la propia, o el supervisor la de un trabajador de sus faenas, con la tarea, el riesgo, la fecha, la hora y respaldos opcionales. Se avisa de inmediato a los prevencionistas, en la app y por correo si hay SMTP (HR-40). Falta la evaluación, la resolución y las firmas (HR-41).
+- **Negativa a realizar una tarea (RF_15):** el trabajador registra la propia, o el supervisor la de un trabajador de sus faenas, con la tarea, el riesgo, la fecha, la hora y respaldos opcionales. Se avisa de inmediato a los prevencionistas, en la app y por correo si hay SMTP (HR-40). El prevencionista registra la evaluación y la resolución, firman él y el trabajador (en el momento o después), y el PDF queda en "Incidentes y hallazgos" (HR-41).
 - **Frontend actual** (el que se presentó a la clienta el 23-11) reemplaza al anterior y queda conectado al backend.
 
 ## Estructura

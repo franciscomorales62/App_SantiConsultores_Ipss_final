@@ -107,3 +107,8 @@ export function puedeRegistrarCapacitaciones(rol: Rol): boolean {
 export function puedeRegistrarNegativas(rol: Rol): boolean {
   return rol === 'TRABAJADOR' || rol === 'SUPERVISOR'
 }
+
+/** RF_15 CA3 (HR-41): solo el prevencionista evalúa y resuelve. */
+export function puedeResolverNegativas(rol: Rol): boolean {
+  return rol === 'PREVENCIONISTA'
+}

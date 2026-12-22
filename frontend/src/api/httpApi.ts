@@ -330,6 +330,8 @@ export function crearHttpApi(baseUrl: string, almacen: AlmacenTokens | (() => st
     listarNegativas: () => pedir<NegativaTarea[]>('/negativas/'),
     opcionesNegativa: () => pedir<OpcionesNegativa>('/negativas/opciones/'),
     registrarNegativa: (datos) => post<NegativaRegistrada>('/negativas/', datos),
+    resolverNegativa: (id, datos) => post<NegativaTarea>(`/negativas/${id}/resolucion/`, datos),
+    firmarNegativa: (id, firma) => post<NegativaTarea>(`/negativas/${id}/firmar/`, { firma }),
     validarRegistro: (id, estado, motivo) => post<Registro>(`/registros/${id}/validacion/`, { estado, motivo }),
   }
 }

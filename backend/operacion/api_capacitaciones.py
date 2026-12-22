@@ -217,13 +217,17 @@ def firma_valida(imagen):
 
 def firmar(request, realizacion, campo_id, etiqueta, imagen, modalidad, **quien):
     """Constancia de una firma dibujada por la propia cuenta (HR-16): imagen, SHA-256, fecha, equipo e IP."""
+    return registrar_firma(request, realizacion.titulo, realizacion.capacitacion.empresa, imagen, realizacion=realizacion,
+                           campo_id=campo_id, etiqueta=etiqueta, firmante_usuario=request.user, modalidad=modalidad,
+                           identificacion=Firma.Identificacion.SESION, **quien)
+
+
+def registrar_firma(request, titulo, empresa, imagen, **campos):
+    """Guarda la constancia de una firma dibujada en esta petición y la anota en la bitácora."""
     f = Firma.objects.create(
-        realizacion=realizacion, campo_id=campo_id, etiqueta=etiqueta, firmante_usuario=request.user, modalidad=modalidad,
-        identificacion=Firma.Identificacion.SESION, imagen=imagen, imagen_sha256=hash_imagen(imagen),
-        capturada_en=timezone.now(), capturada_por=request.user,
-        dispositivo=request.META.get('HTTP_USER_AGENT', '')[:255], ip=request.META.get('REMOTE_ADDR'), **quien)
-    _auditar(request, 'FIRMAR', 'firma', f.id, f'{realizacion.titulo} · {etiqueta} · {nombre_firmante(f)}',
-             realizacion.capacitacion.empresa)
+        imagen=imagen, imagen_sha256=hash_imagen(imagen), capturada_en=timezone.now(), capturada_por=request.user,
+        dispositivo=request.META.get('HTTP_USER_AGENT', '')[:255], ip=request.META.get('REMOTE_ADDR'), **campos)
+    _auditar(request, 'FIRMAR', 'firma', f.id, f'{titulo} · {f.etiqueta} · {nombre_firmante(f)}', empresa)
     return f
 
 

@@ -19,7 +19,7 @@ from .tests_ea3 import Base
 FOTO = FIRMA  # un PNG válido
 
 
-class NegativasTests(Base):
+class Preparacion(Base):
     url = '/api/negativas/'
 
     def setUp(self):
@@ -68,6 +68,8 @@ class NegativasTests(Base):
         self.assertEqual(r.status_code, 200, r.data)
         return [n['id'] for n in r.data]
 
+
+class NegativasTests(Preparacion):
     def test_el_supervisor_registra_y_se_avisa_al_prevencionista(self):
         r = self.registrar()
         self.assertEqual(r.status_code, 201, r.data)

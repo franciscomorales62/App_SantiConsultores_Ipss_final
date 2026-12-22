@@ -23,7 +23,7 @@ from .pdf_registro import CHICO, GRIS, H, N, SUB, TITULO, _imagen, _txt, guardar
 CARPETA = ('PRP', 'Capacitación')
 
 
-def _bloque_firma(titulo, firma):
+def bloque_firma(titulo, firma):
     if firma is None:
         return KeepTogether([Paragraph(titulo, H), Paragraph('Sin firma', N)])
     return KeepTogether([
@@ -63,22 +63,27 @@ def generar_pdf(asistente):
             Paragraph(f'<b>{i}. {_txt(p["enunciado"])}</b>', N),
             *[Paragraph(f'[{"X" if j == x else "&nbsp;&nbsp;"}] {_txt(o)}', N) for j, o in enumerate(p['opciones'])],
             Spacer(1, 5)]))
-    partes += [_bloque_firma('Firma del trabajador (asistencia y resultado)', propia),
-               _bloque_firma('Firma de quien realizó la capacitación', realizador), Spacer(1, 12),
+    partes += [bloque_firma('Firma del trabajador (asistencia y resultado)', propia),
+               bloque_firma('Firma de quien realizó la capacitación', realizador), Spacer(1, 12),
                Paragraph('Firmas dibujadas en pantalla. El SHA-256 de este archivo y el de cada firma quedan registrados en '
                          f'SantiApp. Documento generado el {timezone.localtime():%d-%m-%Y %H:%M}.', CHICO)]
+    return construir(partes, f'Capacitación {asistente.id:06d}', f'capacitación N.º {asistente.id:06d}')
+
+
+def construir(partes, titulo, texto_pie):
+    """Arma el PDF carta con el pie común (nombre del registro y número de página)."""
     buf = io.BytesIO()
 
     def pie(canvas, doc):
         canvas.saveState()
         canvas.setFont('Helvetica', 7.5)
         canvas.setFillColor(colors.HexColor('#777777'))
-        canvas.drawString(2 * cm, 1.2 * cm, f'SantiApp · Santi Consultores · capacitación N.º {asistente.id:06d}')
+        canvas.drawString(2 * cm, 1.2 * cm, f'SantiApp · Santi Consultores · {texto_pie}')
         canvas.drawRightString(LETTER[0] - 2 * cm, 1.2 * cm, f'Página {doc.page}')
         canvas.restoreState()
 
     SimpleDocTemplate(buf, pagesize=LETTER, leftMargin=2 * cm, rightMargin=2 * cm, topMargin=1.8 * cm, bottomMargin=2 * cm,
-                      title=f'Capacitación {asistente.id:06d}', author='SantiApp').build(partes, onFirstPage=pie, onLaterPages=pie)
+                      title=titulo, author='SantiApp').build(partes, onFirstPage=pie, onLaterPages=pie)
     return buf.getvalue()
 
 

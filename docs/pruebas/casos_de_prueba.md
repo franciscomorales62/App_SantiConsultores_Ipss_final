@@ -259,7 +259,7 @@ Pendiente: los criterios 3 y 4 del RF_05 incluyen buscar y asociar por **trabaja
 | CP-10-13 | — | Otra empresa; trabajador; usuario sin sesión | Detalle, verificación y solicitudes | 404 / 403 / 401 | ✅ Conforme | `tests_integridad.test_aislamiento`, `tests_registro_detalle.test_aislamiento`, `tests_solicitudes_firma.test_roles_y_aislamiento` |
 | CP-10-14 | 7 | — | Revisar la documentación | Mecanismo, valor jurídico, evidencia y limitaciones descritos | ✅ Conforme | Revisión de `docs/FIRMA_CANVAS.md` |
 
-### RF_15 — Negativa a realizar una tarea (HR-40)
+### RF_15 — Negativa a realizar una tarea (HR-40 y HR-41)
 
 | ID | Caso | Precondición | Pasos | Resultado esperado | Estado | Evidencia |
 |---|---|---|---|---|---|---|
@@ -273,6 +273,15 @@ Pendiente: los criterios 3 y 4 del RF_05 incluyen buscar y asociar por **trabaja
 | CP-15-08 | Respaldo no válido | .exe, contenido falso o más de 10 archivos | Registrar | 400; no quedan negativa, aviso, documento ni archivo | ✅ Conforme | `tests_negativas.test_un_respaldo_no_valido_no_deja_nada` |
 | CP-15-09 | Empresa sin prevencionista | Prevencionista desactivado | Registrar | Se guarda, queda en la bitácora y la pantalla dice que no se avisó | ✅ Conforme | `tests_negativas.test_sin_prevencionista_queda_en_la_bitacora`, `pages/negativas.test.tsx` |
 | CP-15-10 | Pantalla "Negativas" | Trabajador y prevencionista | Registrar con una foto y entrar como prevencionista | El prevencionista ve el aviso y la negativa, sin botón para registrar | ✅ Conforme | `pages/negativas.test.tsx` |
+| CP-15-11 | Resolución con las dos firmas (CA3) | Negativa abierta | Evaluar, resolver y firmar ambos en persona | RESUELTA; PDF en "Incidentes y hallazgos" con su SHA-256 | ✅ Conforme | `tests_resolucion_negativa.test_resuelve_con_las_dos_firmas_en_persona` |
+| CP-15-12 | Firma posterior desde la cuenta | Resuelta sin la firma del trabajador | El trabajador firma desde su cuenta | Se le avisa que falta su firma; al firmar se crea el PDF y se avisa al prevencionista | ✅ Conforme | `tests_resolucion_negativa.test_el_trabajador_firma_despues_desde_su_cuenta` |
+| CP-15-13 | Trabajador sin cuenta | Resuelta sin su firma | Firmar en persona ante el prevencionista | Queda presencial, con quién verificó la identidad | ✅ Conforme | `tests_resolucion_negativa.test_firma_posterior_en_persona_de_un_trabajador_sin_cuenta` |
+| CP-15-14 | Quién resuelve | Todos los roles, otra empresa y el prevencionista que se negó | Resolver | 403, o 404 en otra empresa; la negativa sigue abierta | ✅ Conforme | `tests_resolucion_negativa.test_solo_el_prevencionista_resuelve` |
+| CP-15-15 | Quién firma por el trabajador | Supervisor, administrador, otro trabajador y otra empresa | Firmar | 403 o 404 | ✅ Conforme | `tests_resolucion_negativa.test_quien_puede_firmar_por_el_trabajador` |
+| CP-15-16 | Sin cambios después de resolver | Resuelta y firmada | Resolver y firmar otra vez | 409; un solo PDF y dos firmas | ✅ Conforme | `tests_resolucion_negativa.test_una_negativa_resuelta_no_cambia` |
+| CP-15-17 | Datos obligatorios | Negativa abierta | Sin evaluación, sin medidas al reanudar, firma en blanco | 400 con el motivo; no se guarda | ✅ Conforme | `tests_resolucion_negativa.test_datos_obligatorios` |
+| CP-15-18 | Integridad | PDF guardado | Verificar, alterar el archivo y verificar | Íntegro y luego alterado | ✅ Conforme | `tests_resolucion_negativa.test_integridad_verificable` |
+| CP-15-19 | Pantalla | Prevencionista y trabajador | Resolver y firmar después | El trabajador ve la resolución, firma y descarga su PDF | ✅ Conforme | `pages/negativas.test.tsx` |
 
 ---
 

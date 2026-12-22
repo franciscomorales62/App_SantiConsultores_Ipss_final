@@ -768,6 +768,8 @@ export interface MiCapacitacion {
   reinduccion_pendiente: boolean
 }
 
+/** RF_15 CA3 (HR-41): decisión del prevencionista sobre la tarea. */
+export type ResolucionNegativa = 'DETENIDA' | 'MODIFICADA' | 'REANUDADA'
 /** RF_15 (HR-40): negativa a realizar una tarea por un riesgo para la vida o la salud. */
 export interface NegativaTarea {
   id: number
@@ -785,6 +787,17 @@ export interface NegativaTarea {
   estado: 'ABIERTA' | 'RESUELTA'
   registrada_por: string
   creada: string
+  /** HR-41: vacíos o `null` mientras está ABIERTA; después no cambian. */
+  evaluacion: string
+  resolucion: ResolucionNegativa | null
+  medidas: string
+  resuelta_por: string | null
+  resuelta_en: string | null
+  /** Resuelta, pero el trabajador aún no firma: el PDF se crea al completarse las dos firmas. */
+  firma_trabajador_pendiente: boolean
+  documento_archivo: string | null
+  /** La negativa es de quien consulta (por su ficha de nómina): la firma desde su cuenta. */
+  es_propia: boolean
   evidencias: { id: number; nombre: string; archivo: string }[]
 }
 /** Si registra un trabajador, el servidor usa siempre su propia ficha y su faena. */
@@ -795,6 +808,15 @@ export type NegativaInput = Pick<NegativaTarea, 'servicio_id' | 'tarea_id' | 'ta
 }
 /** `avisados`: cuántos prevencionistas recibieron el aviso (0 si la empresa no tiene ninguno activo). */
 export type NegativaRegistrada = NegativaTarea & { avisados: number }
+/** Firmas como PNG del canvas (data URL). `firma_trabajador`: solo si firma ahí mismo, en persona. */
+export interface ResolucionNegativaInput {
+  evaluacion: string
+  resolucion: ResolucionNegativa
+  /** Obligatorias si la tarea se reanuda. */
+  medidas: string
+  firma: string
+  firma_trabajador: string | null
+}
 /** Lo que la cuenta puede elegir al registrar una negativa. */
 export interface OpcionesNegativa {
   faenas: { id: number; nombre: string }[]

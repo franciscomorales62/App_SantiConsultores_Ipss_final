@@ -197,6 +197,8 @@ urlpatterns += [
     # RF_15 (HR-40): negativa a realizar una tarea.
     ruta_empresa('api/negativas/', neg.NegativasView.as_view(), name='negativas'),
     ruta_empresa('api/negativas/opciones/', neg.OpcionesNegativaView.as_view(), name='opciones-negativa'),
+    ruta_empresa('api/negativas/<int:pk>/resolucion/', neg.ResolverNegativaView.as_view(), name='resolver-negativa'),
+    ruta_empresa('api/negativas/<int:pk>/firmar/', neg.FirmarNegativaView.as_view(), name='firmar-negativa'),
     ruta_empresa('api/mis-capacitaciones/', cap.MisCapacitacionesView.as_view(), name='mis-capacitaciones'),
     ruta_empresa('api/mis-capacitaciones/<int:pk>/responder/', cap.ResponderPruebaView.as_view(), name='responder-prueba'),
 ]
