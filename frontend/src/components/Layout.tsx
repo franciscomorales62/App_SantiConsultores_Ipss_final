@@ -19,6 +19,7 @@ const MENU: { seccion: Seccion; ruta: string; texto: string }[] = [
   { seccion: 'calendario', ruta: '/calendario', texto: 'Calendario' },
   { seccion: 'faenas', ruta: '/faenas', texto: 'Faenas' },
   { seccion: 'capacitaciones', ruta: '/capacitaciones', texto: 'Capacitaciones' },
+  { seccion: 'negativas', ruta: '/negativas', texto: 'Negativas' },
   { seccion: 'bitacora', ruta: '/bitacora', texto: 'Bitácora' },
   { seccion: 'por-firmar', ruta: '/por-firmar', texto: 'Por firmar' },
 ]

@@ -186,7 +186,7 @@ urlpatterns += [
 ]
 
 # RF_09: capacitaciones y reinducciones con evaluación.
-from operacion import api_capacitaciones as cap  # noqa: E402
+from operacion import api_capacitaciones as cap, api_negativas as neg  # noqa: E402
 
 urlpatterns += [
     ruta_empresa('api/capacitaciones/', cap.CapacitacionesView.as_view(), name='capacitaciones'),
@@ -194,6 +194,9 @@ urlpatterns += [
     # HR-38: realización en terreno, prueba desde la cuenta del trabajador y reinducciones pendientes.
     ruta_empresa('api/realizaciones-capacitacion/', cap.RealizacionesView.as_view(), name='realizaciones-capacitacion'),
     ruta_empresa('api/reinducciones-pendientes/', cap.ReinduccionesView.as_view(), name='reinducciones-pendientes'),
+    # RF_15 (HR-40): negativa a realizar una tarea.
+    ruta_empresa('api/negativas/', neg.NegativasView.as_view(), name='negativas'),
+    ruta_empresa('api/negativas/opciones/', neg.OpcionesNegativaView.as_view(), name='opciones-negativa'),
     ruta_empresa('api/mis-capacitaciones/', cap.MisCapacitacionesView.as_view(), name='mis-capacitaciones'),
     ruta_empresa('api/mis-capacitaciones/<int:pk>/responder/', cap.ResponderPruebaView.as_view(), name='responder-prueba'),
 ]

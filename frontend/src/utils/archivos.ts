@@ -56,3 +56,13 @@ export function formatearTamano(bytes: number): string {
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`
   return `${(bytes / 1024 / 1024).toFixed(1)} MB`
 }
+
+/** Contenido de un archivo elegido por el usuario, como data URL. */
+export function leerArchivo(archivo: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const lector = new FileReader()
+    lector.onload = () => resolve(String(lector.result))
+    lector.onerror = () => reject(lector.error)
+    lector.readAsDataURL(archivo)
+  })
+}

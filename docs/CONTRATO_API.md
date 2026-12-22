@@ -1,6 +1,6 @@
 # Contrato de API entre frontend y backend · SantiApp
 
-Versión del contrato: **2.25** (21-12-2026) · **implementado y verificado** en el backend de este repositorio
+Versión del contrato: **2.26** (21-12-2026) · **implementado y verificado** en el backend de este repositorio
 
 Este documento es el acuerdo entre el frontend (React + TypeScript) y el backend (Django REST Framework).
 Si alguna de las dos partes necesita cambiar algo de lo que aquí se describe, se actualiza este archivo **antes** de programar, se sube la versión del contrato y se avisa al equipo.
@@ -89,6 +89,7 @@ El frontend ya aplica estas reglas para dar una buena experiencia, pero **se pue
 | Ver dashboard | ✔ | ✔ | ✔ | ✔ | | ✔ |
 | Crear y editar capacitaciones (RF_09) | ✔ | solo consulta | solo consulta (activas) | su empresa | | |
 | Registrar una capacitación realizada (RF_09) | solo consulta | solo consulta | sus faenas | su empresa | responde su prueba | |
+| Registrar una negativa a realizar una tarea (RF_15) | solo consulta | solo consulta | sus faenas | solo consulta | solo la propia | |
 
 ---
 
@@ -505,6 +506,16 @@ Errores: `400` si el formato no está publicado, si la versión no existe o si f
 - **Respaldo:** al responder se crea un PDF por trabajador en la carpeta "Capacitación" de Prevención, asociado a él y a la faena, con su SHA-256. `documento_archivo` es su ruta de descarga, o `null` si aún no responde. El PDF muestra lo respondido, pero no cuál era la opción correcta. No lleva tipo del catálogo: no da por cumplido un documento requerido. `GET /api/documentos/{id}/verificar/` comprueba el archivo y las dos firmas.
 - Bitácora: `REGISTRAR` y `RESPONDER_PRUEBA` sobre `realizacion_capacitacion`, y `FIRMAR` por cada firma.
 
+**Negativa a realizar una tarea (RF_15 CA1 y CA2, HR-40):**
+- `GET /api/negativas/` → `NegativaTarea[]`, de la más reciente a la más antigua: `{ id, empresa_id, servicio_id, servicio, tarea_id, tarea, trabajador_id, trabajador, riesgo, fecha, hora, estado, registrada_por, creada, evidencias: [{ id, nombre, archivo }] }`. TRABAJADOR ve solo las suyas; SUPERVISOR, las de sus faenas; PREVENCIONISTA y ADMIN_CLIENTE, las de su empresa; SUPER_ADMIN, todas; REVISOR, `403`.
+- `estado`: `ABIERTA` o `RESUELTA`. Hoy todas quedan `ABIERTA`: la evaluación, la resolución y las firmas (CA3) llegan con HR-41.
+- `GET /api/negativas/opciones/` → `{ faenas, trabajadores, tareas }` que la cuenta puede elegir. El trabajador no ve el calendario ni la nómina: recibe solo su ficha, su faena y las tareas vigentes de ella. `403` para quien no registra.
+- `POST /api/negativas/` → `{ servicio_id, trabajador_id, tarea_id | null, tarea, riesgo, fecha, hora: "HH:MM", evidencias: [{ nombre, contenido }] }` → `201`, con la negativa y `avisados` (cuántos prevencionistas recibieron el aviso; `0` si la empresa no tiene ninguno activo).
+- Registran TRABAJADOR y SUPERVISOR (el resto, `403`). Si registra el trabajador, el servidor usa siempre su ficha y su faena e ignora las que envíe; sin ficha activa o sin faena activa, `400`. El supervisor elige una de sus faenas (otra, `403`) y un trabajador activo de su nómina.
+- `tarea_id` es una tarea vigente del calendario de la faena; con `null` se usa el texto `tarea` (180 caracteres). El nombre se conserva aunque la tarea se elimine. `riesgo`: obligatorio, hasta 5.000 caracteres. La fecha no puede ser futura.
+- `evidencias` es opcional: hasta 10 archivos, con las reglas de la carga de documentos (tipo por contenido, 10 MB). Se guardan en "Incidentes y hallazgos" de Prevención, asociados al trabajador y a la faena, y no cuentan en el cumplimiento. Si uno no es válido, no se guarda nada (`400`).
+- Aviso inmediato (tipo `NEGATIVA`) a cada prevencionista activo de la empresa y, si hay SMTP, por correo. Bitácora: `REGISTRAR` sobre `negativa_tarea`; sin prevencionista activo se anota además `AVISAR`.
+
 **`POST /api/registros/{id}/validacion/`** → `{ "estado": "APROBADO" | "RECHAZADO", "motivo": "texto" }` → `Registro`.
 `400 { "detail": "Indica el motivo del rechazo" }` si se rechaza sin motivo. Solo roles validadores (sección 4). HR-09: el documento del registro pasa de `PENDIENTE` a su estado por fecha al aprobarse, o a `RECHAZADO` (con el motivo) al rechazarse.
 
@@ -524,6 +535,7 @@ Errores: `400` si el formato no está publicado, si la versión no existe o si f
 | 1.1 | 29-11-2026 | Reunión con la clienta: subida de documentos escaneados, observaciones con fecha "actualizar hasta", campo `escaneo` y `codigo_ref` en formatos. |
 | 1.2 | 29-11-2026 | RF_01 login con RUT de empresa y bloqueo 5/15 min; RF_04 crear/editar/desactivar usuarios; RF_05 carpetas por empresa (crear, renombrar, eliminar vacía) y filtros; RF_06 carga masiva con validación por archivo. |
 | 2.1 | 29-11-2026 | Ingreso solo con correo y contraseña; si la persona está en varias empresas, `409` con la lista para elegir. `POST /api/auth/cambiar-empresa/` y `empresas_disponibles` en `/auth/yo/`. El RUT de empresa ya no se escribe al iniciar sesión. |
+| 2.26 | 21-12-2026 | RF_15 CA1 y CA2 (HR-40): `/api/negativas/` y `/api/negativas/opciones/`; aviso `NEGATIVA` a los prevencionistas, en la app y por correo. |
 | 2.25 | 21-12-2026 | RF_09 CA4 (HR-39): `firma` obligatoria al registrar la realización y al responder la prueba; PDF de respaldo por trabajador (`documento_archivo`) en la carpeta Capacitación. |
 | 2.24 | 21-12-2026 | RF_09 CA2 y CA3 (HR-38): `/api/realizaciones-capacitacion/`, `/api/mis-capacitaciones/` (con `responder/`) y `/api/reinducciones-pendientes/`; aviso `CAPACITACION`; el asistente descarga el material de apoyo. |
 | 2.23 | 21-12-2026 | RF_09 CA1 (HR-37): `/api/capacitaciones/` con contenido, prueba de selección múltiple y puntaje mínimo; la respuesta correcta solo la recibe quien puede editar. |

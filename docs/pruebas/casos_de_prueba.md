@@ -259,6 +259,21 @@ Pendiente: los criterios 3 y 4 del RF_05 incluyen buscar y asociar por **trabaja
 | CP-10-13 | — | Otra empresa; trabajador; usuario sin sesión | Detalle, verificación y solicitudes | 404 / 403 / 401 | ✅ Conforme | `tests_integridad.test_aislamiento`, `tests_registro_detalle.test_aislamiento`, `tests_solicitudes_firma.test_roles_y_aislamiento` |
 | CP-10-14 | 7 | — | Revisar la documentación | Mecanismo, valor jurídico, evidencia y limitaciones descritos | ✅ Conforme | Revisión de `docs/FIRMA_CANVAS.md` |
 
+### RF_15 — Negativa a realizar una tarea (HR-40)
+
+| ID | Caso | Precondición | Pasos | Resultado esperado | Estado | Evidencia |
+|---|---|---|---|---|---|---|
+| CP-15-01 | Registro por el supervisor (CA1) | Supervisor asignado a la faena | Registrar tarea, riesgo, fecha y hora de un trabajador | Queda ABIERTA y en la bitácora | ✅ Conforme | `tests_negativas.test_el_supervisor_registra_y_se_avisa_al_prevencionista` |
+| CP-15-02 | Aviso inmediato (CA2) | Prevencionista activo | Registrar una negativa | Un aviso en la app y un correo solo al prevencionista de esa empresa | ✅ Conforme | `tests_negativas.test_el_supervisor_registra_y_se_avisa_al_prevencionista` |
+| CP-15-03 | Registro por el trabajador (CA1) | Cuenta con ficha de nómina | Registrar enviando otro trabajador y otra faena | Queda a su nombre y en su faena; ve solo las suyas | ✅ Conforme | `tests_negativas.test_el_trabajador_registra_solo_la_propia` |
+| CP-15-04 | Trabajador sin ficha activa o sin faena | Ficha inactiva o sin faena | Registrar | 400 con el motivo; no se guarda | ✅ Conforme | `tests_negativas.test_trabajador_sin_ficha_o_sin_faena` |
+| CP-15-05 | Tarea del calendario o texto libre | Tarea vigente, de otra faena y terminada | Registrar con cada una | Solo acepta la vigente de la faena; el nombre se conserva si la tarea se elimina | ✅ Conforme | `tests_negativas.test_tarea_del_calendario_o_texto_libre` |
+| CP-15-06 | Permisos y aislamiento | Todos los roles y otra empresa | Listar y registrar | 403 a quien no corresponde; el supervisor ve solo sus faenas; otra empresa no ve ni registra | ✅ Conforme | `tests_negativas.test_permisos_faenas_y_aislamiento` |
+| CP-15-07 | Respaldos opcionales | PNG y PDF | Registrar con y sin archivos | Quedan en "Incidentes y hallazgos"; otro trabajador u otra empresa recibe 404 | ✅ Conforme | `tests_negativas.test_respaldos_opcionales` |
+| CP-15-08 | Respaldo no válido | .exe, contenido falso o más de 10 archivos | Registrar | 400; no quedan negativa, aviso, documento ni archivo | ✅ Conforme | `tests_negativas.test_un_respaldo_no_valido_no_deja_nada` |
+| CP-15-09 | Empresa sin prevencionista | Prevencionista desactivado | Registrar | Se guarda, queda en la bitácora y la pantalla dice que no se avisó | ✅ Conforme | `tests_negativas.test_sin_prevencionista_queda_en_la_bitacora`, `pages/negativas.test.tsx` |
+| CP-15-10 | Pantalla "Negativas" | Trabajador y prevencionista | Registrar con una foto y entrar como prevencionista | El prevencionista ve el aviso y la negativa, sin botón para registrar | ✅ Conforme | `pages/negativas.test.tsx` |
+
 ---
 
 ## 5. RNF_02 — Aislamiento de datos entre empresas

@@ -219,8 +219,9 @@ export interface DatosAutomaticos {
 export interface Notificacion {
   id: number
   /** NO_APTO: AST no apto (HR-14). FIRMA: solicitud de firma por firmar, completada o rechazada (HR-18).
-   * CAPACITACION: prueba por responder, asistentes sin cuenta o reinducción pendiente (HR-38). */
-  tipo: 'NO_APTO' | 'FIRMA' | 'CAPACITACION'
+   * CAPACITACION: prueba por responder, asistentes sin cuenta o reinducción pendiente (HR-38).
+   * NEGATIVA: un trabajador se negó a realizar una tarea (HR-40). */
+  tipo: 'NO_APTO' | 'FIRMA' | 'CAPACITACION' | 'NEGATIVA'
   mensaje: string
   registro_id: number | null
   documento_id: number | null
@@ -765,4 +766,38 @@ export interface MiCapacitacion {
   puntaje: number | null
   respondida: string | null
   reinduccion_pendiente: boolean
+}
+
+/** RF_15 (HR-40): negativa a realizar una tarea por un riesgo para la vida o la salud. */
+export interface NegativaTarea {
+  id: number
+  empresa_id: number
+  servicio_id: number
+  servicio: string
+  /** Tarea del calendario; `null` si se escribió o si se eliminó. `tarea` conserva el nombre. */
+  tarea_id: number | null
+  tarea: string
+  trabajador_id: number
+  trabajador: string
+  riesgo: string
+  fecha: string
+  hora: string
+  estado: 'ABIERTA' | 'RESUELTA'
+  registrada_por: string
+  creada: string
+  evidencias: { id: number; nombre: string; archivo: string }[]
+}
+/** Si registra un trabajador, el servidor usa siempre su propia ficha y su faena. */
+export type NegativaInput = Pick<NegativaTarea, 'servicio_id' | 'tarea_id' | 'tarea' | 'riesgo' | 'fecha' | 'hora'> & {
+  trabajador_id: number | null
+  /** Fotos o archivos opcionales; `contenido` es un data URL. */
+  evidencias: { nombre: string; contenido: string }[]
+}
+/** `avisados`: cuántos prevencionistas recibieron el aviso (0 si la empresa no tiene ninguno activo). */
+export type NegativaRegistrada = NegativaTarea & { avisados: number }
+/** Lo que la cuenta puede elegir al registrar una negativa. */
+export interface OpcionesNegativa {
+  faenas: { id: number; nombre: string }[]
+  trabajadores: { id: number; nombre: string; servicio_id: number }[]
+  tareas: { id: number; nombre: string; servicio_id: number }[]
 }

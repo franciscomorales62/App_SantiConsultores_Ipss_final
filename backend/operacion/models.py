@@ -302,6 +302,7 @@ class Notificacion(models.Model):
         NO_APTO = 'NO_APTO', 'AST NO APTO'
         FIRMA = 'FIRMA', 'Solicitud de firma'
         CAPACITACION = 'CAPACITACION', 'Capacitación'
+        NEGATIVA = 'NEGATIVA', 'Negativa a realizar una tarea'
 
     usuario = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='notificaciones')
     empresa = models.ForeignKey(Empresa, on_delete=models.CASCADE, null=True, blank=True, related_name='notificaciones')
@@ -516,3 +517,31 @@ class AsistenteCapacitacion(models.Model):
     class Meta:
         ordering = ('trabajador__nombre', 'id')
         constraints = [models.UniqueConstraint(fields=('realizacion', 'trabajador'), name='asistente_capacitacion_unico')]
+
+
+class NegativaTarea(models.Model):
+    """RF_15 (HR-40): un trabajador se niega a realizar una tarea porque ve un riesgo para su vida o su salud.
+
+    `tarea` guarda el nombre aunque la tarea del calendario cambie o se elimine. Queda ABIERTA hasta que el
+    prevencionista registra la resolución (HR-41).
+    """
+    class Estado(models.TextChoices):
+        ABIERTA = 'ABIERTA', 'Abierta'
+        RESUELTA = 'RESUELTA', 'Resuelta'
+
+    empresa = models.ForeignKey(Empresa, on_delete=models.PROTECT, related_name='negativas')
+    servicio = models.ForeignKey(Servicio, on_delete=models.PROTECT, related_name='negativas')
+    tarea_programada = models.ForeignKey(TareaProgramada, on_delete=models.SET_NULL, null=True, blank=True,
+                                         related_name='negativas')
+    tarea = models.CharField(max_length=180)
+    trabajador = models.ForeignKey(TrabajadorNomina, on_delete=models.PROTECT, related_name='negativas')
+    riesgo = models.TextField()
+    fecha = models.DateField()
+    hora = models.CharField(max_length=5)
+    evidencias = models.ManyToManyField(Documento, blank=True, related_name='negativas')
+    estado = models.CharField(max_length=8, choices=Estado.choices, default=Estado.ABIERTA, db_index=True)
+    registrada_por = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name='negativas_registradas')
+    creada = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ('-fecha', '-hora', '-id')

@@ -1,7 +1,7 @@
 // Matriz de permisos por rol (RF_02), según la pauta SC-PAU-APP-01, sección 4.
 import type { Rol, Usuario } from '../types'
 
-export type Seccion = 'tareas' | 'dashboard' | 'formatos' | 'registros' | 'empresas' | 'usuarios' | 'documentos' | 'requisitos' | 'calendario' | 'faenas' | 'capacitaciones' | 'bitacora' | 'por-firmar'
+export type Seccion = 'tareas' | 'dashboard' | 'formatos' | 'registros' | 'empresas' | 'usuarios' | 'documentos' | 'requisitos' | 'calendario' | 'faenas' | 'capacitaciones' | 'negativas' | 'bitacora' | 'por-firmar'
 
 export const NOMBRE_ROL: Record<Rol, string> = {
   SUPER_ADMIN: 'Super administrador',
@@ -14,11 +14,11 @@ export const NOMBRE_ROL: Record<Rol, string> = {
 
 // HR-18: la bandeja "Por firmar" es para todos los roles (cualquier cuenta de la empresa puede ser firmante).
 export const PERMISOS: Record<Rol, Seccion[]> = {
-  SUPER_ADMIN: ['dashboard', 'formatos', 'registros', 'empresas', 'usuarios', 'documentos', 'requisitos', 'calendario', 'faenas', 'capacitaciones', 'bitacora', 'por-firmar'],
-  ADMIN_CLIENTE: ['dashboard', 'formatos', 'registros', 'usuarios', 'documentos', 'requisitos', 'calendario', 'faenas', 'capacitaciones', 'bitacora', 'por-firmar'],
-  SUPERVISOR: ['tareas', 'dashboard', 'registros', 'documentos', 'calendario', 'faenas', 'capacitaciones', 'por-firmar'],
-  PREVENCIONISTA: ['tareas', 'dashboard', 'registros', 'documentos', 'requisitos', 'calendario', 'faenas', 'capacitaciones', 'por-firmar'],
-  TRABAJADOR: ['documentos', 'capacitaciones', 'por-firmar'],
+  SUPER_ADMIN: ['dashboard', 'formatos', 'registros', 'empresas', 'usuarios', 'documentos', 'requisitos', 'calendario', 'faenas', 'capacitaciones', 'negativas', 'bitacora', 'por-firmar'],
+  ADMIN_CLIENTE: ['dashboard', 'formatos', 'registros', 'usuarios', 'documentos', 'requisitos', 'calendario', 'faenas', 'capacitaciones', 'negativas', 'bitacora', 'por-firmar'],
+  SUPERVISOR: ['tareas', 'dashboard', 'registros', 'documentos', 'calendario', 'faenas', 'capacitaciones', 'negativas', 'por-firmar'],
+  PREVENCIONISTA: ['tareas', 'dashboard', 'registros', 'documentos', 'requisitos', 'calendario', 'faenas', 'capacitaciones', 'negativas', 'por-firmar'],
+  TRABAJADOR: ['documentos', 'capacitaciones', 'negativas', 'por-firmar'],
   REVISOR: ['dashboard', 'documentos', 'requisitos', 'bitacora', 'por-firmar'],
 }
 
@@ -101,4 +101,9 @@ export function puedeEditarCapacitaciones(rol: Rol): boolean {
 /** RF_09 CA2 (HR-38): quién registra una capacitación realizada en faena (los que llenan formatos en terreno). */
 export function puedeRegistrarCapacitaciones(rol: Rol): boolean {
   return rol === 'SUPERVISOR' || rol === 'PREVENCIONISTA'
+}
+
+/** RF_15 CA1 (HR-40): quién registra una negativa. El trabajador, solo la propia; el supervisor, en sus faenas. */
+export function puedeRegistrarNegativas(rol: Rol): boolean {
+  return rol === 'TRABAJADOR' || rol === 'SUPERVISOR'
 }

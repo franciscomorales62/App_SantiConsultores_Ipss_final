@@ -253,6 +253,19 @@ describe('httpApi · elegir y cambiar empresa', () => {
     expect([responder[0], responder[1].method, cuerpo(responder)]).toEqual(['/api/mis-capacitaciones/7/responder/', 'POST', { respuestas: [0, 2], firma: 'data:image/png;base64,BB' }])
   })
 
+  it('negativas: rutas y métodos (RF_15, HR-40)', async () => {
+    const fetchMock = vi.fn(() => respuesta(200, []))
+    vi.stubGlobal('fetch', fetchMock)
+    const api = crearHttpApi('/api', () => 't')
+    const datos = { servicio_id: 1, trabajador_id: 2, tarea_id: null, tarea: 'Soldar', riesgo: 'Caída', fecha: '2026-12-21', hora: '10:15', evidencias: [] }
+    await api.listarNegativas()
+    await api.opcionesNegativa()
+    await api.registrarNegativa(datos)
+    const [listar, opciones, crear] = llamadasDe(fetchMock)
+    expect([listar[0], opciones[0]]).toEqual(['/api/negativas/', '/api/negativas/opciones/'])
+    expect([crear[0], crear[1].method, cuerpo(crear)]).toEqual(['/api/negativas/', 'POST', datos])
+  })
+
   it('restablecer: verifica el enlace y envía la clave nueva sin token (HR-05)', async () => {
     const fetchMock = vi.fn(() => respuesta(204))
     vi.stubGlobal('fetch', fetchMock)

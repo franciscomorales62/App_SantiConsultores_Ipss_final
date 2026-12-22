@@ -1,12 +1,12 @@
 import type { ApiService } from '../types'
 import { ApiError, datosDeFormato } from '../types'
 import type {
-  AsistenteCapacitacion, MiCapacitacion, PreguntaPrueba, RealizacionCapacitacion, ReinduccionPendiente,
+  NegativaTarea, OpcionesNegativa, AsistenteCapacitacion, MiCapacitacion, PreguntaPrueba, RealizacionCapacitacion, ReinduccionPendiente,
   Alerta, Campo, CambioEstadoDocumento, Capacitacion, Carpeta, Departamento, Documento, GrupoCumplimiento, DocumentoRequerido, Empresa, EstadoDocumento, EstadoRequisito, EmpresaInput, EntradaBitacora, EventoCalendario, FirmaRegistro, Formato, Registro, RegistroDetalle, Requisito, Servicio, ServicioInput,
   FirmantePosible, Notificacion, SolicitudFirma, SupervisorFaena, VerificacionDocumento, VerificacionRegistro, TareaProgramada, TipoDocumento, Trabajador, TrabajadorCambios, Usuario, UsuarioInput, ValorCampo,
 } from '../../types'
 import {
-  puedeAccederEmpresa, puedeCargarDocumentos, puedeEditarCapacitaciones, puedeGestionarCarpetas, puedeGestionarUsuarios, puedeObservar, puedeRegistrarCapacitaciones, puedeValidar, rolesAsignables,
+  puedeAccederEmpresa, puedeCargarDocumentos, puedeEditarCapacitaciones, puedeGestionarCarpetas, puedeGestionarUsuarios, puedeObservar, puedeRegistrarCapacitaciones, puedeRegistrarNegativas, puedeValidar, rolesAsignables,
 } from '../../auth/permissions'
 import { MAX_ARCHIVOS_LOTE, validarArchivo } from '../../utils/archivos'
 import { semaforo } from '../../utils/cumplimiento'
@@ -336,6 +336,18 @@ export function crearMockApi(retardoMs = 250): MockApi {
       preguntas: c.preguntas.map(({ enunciado, opciones, correcta }) => ({ enunciado, opciones: [...opciones], ...(edita ? { correcta } : {}) })),
     }
   }
+  // RF_15 (HR-40): negativas a realizar una tarea.
+  const negativas: NegativaTarea[] = []
+  const fichaParaNegativa = (u: Usuario) => {
+    const ficha = nominaDe(u)
+    if (!ficha?.activo) throw new ApiError('Tu cuenta no está vinculada a un trabajador activo de la nómina: avisa a tu supervisor', 400)
+    const faena = servicios.find((s) => s.id === ficha.servicio_id && s.activa)
+    if (!faena) throw new ApiError('No tienes una faena activa asignada: avisa a tu supervisor', 400)
+    return { ficha, faena }
+  }
+  const tareasDeFaenas = (ids: number[]) => tareas
+    .filter((t) => ids.includes(t.servicio_id) && (!t.fecha_fin || t.fecha_fin >= hoyIso()))
+    .map((t) => ({ id: t.id, nombre: t.nombre || t.formato, servicio_id: t.servicio_id }))
   // RF_09 CA2 y CA3 (HR-38): cada realización guarda la prueba de ese día; el resultado se calcula al responder.
   type AsistenteMock = Omit<AsistenteCapacitacion, 'con_cuenta'> & { orden?: number }
   const exigirFirma = (firma: string) => {
@@ -1657,6 +1669,73 @@ export function crearMockApi(retardoMs = 250): MockApi {
       }
       auditar('RESPONDER_PRUEBA', 'realizacion_capacitacion', `${a.trabajador}: ${a.puntaje} % en ${r.titulo}, ${a.resultado}`, r.empresa_id)
       return esperar(miaPara(mia))
+    },
+
+    // RF_15 (HR-40)
+    async listarNegativas() {
+      const u = usuarioActual()
+      if (u.rol === 'REVISOR') throw new ApiError('Tu rol no puede ver las negativas', 403)
+      const ficha = nominaDe(u)
+      return esperar(negativas.filter((n) => puedeAccederEmpresa(u, n.empresa_id)
+        && (u.rol === 'TRABAJADOR' ? n.trabajador_id === ficha?.id : enSusFaenas(u, n.servicio_id)))
+        .sort((a, b) => `${b.fecha}${b.hora}`.localeCompare(`${a.fecha}${a.hora}`) || b.id - a.id))
+    },
+    async opcionesNegativa(): Promise<OpcionesNegativa> {
+      const u = usuarioActual()
+      if (!puedeRegistrarNegativas(u.rol)) throw new ApiError('Solo el trabajador o el supervisor registran una negativa', 403)
+      const propia = u.rol === 'TRABAJADOR' ? fichaParaNegativa(u) : null
+      const faenas = propia ? [propia.faena] : servicios.filter((s) => s.activa && s.empresa_id === u.empresa_id && enSusFaenas(u, s.id))
+      const ids = faenas.map((s) => s.id)
+      return esperar({
+        faenas: faenas.map((s) => ({ id: s.id, nombre: s.nombre })),
+        trabajadores: (propia ? [propia.ficha] : trabajadores.filter((t) => t.activo && t.servicio_id !== null && ids.includes(t.servicio_id)))
+          .map((t) => ({ id: t.id, nombre: t.nombre, servicio_id: t.servicio_id! })),
+        tareas: tareasDeFaenas(ids),
+      })
+    },
+    async registrarNegativa(datos) {
+      const u = usuarioActual()
+      const falla = (m: string) => new ApiError(m, 400)
+      if (!puedeRegistrarNegativas(u.rol)) throw new ApiError('Solo el trabajador o el supervisor registran una negativa', 403)
+      const propia = u.rol === 'TRABAJADOR' ? fichaParaNegativa(u) : null
+      const faena = propia?.faena ?? servicios.find((s) => s.id === datos.servicio_id && s.empresa_id === u.empresa_id)
+      if (!faena) throw falla('La faena no pertenece a la empresa')
+      if (!propia && !enSusFaenas(u, faena.id)) throw new ApiError('No tienes asignada esa faena', 403)
+      const t = propia?.ficha ?? trabajadores.find((x) => x.id === datos.trabajador_id && x.servicio_id === faena.id && x.activo)
+      if (!t) throw falla('Elige un trabajador activo de la nómina de la faena')
+      const programada = tareasDeFaenas([faena.id]).find((x) => x.id === datos.tarea_id)
+      if (datos.tarea_id !== null && !programada) throw falla('La tarea no está en el calendario de la faena')
+      const tarea = programada?.nombre ?? textoLimpio(datos.tarea)
+      if (!tarea) throw falla('Indica la tarea')
+      const riesgo = datos.riesgo.trim()
+      if (!riesgo) throw falla('Describe el riesgo identificado')
+      if (!datos.fecha) throw falla('Indica la fecha')
+      if (datos.fecha > hoyIso()) throw falla('La fecha no puede ser futura')
+      if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(datos.hora)) throw falla('Hora no válida (HH:MM)')
+      if (datos.evidencias.length > 10) throw falla('Máximo 10 archivos de respaldo')
+      const n: NegativaTarea = {
+        id: negativas.length + 1, empresa_id: faena.empresa_id, servicio_id: faena.id, servicio: faena.nombre, tarea_id: programada?.id ?? null, tarea,
+        trabajador_id: t.id, trabajador: t.nombre, riesgo, fecha: datos.fecha, hora: datos.hora, estado: 'ABIERTA', registrada_por: u.nombre,
+        creada: new Date().toISOString(), evidencias: [],
+      }
+      for (const e of datos.evidencias) {
+        const id = documentos.length + 100
+        const doc: DocMock = {
+          id, empresa_id: n.empresa_id, nombre: `Respaldo de negativa · ${e.nombre.replace(/\.[^.]*$/, '')}`, departamento: 'PRP', carpeta: 'Incidentes y hallazgos',
+          trabajador: t.nombre, archivos: [e.contenido], nombre_original: e.nombre, fecha_carga: hoyIso(), fecha_vencimiento: null, obligatorio: false,
+          origen: 'CARGA', tipo: 'Respaldo de negativa', tipo_documento_id: null, servicio_id: faena.id, servicio: faena.nombre, trabajadores: [{ id: t.id, nombre: t.nombre }],
+        }
+        documentos.push(doc)
+        anotarEstado(doc, 'carga', u.nombre, true)
+        n.evidencias.push({ id, nombre: e.nombre, archivo: e.contenido })
+      }
+      negativas.push(n)
+      const destinos = usuarios.filter((x) => x.rol === 'PREVENCIONISTA' && x.empresa_id === n.empresa_id && x.activo !== false)
+      for (const p of destinos) {
+        avisar(p.id, 'NEGATIVA', `${n.trabajador} se negó a realizar "${tarea}" en ${n.servicio} el ${n.fecha.split('-').reverse().join('-')} a las ${n.hora}. Riesgo identificado: ${riesgo}`)
+      }
+      auditar('REGISTRAR', 'negativa_tarea', `${n.trabajador} · ${tarea} · ${n.servicio}. Respaldos: ${n.evidencias.length}. Avisados: ${destinos.length} prevencionista(s).`, n.empresa_id)
+      return esperar({ ...n, avisados: destinos.length })
     },
   }
   return Object.assign(api, { buzon })

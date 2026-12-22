@@ -3,7 +3,7 @@ import type {
   Campo, Carpeta, Documento, DocumentoInput, Empresa, EmpresaInput, EstadoFormato, EstadoRegistro, Formato, Registro,
   ObservacionInput, OpcionEmpresa, RegistroDetalle, RegistroInput, Servicio, ServicioCambios, ServicioInput, Sesion, SupervisorFaena, Trabajador, TrabajadorCambios,
   TrabajadorInput, Usuario, ValidacionDocumento,
-  Alerta, Capacitacion, CapacitacionCambios, CapacitacionInput, Cumplimiento, EntradaBitacora, EventoCalendario, NivelCumplimiento, FirmantePosible, Notificacion, Requisito, SolicitudFirma, VerificacionDocumento, VerificacionRegistro, RequisitoInput, TareaProgramada, TareaProgramadaInput, TipoDocumento, TipoDocumentoInput, MiCapacitacion, RealizacionCapacitacion, RealizacionInput, ReinduccionPendiente,
+  Alerta, Capacitacion, CapacitacionCambios, CapacitacionInput, Cumplimiento, EntradaBitacora, EventoCalendario, NivelCumplimiento, FirmantePosible, Notificacion, Requisito, SolicitudFirma, VerificacionDocumento, VerificacionRegistro, RequisitoInput, TareaProgramada, TareaProgramadaInput, TipoDocumento, TipoDocumentoInput, MiCapacitacion, RealizacionCapacitacion, RealizacionInput, ReinduccionPendiente, NegativaInput, NegativaRegistrada, NegativaTarea, OpcionesNegativa,
 } from '../types'
 
 /** Datos editables de un formato (la configuración de campos va aparte, como versión). */
@@ -146,6 +146,10 @@ export interface ApiService {
   reinduccionesPendientes(): Promise<ReinduccionPendiente[]>
   misCapacitaciones(): Promise<MiCapacitacion[]>
   responderPrueba(id: number, respuestas: number[], firma: string): Promise<MiCapacitacion>
+  // RF_15 (HR-40): negativa a realizar una tarea
+  listarNegativas(): Promise<NegativaTarea[]>
+  opcionesNegativa(): Promise<OpcionesNegativa>
+  registrarNegativa(datos: NegativaInput): Promise<NegativaRegistrada>
 }
 
 export class ApiError extends Error {

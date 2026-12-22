@@ -3,7 +3,7 @@ import { ApiError } from './types'
 import type {
   CambioEstadoDocumento, Carpeta, Documento, DocumentoRequerido, DocumentoInput, Empresa, EmpresaInput, Formato, Registro, RegistroDetalle, ResumenCarga, Rol, Servicio, Sesion, SupervisorFaena,
   Trabajador, Usuario, UsuarioInput,
-  Alerta, Capacitacion, Cumplimiento, EntradaBitacora, EventoCalendario, FirmantePosible, Notificacion, Requisito, SolicitudFirma, VerificacionDocumento, VerificacionRegistro, TareaProgramada, TipoDocumento, MiCapacitacion, RealizacionCapacitacion, ReinduccionPendiente,
+  Alerta, Capacitacion, Cumplimiento, EntradaBitacora, EventoCalendario, FirmantePosible, Notificacion, Requisito, SolicitudFirma, VerificacionDocumento, VerificacionRegistro, TareaProgramada, TipoDocumento, MiCapacitacion, RealizacionCapacitacion, ReinduccionPendiente, NegativaRegistrada, NegativaTarea, OpcionesNegativa,
 } from '../types'
 import { formatearRut } from '../utils/rut'
 
@@ -327,6 +327,9 @@ export function crearHttpApi(baseUrl: string, almacen: AlmacenTokens | (() => st
     reinduccionesPendientes: () => pedir<ReinduccionPendiente[]>('/reinducciones-pendientes/'),
     misCapacitaciones: () => pedir<MiCapacitacion[]>('/mis-capacitaciones/'),
     responderPrueba: (id, respuestas, firma) => post<MiCapacitacion>(`/mis-capacitaciones/${id}/responder/`, { respuestas, firma }),
+    listarNegativas: () => pedir<NegativaTarea[]>('/negativas/'),
+    opcionesNegativa: () => pedir<OpcionesNegativa>('/negativas/opciones/'),
+    registrarNegativa: (datos) => post<NegativaRegistrada>('/negativas/', datos),
     validarRegistro: (id, estado, motivo) => post<Registro>(`/registros/${id}/validacion/`, { estado, motivo }),
   }
 }

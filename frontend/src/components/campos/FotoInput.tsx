@@ -1,16 +1,8 @@
 import { useId, useState, type ChangeEvent } from 'react'
+import { leerArchivo } from '../../utils/archivos'
 import { Escaner } from './Escaner'
 
 export type ModoArchivo = 'foto' | 'adjunto' | 'escaneo'
-
-function leerArchivo(archivo: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const lector = new FileReader()
-    lector.onload = () => resolve(String(lector.result))
-    lector.onerror = () => reject(lector.error)
-    lector.readAsDataURL(archivo)
-  })
-}
 
 const TEXTO: Record<ModoArchivo, { boton: string; icono: string; aria: string; item: string }> = {
   foto: { boton: 'Agregar foto', icono: '📷', aria: 'Subir foto', item: 'foto' },
